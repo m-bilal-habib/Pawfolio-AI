@@ -1,4 +1,6 @@
 import { Navigate, createBrowserRouter } from "react-router-dom";
+import Landing from "@/pages/landing/Landing";
+import Login from "@/pages/Login";
 import { OwnerLayout } from "@/layouts/OwnerLayout";
 import { ClinicLayout } from "@/layouts/ClinicLayout";
 import Today from "@/pages/owner/Today";
@@ -11,7 +13,9 @@ import QuickVisit from "@/pages/clinic/QuickVisit";
 import FollowUps from "@/pages/clinic/FollowUps";
 
 export const router = createBrowserRouter([
-  { path: "/", element: <Navigate to="/app/today" replace /> },
+  { path: "/", element: <Landing /> },
+  { path: "/clinic/login", element: <Login role="clinic" /> },
+  { path: "/owner/login", element: <Login role="owner" /> },
   {
     path: "/app",
     element: <OwnerLayout />,
@@ -36,5 +40,5 @@ export const router = createBrowserRouter([
       { path: "follow-ups", element: <FollowUps /> },
     ],
   },
-  { path: "*", element: <Navigate to="/app/today" replace /> },
+  { path: "*", element: <Navigate to="/" replace /> },
 ]);
