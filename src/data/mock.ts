@@ -1,12 +1,14 @@
 import { env } from "@/lib/env";
 import { addDays, localDay } from "@/lib/dates";
-import { doseKey, dosesForDay } from "@/shared/care-engine";
+import { doseKey, dosesForDay, ruleFromDraft } from "@/shared/care-engine";
 import type {
   CalendarEvent,
   CareItem,
   CitedAnswer,
   DoseLog,
   HealthEntry,
+  NewPatientInput,
+  PatientSnapshot,
   Pet,
   Visit,
   WeightPoint,
@@ -21,14 +23,14 @@ export function createMockClient(): DataClient {
   const today = localDay();
 
   const pets: Pet[] = [
-    { id: "pet-milo", name: "Milo", species: "dog", breed: "Labrador", sex: "male", weightKg: 24.5, allergies: ["Penicillin"] },
-    { id: "pet-luna", name: "Luna", species: "cat", breed: "Persian", sex: "female", weightKg: 3.8, allergies: [] },
+    { id: "pet-milo", name: "Milo", species: "dog", breed: "Labrador", sex: "male", weightKg: 24.5, allergies: ["Penicillin"], ownerName: "Ayesha Khan", ownerPhone: "0300 1234567", ownerLinked: true },
+    { id: "pet-luna", name: "Luna", species: "cat", breed: "Persian", sex: "female", weightKg: 3.8, allergies: [], ownerName: "Hamza Ali", ownerPhone: "0321 7654321", ownerLinked: false },
   ];
 
   const careItems: CareItem[] = [
     {
       id: "care-1", petId: "pet-milo", type: "medicine", title: "Amoxicillin", dose: "1 tablet",
-      rule: { kind: "scheduled", times: ["08:00", "14:00", "20:00"], startDate: today, durationDays: 7 },
+      rule: { kind: "scheduled", times: ["08:00", "14:00", "20:00"], startDate: addDays(today, -2), durationDays: 7 },
       visitId: "v-0", provenance: "clinic_verified", active: true, remind: true,
     },
     {
@@ -73,6 +75,12 @@ export function createMockClient(): DataClient {
 
   const logs: DoseLog[] = [];
   let seq = 100;
+  // Seed two past days of dose history (one skipped) so adherence has data.
+  for (const d of [addDays(today, -2), addDays(today, -1)]) {
+    dosesForDay(careItems[0], d).forEach((s, i) => {
+      logs.push({ id: `log-seed-${d}-${i}`, careItemId: s.careItemId, scheduledFor: s.scheduledFor, status: d === addDays(today, -1) && i === 1 ? "skipped" : "given", loggedBy: "Ayesha", loggedAt: s.scheduledFor });
+    });
+  }
 
   const activeQueue = () =>
     visits
@@ -192,6 +200,117 @@ export function createMockClient(): DataClient {
         .filter((v) => ["requested", "confirmed", "checked_in", "in_room"].includes(v.status))
         .map((visit) => ({ visit, pet: petOf(visit.petId), queuePosition: q.findIndex((x) => x.id === visit.id) + 1 || undefined }));
       return rows;
+    },
+
+    searchPatients: async (q) => {
+      const s = q.trim().toLowerCase();
+      const digits = s.replace(/D/g, "");
+      if (!s) return pets;
+      return pets.filter(
+        (p) =>
+          p.name.toLowerCase().includes(s) ||
+          p.ownerName?.toLowerCase().includes(s) ||
+          (digits.length >= 3 && p.ownerPhone?.replace(/D/g, "").includes(digits)),
+      );
+    },
+
+    createPatient: async (input: NewPatientInput) => {
+      const pet: Pet = { id: `pet-${++seq}`, allergies: [], ownerLinked: false, ...input };
+      pets.push(pet);
+      return pet;
+    },
+
+    patientSnapshot: async (petId): Promise<PatientSnapshot | null> => {
+      const pet = pets.find((p) => p.id === petId);
+      if (!pet) return null;
+      const mine = entries.filter((e) => e.petId === petId);
+      const lastVisit = visits.filter((v) => v.petId === petId && v.status === "done").sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      const since = lastVisit?.createdAt.slice(0, 10) ?? "";
+      const points: PatientSnapshot["summary"]["points"] = [];
+      if (pet.allergies.length) points.push({ text: `Allergic to ${pet.allergies.join(", ")}.` });
+      const active = careItems.filter((c) => c.petId === petId && c.active);
+      if (active.length) points.push({ text: `On ${active.map((c) => c.title).join(" and ")} from the last visit.`, entryId: mine.find((e) => e.kind === "medicine")?.id });
+      const due = mine.filter((e) => e.kind === "vaccine" && e.dueOn).sort((a, b) => a.dueOn!.localeCompare(b.dueOn!))[0];
+      if (due) points.push({ text: `${due.title} is next due on ${due.dueOn}.`, entryId: due.id });
+      for (const e of mine.filter((x) => x.provenance === "owner_added" && x.occurredOn > since)) {
+        points.push({ text: `Owner added ${e.title} on ${e.occurredOn}.`, entryId: e.id });
+      }
+      const upcoming = visits.find((v) => v.petId === petId && ["requested", "confirmed", "checked_in", "in_room"].includes(v.status));
+      return {
+        pet,
+        activeCare: active,
+        vaccines: mine.filter((e) => e.kind === "vaccine"),
+        documents: mine.filter((e) => e.kind === "document"),
+        weights,
+        upcomingVisit: upcoming,
+        summary: { points },
+      };
+    },
+
+    saveVisit: async ({ petId, visitId, draft }) => {
+      const day = localDay();
+      const careItemIds: string[] = [];
+      let visit = visitId ? visits.find((v) => v.id === visitId) : undefined;
+      if (!visit) {
+        visit = { id: `v-${++seq}`, petId, clinicId: CLINIC_ID, status: "done", createdAt: nowIso() };
+        visits.push(visit);
+      }
+      for (const m of draft.medicines.filter((x) => x.name.trim())) {
+        const id = `care-${++seq}`;
+        careItems.push({
+          id, petId, type: "medicine", title: m.name, dose: m.dose,
+          rule: ruleFromDraft(m, day), visitId: visit.id, provenance: "clinic_verified", active: true, remind: true,
+        });
+        careItemIds.push(id);
+        entries.push({ id: `e-${++seq}`, petId, kind: "medicine", title: m.name, detail: [m.dose, m.frequency, m.durationDays && `${m.durationDays} days`].filter(Boolean).join(", "), occurredOn: day, provenance: "clinic_verified", visitId: visit.id });
+      }
+      for (const v of draft.vaccines.filter((x) => x.name.trim())) {
+        entries.push({ id: `e-${++seq}`, petId, kind: "vaccine", title: v.name, occurredOn: day, dueOn: v.dueOn, provenance: "clinic_verified", visitId: visit.id });
+      }
+      if (draft.weightKg) {
+        weights.push({ date: day, kg: draft.weightKg });
+        const pet = pets.find((p) => p.id === petId);
+        if (pet) pet.weightKg = draft.weightKg;
+      }
+      entries.push({ id: `e-${++seq}`, petId, kind: "visit", title: visit.reason ?? "Visit", detail: draft.whatHappened.slice(0, 120), occurredOn: day, provenance: "clinic_verified", visitId: visit.id });
+      visit.status = "done";
+      visit.summary = {
+        whatHappened: { en: draft.whatHappened },
+        homeCare: draft.homeCare,
+        careItemIds,
+        nextVisitOn: draft.nextVisitOn,
+        savedAt: nowIso(),
+      };
+      return visit;
+    },
+
+    followUps: async () => {
+      const t = localDay();
+      const horizon = addDays(t, 30);
+      const petName = (id: string) => petOf(id).name;
+      const rechecks = visits
+        .filter((v) => v.summary?.nextVisitOn)
+        .map((v) => ({ petId: v.petId, petName: petName(v.petId), date: v.summary!.nextVisitOn!, reason: v.reason ?? "Recheck" }))
+        .filter((r) => r.date <= horizon)
+        .sort((a, b) => a.date.localeCompare(b.date));
+      const vaccinesDue = entries
+        .filter((e) => e.kind === "vaccine" && e.dueOn && e.dueOn <= horizon)
+        .map((e) => ({ petId: e.petId, petName: petName(e.petId), vaccine: e.title, dueOn: e.dueOn! }))
+        .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
+      const adherence = pets.flatMap((p) => {
+        let expected = 0;
+        let given = 0;
+        for (let i = 1; i <= 7; i++) {
+          for (const c of careItems.filter((x) => x.petId === p.id)) {
+            for (const s of dosesForDay(c, addDays(t, -i))) {
+              expected++;
+              if (logs.some((l) => doseKey(l) === doseKey(s) && l.status === "given")) given++;
+            }
+          }
+        }
+        return expected ? [{ petId: p.id, petName: p.name, expected, given }] : [];
+      });
+      return { rechecks, vaccinesDue, adherence };
     },
 
     setVisitStatus: async (id, status) => {

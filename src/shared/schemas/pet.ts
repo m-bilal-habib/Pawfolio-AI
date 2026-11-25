@@ -12,6 +12,11 @@ export const Pet = z.object({
   weightKg: z.number().positive().optional(),
   allergies: z.array(z.string()).default([]),
   microchip: z.string().optional(),
+  ownerName: z.string().optional(),
+  /** Patients are found by owner phone + pet name; no owner account is required. */
+  ownerPhone: z.string().optional(),
+  /** True once the owner has claimed the pet in the app (visits then sync directly). */
+  ownerLinked: z.boolean().default(false),
 });
 export type Pet = z.infer<typeof Pet>;
 

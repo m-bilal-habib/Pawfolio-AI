@@ -5,7 +5,10 @@ import Today from "@/pages/owner/Today";
 import Visits from "@/pages/owner/Visits";
 import VisitSummary from "@/pages/owner/VisitSummary";
 import Share from "@/pages/owner/Share";
-import * as Clinic from "@/pages/clinic/screens";
+import Queue from "@/pages/clinic/Queue";
+import Patients from "@/pages/clinic/Patients";
+import QuickVisit from "@/pages/clinic/QuickVisit";
+import FollowUps from "@/pages/clinic/FollowUps";
 
 export const router = createBrowserRouter([
   { path: "/", element: <Navigate to="/app/today" replace /> },
@@ -26,11 +29,11 @@ export const router = createBrowserRouter([
     element: <ClinicLayout />,
     children: [
       { index: true, element: <Navigate to="queue" replace /> },
-      { path: "queue", element: <Clinic.Queue /> },
-      { path: "quick-visit", element: <Clinic.QuickVisit /> },
-      { path: "patients", element: <Clinic.Patients /> },
-      { path: "patients/:petId", element: <Clinic.PatientSnapshot /> },
-      { path: "follow-ups", element: <Clinic.FollowUps /> },
+      { path: "queue", element: <Queue /> },
+      { path: "quick-visit", element: <QuickVisit /> },
+      { path: "patients", element: <Patients /> },
+      { path: "patients/:petId", lazy: async () => ({ Component: (await import("@/pages/clinic/PatientSnapshot")).default }) },
+      { path: "follow-ups", element: <FollowUps /> },
     ],
   },
   { path: "*", element: <Navigate to="/app/today" replace /> },

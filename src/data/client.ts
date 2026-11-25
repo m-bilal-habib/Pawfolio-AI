@@ -1,6 +1,7 @@
 import type { DoseSlot } from "@/shared/care-engine";
 import type {
   CalendarEvent,
+  FollowUps,
   CareItem,
   CitedAnswer,
   DoseLog,
@@ -8,7 +9,10 @@ import type {
   EntryKind,
   HealthEntry,
   NewEntryInput,
+  NewPatientInput,
+  PatientSnapshot,
   Pet,
+  SaveVisitInput,
   ShareLink,
   Visit,
   VisitRequestInput,
@@ -61,5 +65,11 @@ export interface DataClient {
   ask(petId: string, question: string): Promise<CitedAnswer>;
 
   clinicQueue(): Promise<QueueRow[]>;
+  searchPatients(query: string): Promise<Pet[]>;
+  createPatient(input: NewPatientInput): Promise<Pet>;
+  patientSnapshot(petId: string): Promise<PatientSnapshot | null>;
+  /** Mirrors the Stage 5 save_visit() RPC: one call writes everything and completes the visit. */
+  saveVisit(input: SaveVisitInput): Promise<Visit>;
+  followUps(): Promise<FollowUps>;
   setVisitStatus(visitId: string, status: VisitStatus): Promise<Visit>;
 }
