@@ -23,6 +23,8 @@ export default defineConfig({
       workbox: { navigateFallback: "/index.html" },
     }),
   ],
+  // Timeline lazy-loads recharts (~500 kB); everything else stays small.
+  build: { chunkSizeWarningLimit: 600 },
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },

@@ -26,6 +26,8 @@ export const CareItem = z.object({
   visitId: Id.optional(),
   provenance: Provenance,
   active: z.boolean().default(true),
+  /** Owner's reminder switch for this item. */
+  remind: z.boolean().default(true),
   stoppedOn: IsoDate.optional(),
 });
 export type CareItem = z.infer<typeof CareItem>;

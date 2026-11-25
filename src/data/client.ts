@@ -1,11 +1,15 @@
 import type { DoseSlot } from "@/shared/care-engine";
 import type {
+  CalendarEvent,
   CareItem,
+  CitedAnswer,
   DoseLog,
   DoseLogInput,
   EntryKind,
   HealthEntry,
+  NewEntryInput,
   Pet,
+  ShareLink,
   Visit,
   VisitRequestInput,
   VisitStatus,
@@ -23,6 +27,12 @@ export interface QueueRow {
   queuePosition?: number;
 }
 
+export interface MyQueue {
+  visit: Visit;
+  /** 1-based place in the clinic queue; undefined until the clinic confirms. */
+  position?: number;
+}
+
 /**
  * Single data contract for both modes. Screens only talk to this.
  * mock.ts implements it in memory; Stage 5 adds a Supabase implementation.
@@ -35,13 +45,20 @@ export interface DataClient {
   /** Idempotent: a repeat call for the same dose returns the existing log. */
   logDose(input: DoseLogInput): Promise<DoseLog>;
   listCareItems(petId: string): Promise<CareItem[]>;
+  setReminder(careItemId: string, remind: boolean): Promise<void>;
+  calendarEvents(petId: string, from: string, to: string): Promise<CalendarEvent[]>;
 
   timeline(petId: string, kinds?: EntryKind[]): Promise<HealthEntry[]>;
   weightSeries(petId: string): Promise<WeightPoint[]>;
+  addEntry(input: NewEntryInput): Promise<HealthEntry>;
 
   listVisits(petId: string): Promise<Visit[]>;
   getVisit(visitId: string): Promise<Visit | null>;
   requestVisit(input: VisitRequestInput): Promise<Visit>;
+  myQueue(petId: string): Promise<MyQueue | null>;
+
+  createShareLink(petId: string, ttlHours: number): Promise<ShareLink>;
+  ask(petId: string, question: string): Promise<CitedAnswer>;
 
   clinicQueue(): Promise<QueueRow[]>;
   setVisitStatus(visitId: string, status: VisitStatus): Promise<Visit>;

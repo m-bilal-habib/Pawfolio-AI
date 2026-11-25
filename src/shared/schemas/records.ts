@@ -12,10 +12,31 @@ export const HealthEntry = z.object({
   detail: z.string().optional(),
   occurredOn: IsoDate,
   provenance: Provenance,
+  /** Vaccines: when the next shot is due. */
+  dueOn: IsoDate.optional(),
   visitId: Id.optional(),
   documentId: Id.optional(),
 });
 export type HealthEntry = z.infer<typeof HealthEntry>;
+
+/** Manual entry from the owner. Provenance is always set by the client, never by the form. */
+export const NewEntryInput = z.object({
+  petId: Id,
+  kind: z.enum(["visit", "medicine", "vaccine", "document"]),
+  title: z.string().min(1),
+  detail: z.string().optional(),
+  occurredOn: IsoDate,
+  dueOn: IsoDate.optional(),
+  fileName: z.string().optional(),
+});
+export type NewEntryInput = z.infer<typeof NewEntryInput>;
+
+export const CalendarEvent = z.object({
+  date: IsoDate,
+  kind: z.enum(["dose", "vaccine", "visit", "followup"]),
+  label: z.string(),
+});
+export type CalendarEvent = z.infer<typeof CalendarEvent>;
 
 export const WeightPoint = z.object({ date: IsoDate, kg: z.number().positive() });
 export type WeightPoint = z.infer<typeof WeightPoint>;
