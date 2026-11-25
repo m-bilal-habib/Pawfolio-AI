@@ -27,6 +27,7 @@
  * text path: they are returned so the caller can surface them verbatim.
  */
 import type { GroundedSoapExtractionOutput } from './vox-soap.schema';
+import { extractPetIdentityFromText } from './vox-soap.catalog';
 
 const NOT_MENTIONED = 'Not mentioned';
 
@@ -492,12 +493,16 @@ export function groundedFromVetSections(
     });
   }
 
+  const identity = extractPetIdentityFromText(
+    [subjectiveRaw, transcript].filter(Boolean).join('\n')
+  );
+
   return {
     verbatim_transcript: verbatim,
     subjective: {
-      // Honest traceable fields harvested from the subjective paragraph:
-      // ONLY strings the paragraph itself contains, else null.
-      pet_name: null,
+      // Honest traceable fields harvested from the transcript/subjective paragraph:
+      // ONLY strings the conversation itself contains, else null.
+      pet_name: identity.petName,
       age_mentioned: subjectiveRaw ? extractAgeMentioned(subjectiveRaw) : null,
       presenting_complaint: subjectiveRaw || SECTION_UNAVAILABLE,
       symptom_duration: subjectiveRaw ? extractSymptomDuration(subjectiveRaw) : null,

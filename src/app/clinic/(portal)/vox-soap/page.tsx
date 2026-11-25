@@ -24,7 +24,7 @@ export default async function ClinicVoxSoapPage({
   searchParams?: SearchParams;
 }) {
   const resolved = (await searchParams) ?? {};
-  const petId = firstParam(resolved.petId)?.trim() || 'pet-leo-001';
+  const petId = firstParam(resolved.petId)?.trim() || 'auto';
   const visitId = firstParam(resolved.visitId)?.trim() || undefined;
   const actionRaw = firstParam(resolved.action)?.trim();
   const initialAction =

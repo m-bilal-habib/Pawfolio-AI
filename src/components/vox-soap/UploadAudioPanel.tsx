@@ -140,7 +140,7 @@ export const UploadAudioPanel: React.FC<{
   staffId,
   staffName,
   accent = 'indigo',
-  contextLabel = 'Upload • demo patient Leo',
+  contextLabel = 'Audio upload • auto-detects patient',
   onClose,
   onCompleted,
 }) => {

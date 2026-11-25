@@ -187,14 +187,27 @@ export function validateExtractedMedicationOrders(
 
     if (order.medicine_name) {
       const spokenName = order.medicine_name.trim();
+      const strippedCore = spokenName
+        .replace(
+          /\b(?:\d+(?:\.\d+)?\s*(?:mg|ml|mcg|g|drops?|tablets?|tabs?|capsules?)|topical(?:\s+application)?|oral(?:\s+administration|ly)?|subcutaneous(?:ly)?|intramuscular|ophthalmic(?:\s+ointment)?|otic|eye\s+ointment|ear\s+drops?|once\s+daily|twice\s+daily|monthly|daily|sq|im)\b/gi,
+          ' '
+        )
+        .replace(/\s+/g, ' ')
+        .trim();
+      const probes = strippedCore.length >= 4 && strippedCore.toLowerCase() !== spokenName.toLowerCase()
+        ? [spokenName, strippedCore]
+        : [spokenName];
+
       // Stage 1 + 2: Exact / Fuse fuzzy + phonetic composite evaluation across entire reviewed catalog
       let bestEntry: ReviewedDrugEntry | null = null;
       let bestScore = 0;
 
       for (const entry of CLINIC_REVIEWED_DRUG_CATALOG) {
         const score = Math.max(
-          computeCompositeDrugScore(spokenName, entry.canonicalName),
-          ...entry.aliases.map((alias) => computeCompositeDrugScore(spokenName, alias))
+          ...probes.flatMap((probe) => [
+            computeCompositeDrugScore(probe, entry.canonicalName),
+            ...entry.aliases.map((alias) => computeCompositeDrugScore(probe, alias)),
+          ])
         );
         if (score > bestScore) {
           bestScore = score;
@@ -220,7 +233,7 @@ export function validateExtractedMedicationOrders(
         allergyConflictReason = detectAllergyConflict(bestEntry, snapshot.knownAllergies);
         allergyConflictDetected = Boolean(allergyConflictReason);
 
-        if (bestScore >= 0.80) {
+        if (bestScore >= 0.88) {
           confidenceTier = 'HIGH';
           matchedCanonicalDrug = bestEntry.canonicalName;
           drugValidationStatus = allergyConflictDetected ? 'MISMATCH' : 'MATCH';

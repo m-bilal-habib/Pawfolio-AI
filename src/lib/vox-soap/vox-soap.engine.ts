@@ -12,7 +12,6 @@ import {
   GroundedSoapExtractionSchema,
 } from './vox-soap.schema';
 import {
-  PatientSnapshotContext,
   StaffSessionContext,
   VoxSoapVisitRecord,
 } from './vox-soap.types';
@@ -420,8 +419,8 @@ export class VoxSoapEngine {
       o.format === 'bullet'
         ? 'Reformat the content into bullet points — each distinct finding, instruction or observation becomes its own concise bullet line ("- ").'
         : o.format === 'subheadings'
-        ? 'Organize the content under short, relevant subheadings (e.g. "Presentation", "Diagnostics", "Treatment", "Follow-up") based ONLY on what the text already says. Write each subheading in ALL CAPS on its own line, followed by the related lines.'
-        : 'Write the content in full paragraph form — complete, flowing sentences.';
+          ? 'Organize the content under short, relevant subheadings (e.g. "Presentation", "Diagnostics", "Treatment", "Follow-up") based ONLY on what the text already says. Write each subheading in ALL CAPS on its own line, followed by the related lines.'
+          : 'Write the content in full paragraph form — complete, flowing sentences.';
     const terminologyInstruction =
       o.terminology === 'laymans'
         ? 'Use simple, client-friendly layman wording a pet owner can easily understand (avoid jargon).'
@@ -515,80 +514,21 @@ export class VoxSoapEngine {
     input: VoxSoapExtractionInput,
     extracted: GroundedSoapExtractionOutput
   ): { petId: string; mode: 'explicit' | 'matched' | 'created' | 'unresolved' } {
-    if (input.petId !== 'auto' && voxSoapStore.hasPatient(input.petId)) {
-      return { petId: input.petId, mode: 'explicit' };
-    }
-
-    const spokenName = (extracted.subjective.pet_name ?? '').trim();
-    if (spokenName) {
-      const matched = voxSoapStore.findPatientByName(spokenName);
-      if (matched) {
-        return { petId: matched.petId, mode: 'matched' };
-      }
-
-      // Auto-generate a grounded patient profile for this new patient.
-      const verbatim = extracted.verbatim_transcript.toLowerCase();
-      const species: PatientSnapshotContext['species'] = /dog|puppy|canine|labrador|retriever|poodle|beagle|shepherd|terrier|spaniel|husky/.test(
-        verbatim
-      )
-        ? 'canine'
-        : /cat|kitten|feline|tabby|persian|siamese/.test(verbatim)
-        ? 'feline'
-        : 'other';
-      const ageMatch = (extracted.subjective.age_mentioned ?? '').match(
-        /(\d+(?:\.\d+)?)\s*(year|yr|month|mon)/i
-      );
-      let ageYears = 0; // 0 marks "unknown" on auto-generated profiles
-      if (ageMatch) {
-        const value = Number(ageMatch[1]);
-        ageYears = /month|mon/i.test(ageMatch[2]) ? Number((value / 12).toFixed(2)) : value;
-      }
-      const created = voxSoapStore.upsertPatient({
-        petId: `pet-auto-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        petName: spokenName,
-        species,
-        ageYears,
-        lastRecordedWeightKg: extracted.objective.weight_kg ?? null,
-        knownAllergies: [],
-        activeMedications: [],
-      });
-      voxSoapStore.recordAudit({
-        clinicId: input.staff.clinicId,
-        actorId: input.staff.userId,
-        actorRole: input.staff.role,
-        petId: created.petId,
-        visitId: input.recordingId ?? 'pending-visit',
-        action: 'PATIENT_PROFILE_AUTO_CREATED',
-        previousState: null,
-        newState: 'Draft',
-        metadata: {
-          petName: created.petName,
-          species: created.species,
-          ageYears: created.ageYears,
-          lastRecordedWeightKg: created.lastRecordedWeightKg,
-          groundedOn:
-            'conversation transcript only (FR-27/28) — unspoken profile fields stay empty',
-        },
-      });
-      return { petId: created.petId, mode: 'created' };
-    }
-
-    const directory = voxSoapStore.listPatients();
-    const fallback =
-      input.petId !== 'auto' && voxSoapStore.hasPatient(input.petId)
-        ? input.petId
-        : directory.length === 1
-        ? directory[0].petId
-        : input.petId === 'auto'
-        ? 'pet-leo-001'
-        : input.petId;
-    return { petId: fallback, mode: 'unresolved' };
+    const resolved = voxSoapStore.resolveOrCreatePatient({
+      petId: input.petId,
+      spokenName: extracted.subjective.pet_name,
+      ageMentioned: extracted.subjective.age_mentioned,
+      weightKg: extracted.objective.weight_kg,
+      transcript: extracted.verbatim_transcript,
+      staff: input.staff,
+      visitId: input.recordingId ?? 'pending-visit',
+    });
+    return { petId: resolved.snapshot.petId, mode: resolved.mode };
   }
 
   private async performGroundedExtraction(
     input: VoxSoapExtractionInput
   ): Promise<VoxSoapVisitRecord> {
-    const snapshot = voxSoapStore.getPatientSnapshot(input.petId);
     // Scribenote-style recording shell: when the client started a recording via
     // POST /recordings, the shell visit already exists in state 'Unsynced' and
     // this extraction COMPLETES it instead of creating a fresh visit id.
@@ -696,92 +636,92 @@ MANDATORY CLINICAL SAFETY & GROUNDING RULES:
           throw new Error('GEMINI_API_KEY is not configured; switching to deterministic fallback parser.');
         }
         const contents: Array<Record<string, unknown> | string> = [];
-      if (input.audioBuffer && input.audioMimeType) {
-        contents.push({
-          inlineData: {
-            data: input.audioBuffer.toString('base64'),
-            mimeType: input.audioMimeType,
-          },
+        if (input.audioBuffer && input.audioMimeType) {
+          contents.push({
+            inlineData: {
+              data: input.audioBuffer.toString('base64'),
+              mimeType: input.audioMimeType,
+            },
+          });
+          contents.push(
+            'Transcribe this veterinary consultation verbatim and extract the grounded SOAP JSON.'
+          );
+        } else if (input.transcriptText) {
+          contents.push(
+            `Extract the grounded SOAP JSON from this veterinary consultation transcript:\n"""\n${input.transcriptText}\n"""`
+          );
+        } else {
+          throw new Error('Neither audioBuffer nor transcriptText was provided.');
+        }
+
+        // Scribenote-style status persistence: an existing 'Unsynced' shell flips
+        // to 'Transcribing' the moment AI processing begins, so an interrupted
+        // request leaves an auditable state on the server.
+        if (shellVisit) {
+          voxSoapStore.saveVisit({
+            ...shellVisit,
+            workflowStatus: 'Transcribing',
+            workflowRecording: {
+              ...shellVisit.workflowRecording,
+              audioMimeType: input.audioMimeType ?? shellVisit.workflowRecording.audioMimeType,
+              audioSizeBytes:
+                input.audioBuffer?.length ?? shellVisit.workflowRecording.audioSizeBytes,
+              consentAt: input.consentAt ?? shellVisit.workflowRecording.consentAt,
+            },
+            updatedAt: new Date().toISOString(),
+          });
+        }
+
+        const jsonSchema = VoxSoapEngine.getSoapJsonSchema();
+
+        // Try the configured model, then the curated fallback chain. For AUDIO
+        // requests, promote the (less congested) flash-lite model right after
+        // the configured one — during capacity storms the big models often fail
+        // while lite keeps serving audio transcription.
+        // Skip models that are in a 429 cooldown window (quota fit) — if every
+        // candidate is cooling down the request falls back honestly.
+        const nowMs = Date.now();
+        const candidateModels = [
+          this.modelName,
+          ...(input.audioBuffer
+            ? ['gemini-3.1-flash-lite', ...VoxSoapEngine.MODEL_FALLBACK_CHAIN]
+            : VoxSoapEngine.MODEL_FALLBACK_CHAIN),
+        ]
+          .filter((m, i, a) => a.indexOf(m) === i)
+          .filter((m) => (VoxSoapEngine.rateLimitedUntil.get(m) ?? 0) < nowMs);
+
+        // Key-pointer rotation + model-chain reliability loop. Audio jobs get a
+        // 4-minute budget with 75 s per attempt (transcribing a multi-minute
+        // consult legitimately takes minutes of generation); since the caller
+        // polls instead of holding an HTTP request open (Scribenote pattern),
+        // spending budget on retries no longer blocks any UI. Text jobs keep
+        // the old synchronous profile (2 minutes / 40 s per attempt).
+        const isAudioJob = !!input.audioBuffer;
+        const outcome = await this.callModelsUntilSuccess({
+          models: candidateModels,
+          budgetMs: isAudioJob ? 240_000 : 120_000,
+          attemptTimeoutMs: isAudioJob ? 75_000 : 40_000,
+          backoffs: [1_500, 4_000, 8_000, 16_000],
+          call: (model, client, abortSignal) =>
+            client.models
+              .generateContent({
+                model,
+                contents,
+                config: {
+                  systemInstruction,
+                  temperature: 0,
+                  responseMimeType: 'application/json',
+                  responseJsonSchema: jsonSchema,
+                  abortSignal,
+                },
+              })
+              .then((response) => response.text?.trim() ?? ''),
         });
-        contents.push(
-          'Transcribe this veterinary consultation verbatim and extract the grounded SOAP JSON.'
-        );
-      } else if (input.transcriptText) {
-        contents.push(
-          `Extract the grounded SOAP JSON from this veterinary consultation transcript:\n"""\n${input.transcriptText}\n"""`
-        );
-      } else {
-        throw new Error('Neither audioBuffer nor transcriptText was provided.');
-      }
+        const rawText = outcome.text;
+        usedModelForAudit = outcome.model;
 
-      // Scribenote-style status persistence: an existing 'Unsynced' shell flips
-      // to 'Transcribing' the moment AI processing begins, so an interrupted
-      // request leaves an auditable state on the server.
-      if (shellVisit) {
-        voxSoapStore.saveVisit({
-          ...shellVisit,
-          workflowStatus: 'Transcribing',
-          workflowRecording: {
-            ...shellVisit.workflowRecording,
-            audioMimeType: input.audioMimeType ?? shellVisit.workflowRecording.audioMimeType,
-            audioSizeBytes:
-              input.audioBuffer?.length ?? shellVisit.workflowRecording.audioSizeBytes,
-            consentAt: input.consentAt ?? shellVisit.workflowRecording.consentAt,
-          },
-          updatedAt: new Date().toISOString(),
-        });
-      }
-
-      const jsonSchema = VoxSoapEngine.getSoapJsonSchema();
-
-      // Try the configured model, then the curated fallback chain. For AUDIO
-      // requests, promote the (less congested) flash-lite model right after
-      // the configured one — during capacity storms the big models often fail
-      // while lite keeps serving audio transcription.
-      // Skip models that are in a 429 cooldown window (quota fit) — if every
-      // candidate is cooling down the request falls back honestly.
-      const nowMs = Date.now();
-      const candidateModels = [
-        this.modelName,
-        ...(input.audioBuffer
-          ? ['gemini-3.1-flash-lite', ...VoxSoapEngine.MODEL_FALLBACK_CHAIN]
-          : VoxSoapEngine.MODEL_FALLBACK_CHAIN),
-      ]
-        .filter((m, i, a) => a.indexOf(m) === i)
-        .filter((m) => (VoxSoapEngine.rateLimitedUntil.get(m) ?? 0) < nowMs);
-
-      // Key-pointer rotation + model-chain reliability loop. Audio jobs get a
-      // 4-minute budget with 75 s per attempt (transcribing a multi-minute
-      // consult legitimately takes minutes of generation); since the caller
-      // polls instead of holding an HTTP request open (Scribenote pattern),
-      // spending budget on retries no longer blocks any UI. Text jobs keep
-      // the old synchronous profile (2 minutes / 40 s per attempt).
-      const isAudioJob = !!input.audioBuffer;
-      const outcome = await this.callModelsUntilSuccess({
-        models: candidateModels,
-        budgetMs: isAudioJob ? 240_000 : 120_000,
-        attemptTimeoutMs: isAudioJob ? 75_000 : 40_000,
-        backoffs: [1_500, 4_000, 8_000, 16_000],
-        call: (model, client, abortSignal) =>
-          client.models
-            .generateContent({
-              model,
-              contents,
-              config: {
-                systemInstruction,
-                temperature: 0,
-                responseMimeType: 'application/json',
-                responseJsonSchema: jsonSchema,
-                abortSignal,
-              },
-            })
-            .then((response) => response.text?.trim() ?? ''),
-      });
-      const rawText = outcome.text;
-      usedModelForAudit = outcome.model;
-
-      const cleanJson = rawText.replace(/^```json\s*|\s*```$/g, '').trim();
-      extracted = GroundedSoapExtractionSchema.parse(JSON.parse(cleanJson));
+        const cleanJson = rawText.replace(/^```json\s*|\s*```$/g, '').trim();
+        extracted = GroundedSoapExtractionSchema.parse(JSON.parse(cleanJson));
       }
     } catch (aiError) {
       const message = aiError instanceof Error ? aiError.message : String(aiError);
@@ -794,8 +734,8 @@ MANDATORY CLINICAL SAFETY & GROUNDING RULES:
       audioRetentionStatus = input.audioBuffer
         ? 'Deleted_After_Transcription'
         : input.transcriptText && input.transcriptText.trim()
-        ? 'Text_Only_Input'
-        : 'Manual_Fallback';
+          ? 'Text_Only_Input'
+          : 'Manual_Fallback';
       extracted = this.buildManualFallbackTemplate(input.transcriptText ?? mlLocalTranscript ?? '');
     } finally {
       // Ephemeral audio cleanup: zero out buffer reference immediately after transcription
@@ -813,11 +753,15 @@ MANDATORY CLINICAL SAFETY & GROUNDING RULES:
       groundingNotes = verdict.filteredNotes;
     }
 
+    const resolvedTarget = this.resolvePatientForConversation(input, extracted);
+    const effectivePetId = resolvedTarget.petId;
+    const resolvedSnapshot = voxSoapStore.getPatientSnapshot(effectivePetId);
+
     const validatedOrders = validateExtractedMedicationOrders(
       extracted.plan.medication_orders,
-      snapshot
+      resolvedSnapshot
     );
-    const weightCheck = crossVerifyWeight(extracted.objective.weight_kg, snapshot);
+    const weightCheck = crossVerifyWeight(extracted.objective.weight_kg, resolvedSnapshot);
     const objectiveDisplay = formatObjectiveWithNullLabels(extracted.objective);
 
     const nowIso = new Date().toISOString();
@@ -831,7 +775,7 @@ MANDATORY CLINICAL SAFETY & GROUNDING RULES:
         : `vis-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       version: shellVisit ? shellVisit.version : 1,
       supersedesVisitId: null,
-      petId: input.petId,
+      petId: effectivePetId,
       clinicId: input.staff.clinicId,
       recordState: 'Draft', // FR-29: AI output is strictly stored as Draft
       workflowStatus: isFailedDraft ? 'Failed' : 'AvailableForReview',
@@ -878,14 +822,14 @@ MANDATORY CLINICAL SAFETY & GROUNDING RULES:
       clinicId: input.staff.clinicId,
       actorId: input.staff.userId,
       actorRole: input.staff.role,
-      petId: input.petId,
+      petId: effectivePetId,
       visitId: visitRecord.visitId,
       action:
         sourceType === 'Manual_Fallback_Draft'
           ? 'AI_FALLBACK_TRIGGERED'
           : sourceType === 'ML_Local_Draft'
-          ? 'ML_LOCAL_TRANSCRIPTION_DRAFT'
-          : 'DICTATION_DRAFT_CREATED',
+            ? 'ML_LOCAL_TRANSCRIPTION_DRAFT'
+            : 'DICTATION_DRAFT_CREATED',
       previousState: shellVisit ? shellVisit.recordState : null,
       newState: 'Draft',
       metadata: {
@@ -909,7 +853,7 @@ MANDATORY CLINICAL SAFETY & GROUNDING RULES:
         clinicId: input.staff.clinicId,
         actorId: input.staff.userId,
         actorRole: input.staff.role,
-        petId: input.petId,
+        petId: effectivePetId,
         visitId: visitRecord.visitId,
         action: 'GROUNDING_CLAIM_FILTERED',
         previousState: 'Draft',
@@ -1104,8 +1048,8 @@ MANDATORY CLINICAL SAFETY & GROUNDING RULES:
       const causeCode = isBudgetTimeout
         ? `processing-timeout (${err instanceof Error ? err.message : 'TIMEOUT_BUDGET'})`
         : (err as NodeJS.ErrnoException).code ??
-          (err as { cause?: { code?: string } })?.cause?.code ??
-          'unknown';
+        (err as { cause?: { code?: string } })?.cause?.code ??
+        'unknown';
       console.error(`[VoxSOAP Engine] POST ${ML_BASE_URL}/transcribe failed (code=${causeCode}):`, err);
       // A processing-timeout (the budget elapsing while the CPU decode ran)
       // and a connection refusal are DISTINCT diagnoses: the first means the
@@ -1168,13 +1112,13 @@ MANDATORY CLINICAL SAFETY & GROUNDING RULES:
       const causeCode = isBudgetTimeout
         ? `processing-timeout (${err instanceof Error ? err.message : 'TIMEOUT_BUDGET'})`
         : (err as NodeJS.ErrnoException).code ??
-          (err as { cause?: { code?: string } })?.cause?.code ??
-          'unknown';
+        (err as { cause?: { code?: string } })?.cause?.code ??
+        'unknown';
       console.error(`[VoxSOAP Engine] POST ${ML_BASE_URL}/draft failed (code=${causeCode}):`, err);
       const reason = isBudgetTimeout
         ? `the local SOAP model did not answer within the ${Math.round(
-            ML_DRAFT_TIMEOUT_MS / 1000
-          )} s budget (processing-timeout — not a connection refusal)`
+          ML_DRAFT_TIMEOUT_MS / 1000
+        )} s budget (processing-timeout — not a connection refusal)`
         : `the local ML service at ${ML_BASE_URL} could not be reached for /draft (code=${causeCode})`;
       throw new Error(
         `Local ML draft failed — ${reason}. Nothing was invented: the honest fallback template keeps the transcript verbatim for manual structuring; restart both windows (start-voxsoap-local.bat) and retry.`
@@ -1224,12 +1168,9 @@ MANDATORY CLINICAL SAFETY & GROUNDING RULES:
       subjective: {
         pet_name: null,
         age_mentioned: null,
-        // Owner Fix 3 (2026-11-01): NO truncation — the presenting complaint
-        // and the grounded source quote carry the FULL verbatim transcript.
-        // The old slice(0, 160)/slice(0, 120) produced the mid-word cut ("How
-        // is Leo doing today? He looks like he got a lot of energy... Yeah, h")
-        // the owner reported; the whole transcript is now preserved and the
-        // workspace quote strip renders it verbatim.
+        // Owner Fix 3: NO truncation — the presenting complaint
+        // and the grounded source quote carry the FULL verbatim transcript
+        // without mid-word slices; the workspace quote strip renders it verbatim.
         presenting_complaint: rawText
           ? `Manual review required for transcript: ${rawText}`
           : 'AI service unavailable. Please enter presenting complaint manually.',

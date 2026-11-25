@@ -153,7 +153,7 @@ export const NewRecordingPanel: React.FC<{
   staffName,
   isExtracting,
   accent = 'indigo',
-  contextLabel = 'Leo • consultation capture',
+  contextLabel = 'Consultation capture • auto-detects patient',
   onClose,
   onCompleted,
   onFallbackRequested,

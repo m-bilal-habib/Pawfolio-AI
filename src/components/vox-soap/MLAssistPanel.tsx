@@ -242,9 +242,6 @@ const GuardBadges: React.FC<{ envelope: VoxSoapMLEnvelope }> = ({ envelope }) =>
   );
 };
 
-const SAMPLE_LEO_TRANSCRIPT =
-  "Hi Alicia, come on in. Good to see you. How is Leo doing today? Well, it's been about three days now. Leo has been shaking his head a lot and scratching at his right ear. Sometimes he whimpers when I touch the ear, and I noticed there is a pretty noticeable odor coming from it. I did give him a bath about a week ago at the groomer. No vomiting or diarrhea, eating and drinking normally. He has had summer skin allergies before, treated with Apoquel 16 mg, and he is due for DHPP and Rabies vaccinations today. Let me check his weight first: he weighs 24.5 kg. Right ear canal is very red and inflamed with brown waxy debris and foul odor; left ear looks clean. This is acute otitis externa of the right ear secondary to moisture after the bath. We will clean his ears, prescribe Posatex 4 drops in the right ear once daily for 7 days, administer DHPP and Rabies today, and recheck in 10 days.";
-
 const LANGUAGE_STORAGE_KEY = 'pawfolio.voxsoap.language';
 const HIDE_TIPS_STORAGE_KEY = 'pawfolio.voxsoap.hideMlTips';
 
@@ -302,12 +299,19 @@ export const MLAssistPanel: React.FC<{
   /** /transcribe language contract (default "ur" = the original scaffold
    * behaviour): "ur"/"en" tag the Whisper decoder, "auto" lets the model
    * detect the language from the audio itself. Remembered in localStorage. */
-  const [language, setLanguage] = useState<VoxSoapMLLanguage>('ur');
+  const [language, setLanguage] = useState<VoxSoapMLLanguage>('ur-en');
 
   useEffect(() => {
     try {
       const savedLang = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
-      if (savedLang === 'ur' || savedLang === 'en' || savedLang === 'auto') {
+      if (savedLang === 'ur') {
+        setLanguage('ur-en');
+      } else if (
+        savedLang === 'ur-en' ||
+        savedLang === 'en' ||
+        savedLang === 'auto' ||
+        savedLang === 'ur-script'
+      ) {
         setLanguage(savedLang);
       }
       if (window.localStorage.getItem(HIDE_TIPS_STORAGE_KEY) === '1') {
@@ -781,7 +785,13 @@ export const MLAssistPanel: React.FC<{
       setNotice({
         tone: 'info',
         text: `Decoded "${file.name}" client-side to ${(wav.size / (1024 * 1024)).toFixed(1)} MB of 16 kHz mono PCM WAV — now transcribing (${
-          language === 'auto' ? 'auto-detect' : language === 'en' ? 'English' : 'Urdu'
+          language === 'auto'
+            ? 'auto-detect → clinical English'
+            : language === 'en'
+            ? 'English'
+            : language === 'ur-script'
+            ? 'Raw Urdu Script'
+            : 'Urdu + English → Clinical English'
         }).`,
       });
       await postTranscribe(wav);
@@ -1334,24 +1344,6 @@ export const MLAssistPanel: React.FC<{
                     📁 Upload Audio File
                   </button>
                 )}
-                {stage === 'ready' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConsentChecked(true);
-                      setTranscript(SAMPLE_LEO_TRANSCRIPT);
-                      setNotice({
-                        tone: 'info',
-                        text: 'Loaded sample consultation (Leo) — click "Generate assistive SOAP draft" to test local AI structuring.',
-                      });
-                      setStage('reviewTranscript');
-                    }}
-                    className={`px-4 py-2.5 rounded-xl text-xs font-semibold ${t.discardBtn}`}
-                    title="Load a sample veterinary consultation transcript to test SOAP drafting without audio"
-                  >
-                    ✨ Load Sample Transcript
-                  </button>
-                )}
                 {stage === 'recording' && (
                   <button type="button" onClick={pauseRecording} className={`px-4 py-2 rounded-xl text-sm font-semibold ${t.secondaryBtn}`}>
                     ⏸ Pause
@@ -1432,9 +1424,10 @@ export const MLAssistPanel: React.FC<{
                       onChange={(e) => updateLanguage(e.target.value as VoxSoapMLLanguage)}
                       className="rounded-lg bg-canvas border border-line px-2 py-1 font-mono text-[11px] text-ink focus:outline-none"
                     >
-                      <option value="ur">Urdu (ur)</option>
+                      <option value="ur-en">Urdu + English → Clinical English / Roman (Recommended)</option>
                       <option value="en">English (en)</option>
-                      <option value="auto">Auto-detect</option>
+                      <option value="auto">Auto-detect → Clinical English</option>
+                      <option value="ur-script">Urdu Script (ur-script)</option>
                     </select>
                     <span className="text-[10px]">your language choice is remembered automatically</span>
                   </div>

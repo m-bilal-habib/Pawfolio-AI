@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
     }
 
     const contentType = req.headers.get('content-type') ?? '';
-    let petId = 'pet-leo-001';
+    let petId = 'auto';
     let transcriptText: string | undefined;
     let audioBuffer: Buffer | undefined;
     let audioMimeType: string | undefined;
@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
 
     if (contentType.includes('multipart/form-data')) {
       const formData = await req.formData();
-      petId = String(formData.get('petId') ?? 'pet-leo-001');
+      petId = String(formData.get('petId') ?? 'auto').trim() || 'auto';
       const rawTranscriptField = formData.get('transcript');
       if (typeof rawTranscriptField === 'string' && rawTranscriptField.trim()) {
         transcriptText = rawTranscriptField.trim();
@@ -162,7 +162,7 @@ export async function POST(req: NextRequest) {
       }
     } else {
       const body = await req.json();
-      petId = body.petId ?? 'pet-leo-001';
+      petId = (typeof body.petId === 'string' && body.petId.trim()) ? body.petId.trim() : 'auto';
       transcriptText = body.transcript;
       if (typeof body.recordingId === 'string' && body.recordingId.trim()) {
         recordingId = body.recordingId.trim();

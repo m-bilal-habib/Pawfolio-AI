@@ -29,12 +29,15 @@ export async function POST(req: NextRequest) {
 
     const body = (await req.json()) as {
       petId?: string;
+      petName?: string;
+      species?: 'canine' | 'feline' | 'other';
       draftText?: string;
       transcriptText?: string;
       baseVisitId?: string;
     };
 
-    const petId = typeof body.petId === 'string' && body.petId.trim() ? body.petId.trim() : 'pet-leo-001';
+    const requestedPetId =
+      typeof body.petId === 'string' && body.petId.trim() ? body.petId.trim() : 'auto';
     const draftText = typeof body.draftText === 'string' ? body.draftText.trim() : '';
     const transcriptInput = typeof body.transcriptText === 'string' ? body.transcriptText.trim() : '';
 
@@ -50,7 +53,23 @@ export async function POST(req: NextRequest) {
     const effectiveTranscript = transcriptInput || existing?.rawTranscript || '';
     const applied = groundedFromVetNoteText(draftText, effectiveTranscript);
     const output = applied.output;
-    const snapshot = voxSoapStore.getPatientSnapshot(petId);
+    const visitId =
+      existing && existing.recordState === 'Draft'
+        ? existing.visitId
+        : `vis-ml-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const { snapshot } = voxSoapStore.resolveOrCreatePatient({
+      petId: requestedPetId,
+      spokenName:
+        (typeof body.petName === 'string' ? body.petName.trim() : '') ||
+        output.subjective.pet_name,
+      speciesHint: body.species ?? null,
+      ageMentioned: output.subjective.age_mentioned,
+      weightKg: output.objective.weight_kg,
+      transcript: [effectiveTranscript, draftText].filter(Boolean).join('\n'),
+      staff,
+      visitId,
+    });
+    const petId = snapshot.petId;
     const validatedOrders = validateExtractedMedicationOrders(output.plan.medication_orders, snapshot);
     const weightCheck = crossVerifyWeight(output.objective.weight_kg, snapshot);
     const objectiveDisplay = formatObjectiveWithNullLabels(output.objective);
@@ -65,9 +84,7 @@ export async function POST(req: NextRequest) {
 
     const canUpdateExisting = existing && existing.recordState === 'Draft';
     const visitRecord: VoxSoapVisitRecord = {
-      visitId: canUpdateExisting
-        ? existing.visitId
-        : `vis-ml-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      visitId,
       version: canUpdateExisting ? existing.version : 1,
       supersedesVisitId: canUpdateExisting ? existing.supersedesVisitId : null,
       petId,
@@ -95,7 +112,10 @@ export async function POST(req: NextRequest) {
       weightCrossCheckStatus: weightCheck.status,
       weightCrossCheckNote: weightCheck.note,
       subjective: {
-        pet_name: snapshot.petName || output.subjective.pet_name,
+        pet_name:
+          snapshot.petName && snapshot.petName !== 'Auto-Detected Patient' && snapshot.petName !== 'New Patient'
+            ? snapshot.petName
+            : output.subjective.pet_name,
         age_mentioned: output.subjective.age_mentioned,
         presenting_complaint: output.subjective.presenting_complaint,
         symptom_duration: output.subjective.symptom_duration,
@@ -134,6 +154,7 @@ export async function POST(req: NextRequest) {
       {
         message: 'Local AI SOAP draft applied to workspace as Draft.',
         visit: visitRecord,
+        snapshot,
       },
       { status: canUpdateExisting ? 200 : 201 }
     );

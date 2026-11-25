@@ -111,8 +111,8 @@ export function mlUnload(
 }
 
 /** `/transcribe` language contract — mirrors the ml-serving API layer
- * ("ur" | "en" | "auto"; anything else is an honest 400 upstream). */
-export type VoxSoapMLLanguage = 'ur' | 'en' | 'auto';
+ * ("ur" | "ur-en" | "en" | "auto" | "ur-script"). */
+export type VoxSoapMLLanguage = 'ur' | 'ur-en' | 'en' | 'auto' | 'ur-script';
 
 /** Sends a 16 kHz mono PCM WAV. The service returns an honest 400 for any
  * other rate — the client-side capture path guarantees 16 kHz. The optional

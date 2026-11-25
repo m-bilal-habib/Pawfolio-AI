@@ -25,6 +25,12 @@ import re
 from typing import Any, Dict, List
 
 from spoken_numbers import spoken_number_tokens
+from vet_glossary import (
+    CANINE_ONLY_VACCINES,
+    FELINE_ONLY_VACCINES,
+    VET_APPROVED_VACCINES,
+    infer_patient_species,
+)
 
 SECTION_LABELS = ("SUBJECTIVE", "OBJECTIVE", "ASSESSMENT", "PLAN")
 NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
@@ -87,6 +93,18 @@ def clinical_guard(draft: str, source_text: str) -> Dict[str, Any]:
     omitted_numbers = sorted(set(facts["numbers_src"]) - set(facts["numbers_draft"]))
     omitted_meds = sorted(set(facts["meds_src"]) - set(facts["meds_draft"]))
     lower = draft.lower()
+    src_lower = source_text.lower()
+    inferred_species = infer_patient_species(source_text)
+    ungrounded_vaccines = []
+    species_mismatched_vaccines = []
+    for vac in VET_APPROVED_VACCINES:
+        if re.search(rf"\b{re.escape(vac.lower())}\b", lower):
+            if not re.search(rf"\b{re.escape(vac.lower())}\b", src_lower):
+                ungrounded_vaccines.append(vac)
+            if inferred_species == "feline" and vac in CANINE_ONLY_VACCINES:
+                species_mismatched_vaccines.append(vac)
+            elif inferred_species == "canine" and vac in FELINE_ONLY_VACCINES:
+                species_mismatched_vaccines.append(vac)
     return {
         "schema": {
             "sections_present": sections,
@@ -97,6 +115,8 @@ def clinical_guard(draft: str, source_text: str) -> Dict[str, Any]:
             "unsupported_med_tokens_in_draft": unsupported_meds,
             "numbers_from_source_missing_in_draft": omitted_numbers,
             "med_tokens_from_source_missing_in_draft": omitted_meds,
+            "ungrounded_vaccines_in_draft": ungrounded_vaccines,
+            "species_mismatched_vaccines_in_draft": species_mismatched_vaccines,
         },
         "unstated_markers_used_in_draft": [m for m in UNSTATED_MARKERS if m in lower],
         "review_hint": (

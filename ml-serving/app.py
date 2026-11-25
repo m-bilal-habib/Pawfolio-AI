@@ -526,9 +526,9 @@ def create_app(cfg: Optional[ServingConfig] = None) -> FastAPI:
         # original scaffold behaviour). Anything else is an honest 400 - never
         # a silently wrong decoder tag.
         lang_key = (language or "ur").strip().lower()
-        if lang_key not in ("ur", "en", "auto"):
+        if lang_key not in ("ur", "ur-en", "en", "auto", "ur-script"):
             raise BadRequest(
-                f"unsupported language {language!r}; allowed: ur | en | auto"
+                f"unsupported language {language!r}; allowed: ur | en | auto | ur-en | ur-script"
             )
         data = await audio.read()
         if len(data) > int(cfg.max_audio_mb * 1024 * 1024):

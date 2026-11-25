@@ -9,13 +9,13 @@ import {
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const petId = searchParams.get('petId') ?? 'pet-leo-001';
+    const petId = searchParams.get('petId')?.trim() || 'auto';
     const visitId = searchParams.get('visitId') ?? undefined;
 
     const snapshot = voxSoapStore.getPatientSnapshot(petId);
-    const allVisits = voxSoapStore
-      .getVisitsByPet(petId)
-      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    const allVisits = (
+      petId === 'auto' ? voxSoapStore.listAllVisits() : voxSoapStore.getVisitsByPet(petId)
+    ).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
     // Polling mode (/state?visitId=…): panels watch ONE transcription job, so
     // scope the visit list to that visit to keep responses tiny.
     const visits = visitId ? allVisits.filter((v) => v.visitId === visitId) : allVisits;
@@ -26,6 +26,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       {
         snapshot,
+        patients: voxSoapStore.listPatients(),
         visits,
         auditTrail,
         catalog: {

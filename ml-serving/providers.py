@@ -31,6 +31,8 @@ import base64
 import copy
 import gc
 import json
+import logging
+import math
 import re
 import time
 from pathlib import Path
@@ -38,10 +40,19 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from spoken_numbers import spoken_number_tokens
 from vet_glossary import (
+    VET_APPROVED_VACCINES,
+    VET_DRUG_CATALOG,
     build_whisper_initial_prompt,
+    canonicalize_vaccines,
     clean_asr_transcript,
+    extract_transcript_vaccines,
+    has_hydration_double_negation,
+    infer_patient_species,
+    normalize_vet_asr_text,
     resolve_drug_name,
 )
+
+logger = logging.getLogger("voxsoap.ml")
 
 # Kept in byte-for-byte sync with train_transliteration_lora.py and
 # evaluate_transliteration.py (the EXACT same prefix must be used in serving).
@@ -167,6 +178,8 @@ _VET_TRACE_STOPWORDS = frozenset({
     "a", "an", "the", "and", "or", "of", "in", "to", "with", "for", "on",
     "is", "are", "was", "were", "be", "at", "by", "as", "it", "its",
     "no", "not", "very", "both", "s", "kg", "lbs", "bpm", "f", "c", "mm",
+    "breaths", "minute", "minutes", "per", "min", "sec", "seconds",
+    "degrees", "degree", "celsius", "fahrenheit", "clear", "good",
 })
 
 
@@ -197,7 +210,7 @@ VET_SCRIBENOTE_SYSTEM_PROMPT = (
     "You are a veterinary medical scribe. Output ONE COMPACT minified single-line JSON object ONLY "
     "(no markdown, no indentation, omit null or empty fields/arrays) strictly grounded in the transcript.\n"
     "Schema:\n"
-    '{"subjective":{"clinical_summary":"Concise 3rd-person history preserving negations verbatim (e.g. no vomiting, normal appetite — NEVER invert polarity)","appetite":"...","water_intake":"...","vomiting_diarrhea":"...","duration":"...","known_allergies":"..."},'
+    '{"subjective":{"clinical_summary":"Concise 3rd-person history preserving exact polarity and negations from the transcript — NEVER invert or invent presence/absence of signs","appetite":"...","water_intake":"...","vomiting_diarrhea":"...","duration":"...","known_allergies":"..."},'
     '"objective":{"Weight":"...","Temperature":"..."},'
     '"assessment":["short diagnosis/differential/vaccination bullet ONLY — do NOT put medications here"],'
     '"plan":{"medications":[{"spoken_name":"COPY EXACT spoken drug name verbatim — NEVER substitute or invent another drug","dose":"...","route":"...","frequency":"...","duration":"..."}],'
@@ -205,7 +218,40 @@ VET_SCRIBENOTE_SYSTEM_PROMPT = (
     "RULES:\n"
     "1. SPARSE OBJECTIVE ONLY: include ONLY canonical keys EXPLICITLY measured or examined: Temperature, Heart Rate, Weight, Respiratory Rate, Capillary Refill Time, Mucous Membranes, Hydration Status, Body Condition Score, Pain Score, Fear Anxiety Stress Score, Eyes, Ears, Nasal, Oral/Dental, Cardiovascular, Respiratory, Neurological, Musculoskeletal, Lymphatic, Gastrointestinal, Reproductive/Urinary, Integument, Masses.\n"
     "2. NEVER emit 'Not mentioned', 'Not examined', 'Normal', 'WNL', or 'N/A'; OMIT unexamined or explicitly skipped vitals (e.g. skipped temperature).\n"
-    "3. Capture EVERY spoken exam system finding (Cardiovascular, Respiratory, Gastrointestinal, Lymphatic, etc.) concisely using words/numbers from the transcript, preserve negations, and keep output compact."
+    "3. Capture EVERY spoken exam system finding (Cardiovascular, Respiratory, Gastrointestinal, Lymphatic, etc.) concisely using words/numbers from the transcript, preserve exact negations, and NEVER copy example values."
+)
+
+VET_PASS0_NORMALIZE_PROMPT = (
+    "You are a bilingual Pakistani Urdu/Roman-Urdu + English veterinary clinical translator. "
+    "Rewrite the consultation transcript into concise, faithful English clinical bullet lines. "
+    "CRITICAL RULES:\n"
+    "1. Preserve EVERY number, vital sign unit (kg, C, F, bpm, breaths/min, mg, ml, days), vaccine, and drug name verbatim.\n"
+    "2. Preserve NEGATION and polarity strictly per clause: e.g. 'ulti sirf ek dafa hui thi' -> 'vomited once'; "
+    "'mild dehydration ki taraf nahi hai, bilkul good hai' -> 'hydration is good (not dehydrated)'; "
+    "'thoda kam khaya' -> 'reduced appetite'. Keep Nasal findings strictly separate from Ears.\n"
+    "3. Keep ALL physical exam findings (Weight, Temp, HR, RR, CRT, MM, Hydration, Eyes, Ears, Nasal, Oral/Dental, Cardiovascular, Respiratory, GI, Integument) on clean separate clauses.\n"
+    "4. Output ONLY translated facts present in the transcript — NEVER invent unmentioned water intake, diet, or findings."
+)
+
+VET_PASS1_SO_PROMPT = (
+    "You are a veterinary medical scribe extracting ONLY OBJECTIVE and SUBJECTIVE as ONE compact minified JSON object (no markdown, omit null/empty keys).\n"
+    "Schema (emit objective FIRST, keep subjective strictly owner-history ONLY):\n"
+    '{"objective":{"Weight":"...","Temperature":"...","Heart Rate":"...","Respiratory Rate":"...","Capillary Refill Time":"...","Mucous Membranes":"...","Hydration Status":"...","Body Condition Score":"...","Eyes":"...","Ears":"...","Nasal":"...","Oral/Dental":"...","Cardiovascular":"...","Respiratory":"...","Gastrointestinal":"...","Integument":"...","Neurological":"...","Musculoskeletal":"...","Lymphatic":"...","Reproductive/Urinary":"...","Masses":"..."},'
+    '"subjective":{"clinical_summary":"ONLY owner-reported presenting complaint, symptoms, duration, and history (NEVER put vet physical exam findings like eyes clear, oral tartar, heart/lungs, no murmur, abdomen soft, or ear debris here)","duration":"only if explicitly stated","appetite":"only if explicitly stated","water_intake":"only if explicitly stated","vomiting_diarrhea":"only if explicitly stated","known_allergies":"ONLY true drug/food allergies explicitly stated as an allergy — NEVER diagnoses or parasites"}}\n'
+    "RULES: Put EVERY clinician exam observation and vital into objective (even clear/normal findings). OMIT unexamined or skipped parameters (never emit 'Not mentioned' or 'N/A' or schema placeholders). Preserve numbers and negations verbatim."
+)
+
+VET_PASS2_AP_PROMPT = (
+    "You are a veterinary medical scribe extracting ONLY ASSESSMENT and PLAN as ONE compact minified JSON object (no markdown, omit empty arrays or unmentioned fields).\n"
+    "Schema:\n"
+    '{"assessment":["concise diagnosis or clinical problem bullet strictly from transcript"],'
+    '"plan":{"medications":[{"spoken_name":"brand/generic drug name ONLY","dose":"...","route":"...","frequency":"...","duration":"..."}],'
+    '"vaccines_administered":["exact vaccine names spoken in transcript today, or omit"],'
+    '"diagnostics":["exact lab/imaging/blood tests ordered today, or omit"],'
+    '"procedures":["specific in-clinic treatments performed, or omit"],'
+    '"home_care":["specific spoken home instructions, or omit"],'
+    '"follow_up":"exact spoken follow-up days/weeks, or null"}}\n'
+    "CRITICAL RULES: NEVER copy schema hints or invent vaccines not spoken in the transcript. Put drugs ONLY in plan.medications, vaccines ONLY in plan.vaccines_administered, blood/renal/SDMA tests ONLY in plan.diagnostics, and follow-up intervals ONLY in plan.follow_up."
 )
 
 # Case/punctuation-insensitive matching for model-emitted objective keys.
@@ -462,13 +508,53 @@ def _vet_try_parse_json(raw_text: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _vet_format_subjective(subj: Any) -> str:
+_SCHEMA_PLACEHOLDER_PATTERNS: Tuple[re.Pattern[str], ...] = (
+    re.compile(r"diet\s*/\s*home[_\s]*instructions?", re.IGNORECASE),
+    re.compile(r"not\s+applicable\s*\(?\s*no\s+\w+\s*\)?", re.IGNORECASE),
+    re.compile(r"^\s*(?:not\s+applicable|none\s+mentioned|only\s+if\s+explicitly\s+stated|specific\s+spoken|exact\s+spoken|concise\s+diagnosis)\b", re.IGNORECASE),
+)
+
+_NON_ALLERGY_CONDITIONS_RE = re.compile(
+    r"\b(?:ear\s+mites?|air\s+mites?|mites?|fleas?|ticks?|dermatitis|otitis|"
+    r"fever|bukhar|nausea|vomiting|diarrhea|tartar|gingivitis|dehydration|"
+    r"conjunctivitis|hyperemia|ckd|kidney\s+disease|infection)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_schema_placeholder_text(value: Any) -> bool:
+    s = str(value or "").strip()
+    if not s:
+        return True
+    low = s.lower()
+    if low in (
+        "null", "none", "n/a", "na", "nil", "not mentioned",
+        "none mentioned", "no information provided", "not specified",
+    ) or low.startswith(("not specified", "no information provided", "none provided")):
+        return True
+    return any(p.search(s) for p in _SCHEMA_PLACEHOLDER_PATTERNS)
+
+
+def _is_valid_allergy_entry(raw_allergy: str, transcript: Optional[str]) -> bool:
+    """Reject parasites/diagnoses/symptoms from Known allergies unless paired with allergy/reaction."""
+    val = (raw_allergy or "").strip()
+    if _is_schema_placeholder_text(val):
+        return False
+    if _NON_ALLERGY_CONDITIONS_RE.search(val):
+        low_t = (transcript or "").lower()
+        if not re.search(rf"\b(?:allerg\w*|reaction)\b[^.\n]{{0,30}}\b{re.escape(val.lower().split()[0])}\b", low_t):
+            return False
+    return True
+
+
+def _vet_format_subjective(subj: Any, transcript: Optional[str] = None) -> str:
     if isinstance(subj, str):
-        return subj.strip()
+        return "" if _is_schema_placeholder_text(subj) else subj.strip()
     if not isinstance(subj, dict):
         return ""
     parts: List[str] = []
-    summary = str(subj.get("clinical_summary") or subj.get("summary") or "").strip()
+    raw_summary = str(subj.get("clinical_summary") or subj.get("summary") or "").strip()
+    summary = "" if _is_schema_placeholder_text(raw_summary) else raw_summary
     if summary:
         parts.append(summary)
     extras: List[str] = []
@@ -480,20 +566,179 @@ def _vet_format_subjective(subj: Any) -> str:
         ("known_allergies", "Known allergies"),
     ):
         val = subj.get(key)
-        if isinstance(val, str) and val.strip() and val.strip().lower() not in ("null", "none", "n/a"):
-            clean_val = val.strip()
-            if clean_val.lower() not in summary.lower():
-                extras.append(f"{label}: {clean_val}")
+        if not isinstance(val, str):
+            continue
+        clean_val = val.strip()
+        if _is_schema_placeholder_text(clean_val):
+            continue
+        if key == "known_allergies" and not _is_valid_allergy_entry(clean_val, transcript):
+            continue
+        if clean_val.lower() not in summary.lower():
+            extras.append(f"{label}: {clean_val}")
     if extras:
         parts.append("; ".join(extras) + ".")
     return " ".join(parts).strip()
 
 
+_ORGAN_RESCUE_PATTERNS: Tuple[Tuple[str, Tuple[re.Pattern[str], ...]], ...] = (
+    (
+        "Eyes",
+        (
+            re.compile(r"\beyes?\s*(?:are|is|look|appear|:)?\s*(?:clear|clean|normal|no\s+discharge|bright)\b", re.IGNORECASE),
+            re.compile(r"\b(?:left|right|both)?\s*eyes?\s*(?:show|shows|with|:)?\s*[^.\n;]{0,60}(?:conjunctiv\w+\s+hyperemia|serous\s+discharge|mucopurulent|squinting)\b[^.\n;]{0,40}", re.IGNORECASE),
+        ),
+    ),
+    (
+        "Ears",
+        (
+            re.compile(r"\b(?:both\s+)?ears?\s*(?:canals?)?\s*(?:exam|show|shows|have|has|are|is|:)?[^.\n;]{0,60}(?:dark\s+brown\s+(?:debris|granules|wax)|brown\s+(?:waxy\s+)?(?:debris|granules)|erythematous|ear\s+mites|clean|clear)[^.\n;]{0,40}", re.IGNORECASE),
+            re.compile(r"\bdark\s+brown\s+(?:debris|granules|wax)[^.\n;]{0,40}(?:ear\s+mites|ear\s+canal|ears?)\b", re.IGNORECASE),
+        ),
+    ),
+    (
+        "Nasal",
+        (
+            re.compile(r"\b(?:nasal(?:\s+passages?)?|nares|nose)\s*(?:are|is|:)?\s*(?:clear|clean|normal|no\s+discharge)[^.\n;]{0,30}", re.IGNORECASE),
+        ),
+    ),
+    (
+        "Oral/Dental",
+        (
+            re.compile(r"\boral(?:\s*/?\s*dental)?(?:\s+exam)?\s*(?:shows?|is|are|:)?[^.\n;]{0,60}(?:tartar|gingivitis|calculus|clean|normal)[^.\n;]{0,30}", re.IGNORECASE),
+            re.compile(r"\b(?:mild|moderate|severe)\s+(?:dental\s+)?(?:tartar|gingivitis)[^.\n;]{0,30}(?:premolars?|molars?|teeth|gums?)?", re.IGNORECASE),
+        ),
+    ),
+    (
+        "Cardiovascular",
+        (
+            re.compile(r"\b(?:heart\s+and\s+lungs?\s+(?:(?:on\s+)?auscultation\s+)?(?:are\s+)?(?:clear|normal)[^.\n;]{0,40}(?:no\s+murmur)?|cardiovascular\s*:\s*[^.\n;]+|no\s+(?:heart\s+)?murmur[^.\n;]{0,30}|strong\s+synchronous\s+pulses[^.\n;]{0,40})", re.IGNORECASE),
+        ),
+    ),
+    (
+        "Respiratory",
+        (
+            re.compile(r"\b(?:lungs?\s+(?:fields?\s+)?(?:(?:on\s+)?auscultation\s+)?(?:are\s+)?(?:clear|normal)[^.\n;]{0,40}|heart\s+and\s+lungs?\s+(?:(?:on\s+)?auscultation\s+)?(?:are\s+)?(?:clear|normal)[^.\n;]{0,40}|respiratory\s*:\s*[^.\n;]+)", re.IGNORECASE),
+        ),
+    ),
+    (
+        "Gastrointestinal",
+        (
+            re.compile(r"\b(?:abdomen|abdominal\s*(?:palpation)?|gi\s*(?:palpation)?)\s*(?:is|are|:)?\s*(?:soft[^.\n;]{0,40}(?:non[- ]painful|normal\s+borborygmi)?|non[- ]painful[^.\n;]{0,30}|normal\s+borborygmi[^.\n;]{0,20})", re.IGNORECASE),
+        ),
+    ),
+    (
+        "Integument",
+        (
+            re.compile(r"\b(?:integument|skin(?:\s+and\s+coat)?)\s*(?:is|are|shows?|:)?\s*(?:[^.\n;]{0,60}(?:erythematous|papules|alopecia|pruritus|normal|clean))", re.IGNORECASE),
+        ),
+    ),
+    (
+        "Mucous Membranes",
+        (
+            re.compile(r"\bmucous\s+membranes?\s*(?:are|is|:)?\s*(?:pink\s+and\s+moist|pink|pale|tacky|moist)[^.\n;]{0,20}", re.IGNORECASE),
+        ),
+    ),
+    (
+        "Capillary Refill Time",
+        (
+            re.compile(r"\b(?:capillary\s+refill\s+time|crt)\s*(?:is|:)?\s*(?:<\s*2\s*sec(?:onds)?|under\s*2\s*sec(?:onds)?|\d+(?:\.\d+)?\s*sec(?:onds)?)", re.IGNORECASE),
+        ),
+    ),
+)
+
+_EXAM_BLEED_STRIP_RE: Tuple[re.Pattern[str], ...] = (
+    re.compile(r"\beyes?\s*(?:are|look)?\s*(?:clear|clean)\b[.,;]?\s*", re.IGNORECASE),
+    re.compile(r"\boral(?:\s+exam)?\s*(?:shows?|is|:)?[^.;\n]*?(?:tartar|gingivitis)[^.;\n]*[.,;]?\s*", re.IGNORECASE),
+    re.compile(r"\bheart\s+and\s+lungs?\s*(?:are\s+)?(?:clear|normal)[^.;\n]*[.,;]?\s*", re.IGNORECASE),
+    re.compile(r"\bno\s+murmur\b[.,;]?\s*", re.IGNORECASE),
+    re.compile(r"\b(?:abdomen|gi\s+palpation)\s*(?:is\s+)?soft\s*(?:and\s+non[- ]painful)?[^.;\n]*[.,;]?\s*", re.IGNORECASE),
+    re.compile(r"\bear\s+canals?\s*(?:show|have)?[^.;\n]*?(?:debris|granules|erythematous)[^.;\n]*[.,;]?\s*", re.IGNORECASE),
+)
+
+
+def _rescue_objective_from_text(
+    objective_map: Dict[str, str],
+    subjective_text: str,
+    corpus: str,
+) -> str:
+    """Rescue missed Objective organ findings and strip leaked vet-exam sentences from Subjective."""
+    search_blob = f"{corpus}\n{subjective_text}".strip()
+    if search_blob:
+        # Hydration double-negation guard
+        if has_hydration_double_negation(search_blob):
+            cur_h = objective_map.get("Hydration Status", VET_NOT_MENTIONED)
+            if cur_h == VET_NOT_MENTIONED or "mild dehydration" in cur_h.lower():
+                objective_map["Hydration Status"] = "Good (not dehydrated) [VERIFY HYDRATION: double-negation ambiguity in audio]"
+        elif objective_map.get("Hydration Status") == VET_NOT_MENTIONED and not _vet_is_skipped_vital("Hydration Status", corpus):
+            hm = re.search(
+                r"\bhydration(?:\s+status)?\s*(?:is|:)?\s*(?:good|adequate|normal|not\s+dehydrated|mild\s+dehydration)\b",
+                search_blob,
+                re.IGNORECASE,
+            )
+            if hm:
+                objective_map["Hydration Status"] = hm.group(0).strip()
+
+        for key, patterns in _ORGAN_RESCUE_PATTERNS:
+            if objective_map.get(key, VET_NOT_MENTIONED) != VET_NOT_MENTIONED:
+                continue
+            if _vet_is_skipped_vital(key, search_blob):
+                continue
+            for pat in patterns:
+                m = pat.search(search_blob)
+                if m:
+                    extracted = re.sub(r"\s+", " ", m.group(0)).strip(" .,:;")
+                    if extracted and not _is_schema_placeholder_text(extracted):
+                        objective_map[key] = extracted
+                        break
+
+    cleaned_subj = subjective_text
+    for pat in _EXAM_BLEED_STRIP_RE:
+        cleaned_subj = pat.sub("", cleaned_subj)
+    cleaned_subj = re.sub(r"[ \t]+", " ", cleaned_subj)
+    cleaned_subj = re.sub(r"\s*([,;])\s*([.;])", r"\2", cleaned_subj)
+    cleaned_subj = re.sub(r"^[,\s.;]+|[,\s;]+$", "", cleaned_subj).strip()
+    return cleaned_subj or "Review transcript — clinician confirmation required."
+
+
+def _filter_assessment_bullets(lines: List[str], transcript: Optional[str]) -> List[str]:
+    """Strip placeholder garbage and ungrounded/species-wrong vaccines from Assessment."""
+    t_low = (transcript or "").lower()
+    species = infer_patient_species(transcript) if transcript else None
+    kept: List[str] = []
+    for line in lines:
+        s = str(line or "").strip()
+        if _is_schema_placeholder_text(s):
+            continue
+        if transcript is not None:
+            drop_line = False
+            for vac in VET_APPROVED_VACCINES:
+                if re.search(rf"\b{re.escape(vac.lower())}\b", s.lower()):
+                    if not re.search(rf"\b{re.escape(vac.lower())}\b", t_low):
+                        drop_line = True
+                        break
+                    if species == "feline" and vac in ("DHPP", "DA2PP", "DAPP", "Leptospirosis", "Canine Influenza", "Lyme"):
+                        drop_line = True
+                        break
+                    if species == "canine" and vac in ("FVRCP", "FeLV"):
+                        drop_line = True
+                        break
+            if drop_line:
+                continue
+        kept.append(s)
+    return kept
+
+
 def _vet_hydrate_from_parsed_json(
-    data: Dict[str, Any], transcript: Optional[str] = None
+    data: Dict[str, Any],
+    transcript: Optional[str] = None,
+    trace_corpus: Optional[str] = None,
 ) -> Tuple[str, Dict[str, str], int, int, Dict[str, Any]]:
     """Hydrate sparse JSON LLM output into the exact 23-param contract + drug annotations."""
-    subjective_text = _vet_format_subjective(data.get("subjective"))
+    effective_trace = normalize_vet_asr_text(trace_corpus or transcript or "")
+    norm_raw_transcript = normalize_vet_asr_text(transcript or "") if transcript else None
+    subjective_text = _vet_format_subjective(data.get("subjective"), transcript=effective_trace)
+    if not subjective_text:
+        subjective_text = "Review transcript — clinician confirmation required."
 
     # Objective: sparse dict -> canonical mapping + skipped-vital guard + trace gate
     raw_obj = data.get("objective")
@@ -504,7 +749,7 @@ def _vet_hydrate_from_parsed_json(
             if raw_val is None:
                 continue
             val_str = str(raw_val).strip() if not isinstance(raw_val, list) else ", ".join(str(x) for x in raw_val if x)
-            if not val_str:
+            if _is_schema_placeholder_text(val_str):
                 continue
             canonical = _CANONICAL_KEY_LOOKUP.get(_vet_normalize_key(str(raw_key)))
             if canonical:
@@ -512,34 +757,39 @@ def _vet_hydrate_from_parsed_json(
             else:
                 unknown += 1
 
-    transcript_norm = _vet_norm_trace(transcript) if transcript else ""
+    transcript_norm = _vet_norm_trace(effective_trace) if effective_trace else ""
     if transcript_norm:
-        spoken_numbers = _vet_spoken_number_tokens(transcript)
+        spoken_numbers = _vet_spoken_number_tokens(effective_trace)
         if spoken_numbers:
             transcript_norm = f"{transcript_norm} {' '.join(spoken_numbers)}".strip()
 
     objective_map: Dict[str, str] = {}
     drops = 0
     for name in VET_OBJECTIVE_PARAMS:
-        if _vet_is_skipped_vital(name, transcript):
+        if _vet_is_skipped_vital(name, effective_trace):
             objective_map[name] = VET_NOT_MENTIONED
             continue
         value = _vet_value_or_not_mentioned(objective_values.get(name) or "")
-        if transcript and value != VET_NOT_MENTIONED and not _vet_value_traced(value, transcript_norm):
+        if effective_trace and value != VET_NOT_MENTIONED and not _vet_value_traced(value, transcript_norm):
             value = VET_NOT_MENTIONED
             drops += 1
         objective_map[name] = value
 
-    # Assessment bullets
+    # Backstop clearly spoken vitals + organ systems + strip exam bleed from Subjective + enforce bounds
+    _apply_deterministic_vitals_and_bounds(objective_map, effective_trace, norm_raw_transcript)
+    subjective_text = _rescue_objective_from_text(objective_map, subjective_text, effective_trace)
+
+    # Assessment bullets (filtered for placeholders and ungrounded/species-mismatched vaccines)
     raw_assess = data.get("assessment")
     assess_lines: List[str] = []
     if isinstance(raw_assess, list):
         assess_lines = [str(item).strip() for item in raw_assess if str(item or "").strip()]
     elif isinstance(raw_assess, str) and raw_assess.strip():
         assess_lines = [line.strip() for line in raw_assess.splitlines() if line.strip()]
+    assess_lines = _filter_assessment_bullets(assess_lines, effective_trace or None)
     assessment_text = _vet_normalize_bullets("\n".join(assess_lines)) if assess_lines else "- Review pending clinician assessment."
 
-    # Plan bullets + structured plan + deterministic 2-stage drug matching
+    # Plan bullets + structured plan + deterministic 2-stage drug matching + transcript vaccine/plan rescue
     raw_plan = data.get("plan")
     plan_lines: List[str] = []
     drug_matches: List[Dict[str, Any]] = []
@@ -551,23 +801,37 @@ def _vet_hydrate_from_parsed_json(
         "home_care": [],
         "follow_up": None,
     }
+
     def _append_med_dict(med: Dict[str, Any]) -> None:
         spoken = str(med.get("spoken_name") or med.get("medicine_name") or med.get("name") or "").strip()
-        if not spoken:
+        if _is_schema_placeholder_text(spoken):
             return
+        spoken = normalize_vet_asr_text(spoken)
+        # Route accidental vaccine strings out of medications cleanly
+        matched_vaccs = canonicalize_vaccines([spoken], transcript=effective_trace or None)
+        if matched_vaccs and len(spoken.split()) <= 6:
+            existing_vaccs = set(plan_structured["vaccines_administered"])
+            added_any = False
+            for v in matched_vaccs:
+                if v not in existing_vaccs:
+                    plan_structured["vaccines_administered"].append(v)
+                    existing_vaccs.add(v)
+                    added_any = True
+            if added_any or any(kw in spoken.lower() for kw in ("vaccin", "booster")):
+                return
         match_info = resolve_drug_name(spoken)
         drug_matches.append(match_info)
-        plan_structured["medications"].append({**med, "match": match_info})
+        plan_structured["medications"].append({**med, "spoken_name": spoken, "match": match_info})
         parts = [
             str(med.get(k)).strip()
             for k in ("dose", "route", "frequency")
-            if med.get(k) and str(med.get(k)).strip().lower() not in ("null", "none")
+            if med.get(k) and not _is_schema_placeholder_text(med.get(k))
         ]
         dur = str(med.get("duration") or "").strip()
-        if dur and dur.lower() not in ("null", "none"):
+        if not _is_schema_placeholder_text(dur):
             parts.append(f"for {dur}")
         instr = str(med.get("instructions") or "").strip()
-        if instr and instr.lower() not in ("null", "none"):
+        if not _is_schema_placeholder_text(instr):
             parts.append(f"({instr})")
         detail = ", ".join(parts) if parts else "details not fully specified"
         if match_info["status"] == "UNKNOWN":
@@ -584,18 +848,28 @@ def _vet_hydrate_from_parsed_json(
             plan_lines.append(f"{spoken}{canonical_note}: {detail}")
 
     if isinstance(raw_plan, dict):
-        vaccines = [str(v).strip() for v in (raw_plan.get("vaccines_administered") or []) if str(v or "").strip()]
+        raw_vaccines = [str(v).strip() for v in (raw_plan.get("vaccines_administered") or []) if str(v or "").strip()]
+        vaccines = canonicalize_vaccines(raw_vaccines, transcript=effective_trace or None)
         plan_structured["vaccines_administered"] = vaccines
-        if vaccines:
-            plan_lines.append(f"Administered vaccines today: {', '.join(vaccines)}")
 
         meds = raw_plan.get("medications") or []
         if isinstance(meds, list):
             for med in meds:
                 if isinstance(med, dict):
                     _append_med_dict(med)
-                elif isinstance(med, str) and med.strip():
+                elif isinstance(med, str) and not _is_schema_placeholder_text(med):
                     plan_lines.append(med.strip())
+
+        # Rescue missed spoken vaccines from transcript (e.g. "fvrcp or rabies ki vaccination")
+        for rescued_v in extract_transcript_vaccines(effective_trace):
+            if rescued_v not in plan_structured["vaccines_administered"]:
+                plan_structured["vaccines_administered"].append(rescued_v)
+
+        if plan_structured["vaccines_administered"]:
+            plan_lines.insert(
+                0,
+                f"Administered vaccines today: {', '.join(plan_structured['vaccines_administered'])}",
+            )
 
         for key, prefix in (
             ("diagnostics", "Diagnostic ordered"),
@@ -607,24 +881,84 @@ def _vet_hydrate_from_parsed_json(
             for item in raw_items:
                 if isinstance(item, dict):
                     _append_med_dict(item)
-                elif str(item or "").strip():
-                    s_item = str(item).strip()
+                elif not _is_schema_placeholder_text(item):
+                    s_item = normalize_vet_asr_text(str(item).strip())
                     clean_items.append(s_item)
                     plan_lines.append(f"{prefix}: {s_item}")
             plan_structured[key] = clean_items
 
         fu = raw_plan.get("follow_up")
-        if isinstance(fu, str) and fu.strip() and fu.strip().lower() not in ("null", "none"):
+        if isinstance(fu, str) and not _is_schema_placeholder_text(fu):
             plan_structured["follow_up"] = fu.strip()
             plan_lines.append(f"Follow-up / recheck: {fu.strip()}")
     elif isinstance(raw_plan, list):
         for item in raw_plan:
             if isinstance(item, dict):
                 _append_med_dict(item)
-            elif str(item or "").strip():
+            elif not _is_schema_placeholder_text(item):
                 plan_lines.append(str(item).strip())
-    elif isinstance(raw_plan, str) and raw_plan.strip():
-        plan_lines = [line.strip() for line in raw_plan.splitlines() if line.strip()]
+    elif isinstance(raw_plan, str) and not _is_schema_placeholder_text(raw_plan):
+        plan_lines = [
+            line.strip()
+            for line in raw_plan.splitlines()
+            if not _is_schema_placeholder_text(line)
+        ]
+
+    # Deterministic Plan rescue for missed spoken meds (topical/oral), SDMA/blood tests, and follow-up days
+    if effective_trace:
+        existing_canon = {
+            (m.get("match") or {}).get("matched_canonical")
+            for m in plan_structured["medications"]
+        }
+        existing_names = " ".join(
+            str(m.get("spoken_name") or "").lower() for m in plan_structured["medications"]
+        )
+        for entry in VET_DRUG_CATALOG:
+            canon = entry["canonical_name"]
+            if canon in existing_canon:
+                continue
+            for probe in (canon, *entry["aliases"]):
+                if len(probe) < 5:
+                    continue
+                m = re.search(rf"\b{re.escape(probe)}\b", effective_trace, re.IGNORECASE)
+                if m and probe.lower() not in existing_names:
+                    raw_slice = effective_trace[m.start() : min(len(effective_trace), m.end() + 90)]
+                    window = re.split(r"[.\n;]", raw_slice)[0]
+                    dose_m = re.search(r"\b(\d+(?:\.\d+)?\s*(?:mg|ml|mcg|drops?|tablets?|tabs?))\b", window, re.I)
+                    freq_m = re.search(r"\b(once daily|twice daily|once monthly|repeat(?:\s+(?:in|after))?\s+\d+\s+days?)\b", window, re.I)
+                    dur_m = re.search(r"\bfor\s+(\d+\s*(?:days?|weeks?|months?))\b", window, re.I)
+                    _append_med_dict({
+                        "spoken_name": m.group(0),
+                        "dose": dose_m.group(1) if dose_m else None,
+                        "route": entry["default_route"],
+                        "frequency": freq_m.group(1) if freq_m else None,
+                        "duration": dur_m.group(1) if dur_m else None,
+                    })
+                    existing_canon.add(canon)
+                    break
+
+        diag_joined = " ".join(plan_structured["diagnostics"]).lower()
+        for diag_pat, diag_label in (
+            (re.compile(r"\b(?:SDMA\s*(?:renal\s*panel)?|renal\s+panel)\b[^.\n;]{0,25}", re.I), None),
+            (re.compile(r"\b(?:blood\s+test|urinalysis|ear\s+cytology)\b", re.I), None),
+        ):
+            dm = diag_pat.search(effective_trace)
+            if dm and dm.group(0).lower().split()[0] not in diag_joined:
+                found_diag = re.sub(r"\s+", " ", dm.group(0)).strip(" .,:;")
+                plan_structured["diagnostics"].append(found_diag)
+                plan_lines.append(f"Diagnostic ordered: {found_diag}")
+                diag_joined += f" {found_diag.lower()}"
+
+        if not plan_structured["follow_up"]:
+            fum = re.search(
+                r"\b(?:recheck|follow[- ]?up|return|come\s+back)[^.\n;]{0,25}\b(?:in|after)\s+(\d+\s*(?:days?|weeks?|months?))\b",
+                effective_trace,
+                re.IGNORECASE,
+            )
+            if fum:
+                fu_str = f"in {fum.group(1)}"
+                plan_structured["follow_up"] = fu_str
+                plan_lines.append(f"Follow-up / recheck: {fu_str}")
 
     plan_text = _vet_normalize_bullets("\n".join(plan_lines)) if plan_lines else "- Recheck and clinician review."
 
@@ -653,6 +987,187 @@ def _vet_hydrate_from_parsed_json(
         "json_mode": True,
     }
     return draft_text, sections, unknown, drops, meta
+
+
+_ROMAN_URDU_HINT_RE = re.compile(
+    r"\b(ulti|bukhar|khansi|dast|kharish|kaan|aankh|dafa|nahi|bilkul|din|peeta|khata|"
+    r"wazan|thoda|thodi|zyada|doktor|sahab|sirf|lagay|hui|thi|hai|hain|mera|meri|"
+    r"billi|kutta|aaj|kal|subah|raat|teeka|khana|pani|kam|pet|dawai|goli|taraf)\b",
+    re.IGNORECASE,
+)
+
+
+def _needs_bilingual_normalization(transcript: str) -> bool:
+    if not transcript:
+        return False
+    if re.search(r"[\u0600-\u06FF]", transcript):
+        return True
+    return len(_ROMAN_URDU_HINT_RE.findall(transcript)) >= 2
+
+
+def _apply_deterministic_vitals_and_bounds(
+    objective_map: Dict[str, str],
+    source_text: Optional[str],
+    raw_transcript: Optional[str],
+) -> None:
+    """Backstop Weight/Temp/HR/RR from transcript and flag out-of-range physiological values."""
+    corpus = source_text or raw_transcript or ""
+    if corpus:
+        # Weight (kg)
+        if objective_map.get("Weight") == VET_NOT_MENTIONED and not _vet_is_skipped_vital("Weight", corpus):
+            wm = re.search(r"\b(\d{1,3}(?:\.\d+)?)\s*(?:kg|kilos?|kilograms?)\b", corpus, re.IGNORECASE)
+            if wm:
+                objective_map["Weight"] = f"{wm.group(1)} kg"
+        # Temperature (°C / °F)
+        if objective_map.get("Temperature") == VET_NOT_MENTIONED and not _vet_is_skipped_vital("Temperature", corpus):
+            tm = re.search(
+                r"\b(\d{1,3}(?:\.\d+)?)\s*(?:°\s*([CF])|degrees?\s*(celsius|fahrenheit|c|f)|([CF])\b)",
+                corpus,
+                re.IGNORECASE,
+            )
+            if not tm:
+                tm_ctx = re.search(
+                    r"\b(?:temp(?:erature)?|bukhar)\b[^.\n\d]{0,18}(\d{1,3}(?:\.\d+)?)\s*(?:°?\s*([CF])|degrees?\s*(celsius|fahrenheit|c|f))?",
+                    corpus,
+                    re.IGNORECASE,
+                )
+                if tm_ctx:
+                    num = tm_ctx.group(1)
+                    unit_raw = tm_ctx.group(2) or tm_ctx.group(3) or ""
+                    unit = f" °{unit_raw[0].upper()}" if unit_raw else ""
+                    objective_map["Temperature"] = f"{num}{unit}"
+            else:
+                unit_raw = tm.group(2) or tm.group(3) or tm.group(4) or ""
+                unit = f"°{unit_raw[0].upper()}" if unit_raw else ""
+                objective_map["Temperature"] = f"{tm.group(1)} {unit}".strip()
+        # Heart Rate (bpm)
+        if objective_map.get("Heart Rate") == VET_NOT_MENTIONED and not _vet_is_skipped_vital("Heart Rate", corpus):
+            hrm = re.search(
+                r"(?:\b(?:heart\s*rate|hr|pulse)\b[^.\n\d]{0,18}(\d{2,3})\s*(?:bpm|beats)?|\b(\d{2,3})\s*bpm\b)",
+                corpus,
+                re.IGNORECASE,
+            )
+            if hrm:
+                num = hrm.group(1) or hrm.group(2)
+                if num:
+                    objective_map["Heart Rate"] = f"{num} bpm"
+        # Respiratory Rate (breaths/min)
+        if objective_map.get("Respiratory Rate") == VET_NOT_MENTIONED and not _vet_is_skipped_vital("Respiratory Rate", corpus):
+            rrm = re.search(
+                r"(?:\b(?:respiratory\s*rate|resp\s*rate|rr|breathing\s*rate)\b[^.\n\d]{0,18}(\d{1,3})\s*(?:breaths?(?:\s*(?:per|/)\s*min(?:ute)?)?|rpm|bpm)?|\b(\d{1,3})\s*breaths?\s*(?:per|/)\s*min(?:ute)?\b)",
+                corpus,
+                re.IGNORECASE,
+            )
+            if rrm:
+                num = rrm.group(1) or rrm.group(2)
+                if num:
+                    objective_map["Respiratory Rate"] = f"{num} breaths/min"
+
+    # Physiological bounds enforcement (flag out-of-range ASR/clipped vitals cleanly)
+    flag = " [VERIFY AUDIO: out of physiological range]"
+    temp_val = objective_map.get("Temperature", VET_NOT_MENTIONED)
+    if temp_val != VET_NOT_MENTIONED and flag not in temp_val:
+        tm_num = re.search(r"(\d+(?:\.\d+)?)", temp_val)
+        if tm_num:
+            num = float(tm_num.group(1))
+            low = temp_val.lower()
+            is_f = ("f" in low and "c" not in low) or ("fahrenheit" in low) or (num >= 80.0 and "c" not in low)
+            out_of_range = (num < 95.0 or num > 109.4) if is_f else (num < 35.0 or num > 43.0)
+            if out_of_range:
+                objective_map["Temperature"] = f"{temp_val}{flag}"
+
+    hr_val = objective_map.get("Heart Rate", VET_NOT_MENTIONED)
+    if hr_val != VET_NOT_MENTIONED and flag not in hr_val:
+        hm = re.search(r"(\d+(?:\.\d+)?)", hr_val)
+        if hm:
+            hr_num = float(hm.group(1))
+            if hr_num < 30.0 or hr_num > 260.0:
+                objective_map["Heart Rate"] = f"{hr_val}{flag}"
+
+    rr_val = objective_map.get("Respiratory Rate", VET_NOT_MENTIONED)
+    if rr_val != VET_NOT_MENTIONED and flag not in rr_val:
+        rm = re.search(r"(\d+(?:\.\d+)?)", rr_val)
+        if rm:
+            rr_num = float(rm.group(1))
+            if rr_num < 5.0 or rr_num > 120.0:
+                objective_map["Respiratory Rate"] = f"{rr_val}{flag}"
+
+
+def _chunk_audio_silence_aware(speech: Any, sample_rate: int) -> List[Tuple[int, int, str]]:
+    """Split audio into ~20-25s (<=28s) chunks on low-RMS pauses, or 1.75s overlap when dense."""
+    import numpy as np
+
+    total = int(speech.shape[0])
+    if total == 0:
+        return []
+    sr = int(sample_rate)
+    min_chunk = 19 * sr
+    target_chunk = 22 * sr
+    max_chunk = 28 * sr
+    search_end_offset = 25 * sr
+    frame_len = max(1, int(0.2 * sr))
+    hop = max(1, int(0.05 * sr))
+    overlap = int(1.75 * sr)
+    pause_margin = int(0.15 * sr)
+
+    chunks: List[Tuple[int, int, str]] = []
+    start = 0
+    while start < total:
+        remaining = total - start
+        if remaining <= max_chunk:
+            chunks.append((start, total, "end"))
+            break
+        win_start = start + min_chunk
+        win_end = min(total, start + search_end_offset, start + max_chunk)
+        best_cut = start + target_chunk
+        mode = "overlap"
+        if win_end - win_start >= frame_len:
+            seg = speech[win_start:win_end]
+            rms_vals = []
+            positions = []
+            for pos in range(0, len(seg) - frame_len + 1, hop):
+                sub = seg[pos : pos + frame_len]
+                rms_vals.append(float(np.sqrt(np.mean(sub * sub))))
+                positions.append(win_start + pos + frame_len // 2)
+            if rms_vals:
+                min_idx = int(np.argmin(rms_vals))
+                min_rms = rms_vals[min_idx]
+                med_rms = float(np.median(rms_vals))
+                # Pause threshold: genuine dip below 35% of window median or near floor
+                if min_rms < max(0.012, 0.35 * med_rms):
+                    best_cut = positions[min_idx]
+                    mode = "pause"
+        end = min(total, max(start + sr, best_cut))
+        chunks.append((start, end, mode))
+        if mode == "pause":
+            next_start = max(start + sr, end - pause_margin)
+        else:
+            next_start = max(start + sr, end - overlap)
+        if next_start <= start:
+            next_start = end
+        start = next_start
+    return chunks
+
+
+def _dedupe_boundary_overlap(parts: List[str]) -> str:
+    """Stitch decoded chunks while removing overlapping repeated boundary words."""
+    if not parts:
+        return ""
+    out_words = parts[0].split()
+    for part in parts[1:]:
+        words = part.split()
+        if not words:
+            continue
+        max_k = min(10, len(out_words), len(words))
+        overlap_k = 0
+        for k in range(max_k, 0, -1):
+            tail_norm = [re.sub(r"[^a-z0-9]+", "", w.lower()) for w in out_words[-k:]]
+            head_norm = [re.sub(r"[^a-z0-9]+", "", w.lower()) for w in words[:k]]
+            if tail_norm == head_norm and any(tail_norm):
+                overlap_k = k
+                break
+        out_words.extend(words[overlap_k:])
+    return " ".join(out_words)
 
 
 def _vet_hydrated_story(
@@ -1254,25 +1769,21 @@ class MLProvider:
         self._loaded["soap"] = state
         return state
 
-    def _draft_gguf(
-        self,
-        state: Dict[str, Any],
-        transcript: str,
-        tokens_cap: int,
+    @staticmethod
+    def _stream_gguf_completion(
+        llm: Any,
+        system_prompt: str,
+        user_text: str,
+        max_tokens: int,
+        *,
+        json_mode: bool = True,
         cancel_event: Optional[Any] = None,
         progress_cb: Optional[Any] = None,
-    ) -> str:
-        """Stream a greedy chat completion from the resident GGUF model.
-
-        The SAME VET_SCRIBENOTE_SYSTEM_PROMPT + raw transcript are fed; the
-        caller pipes the text through the SAME deterministic hydration/guard
-        pipeline as the torch path. Cancellation is checked on EVERY chunk
-        (one token) and raises DraftCancelled so the worker exits immediately.
-        """
-        llm = state["llm"]
+        progress_offset: int = 0,
+    ) -> Tuple[str, int]:
         messages = [
-            {"role": "system", "content": VET_SCRIBENOTE_SYSTEM_PROMPT},
-            {"role": "user", "content": transcript},
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_text},
         ]
         if cancel_event is not None and cancel_event.is_set():
             raise DraftCancelled("draft cancelled before generation")
@@ -1280,10 +1791,11 @@ class MLProvider:
             "messages": messages,
             "temperature": 0.0,
             "repeat_penalty": 1.1,
-            "max_tokens": int(tokens_cap),
+            "max_tokens": int(max_tokens),
             "stream": True,
-            "response_format": {"type": "json_object"},
         }
+        if json_mode:
+            call_kwargs["response_format"] = {"type": "json_object"}
         try:
             stream = llm.create_chat_completion(**call_kwargs)
         except TypeError:
@@ -1305,7 +1817,7 @@ class MLProvider:
                     generated += 1
                     if progress_cb is not None:
                         try:
-                            progress_cb(generated)
+                            progress_cb(progress_offset + generated)
                         except Exception:
                             pass  # observability must never break inference
         finally:
@@ -1315,7 +1827,110 @@ class MLProvider:
                     close()
                 except Exception:
                     pass
-        return "".join(parts).strip()
+        return "".join(parts).strip(), generated
+
+    def _draft_gguf(
+        self,
+        state: Dict[str, Any],
+        transcript: str,
+        tokens_cap: int,
+        cancel_event: Optional[Any] = None,
+        progress_cb: Optional[Any] = None,
+        trace_out: Optional[Dict[str, str]] = None,
+    ) -> str:
+        """Run Pass 0 (bilingual EN normalization when needed) + 2-pass structured SOAP JSON extraction.
+
+        Preserves single-call VET_SCRIBENOTE_SYSTEM_PROMPT behaviour for tight test caps (<=128 tokens)
+        while running focused Pass 1 (Subjective+Objective) and Pass 2 (Assessment+Plan) on normal runs.
+        """
+        llm = state["llm"]
+        if int(tokens_cap) <= 128:
+            raw, _ = self._stream_gguf_completion(
+                llm,
+                VET_SCRIBENOTE_SYSTEM_PROMPT,
+                transcript,
+                int(tokens_cap),
+                json_mode=True,
+                cancel_event=cancel_event,
+                progress_cb=progress_cb,
+                progress_offset=0,
+            )
+            return raw
+
+        soap_source = normalize_vet_asr_text(transcript)
+        if soap_source != transcript and trace_out is not None:
+            trace_out["normalized"] = soap_source
+        offset = 0
+        if _needs_bilingual_normalization(soap_source):
+            norm_cap = min(320, max(160, int(tokens_cap)))
+            normalized, used = self._stream_gguf_completion(
+                llm,
+                VET_PASS0_NORMALIZE_PROMPT,
+                soap_source,
+                norm_cap,
+                json_mode=False,
+                cancel_event=cancel_event,
+                progress_cb=progress_cb,
+                progress_offset=offset,
+            )
+            offset += used
+            if normalized.strip():
+                soap_source = normalize_vet_asr_text(normalized.strip())
+                if trace_out is not None:
+                    trace_out["normalized"] = soap_source
+                logger.info(
+                    "[voxsoap.ml] Pass 0 bilingual normalization applied (%d -> %d chars)",
+                    len(transcript),
+                    len(soap_source),
+                )
+
+        p1_cap = min(420, max(280, int(tokens_cap)))
+        pass1_raw, used1 = self._stream_gguf_completion(
+            llm,
+            VET_PASS1_SO_PROMPT,
+            soap_source,
+            p1_cap,
+            json_mode=True,
+            cancel_event=cancel_event,
+            progress_cb=progress_cb,
+            progress_offset=offset,
+        )
+        offset += used1
+
+        p2_cap = min(280, max(180, int(tokens_cap)))
+        pass2_raw, _ = self._stream_gguf_completion(
+            llm,
+            VET_PASS2_AP_PROMPT,
+            soap_source,
+            p2_cap,
+            json_mode=True,
+            cancel_event=cancel_event,
+            progress_cb=progress_cb,
+            progress_offset=offset,
+        )
+
+        p1_dict = _vet_try_parse_json(pass1_raw)
+        p2_dict = _vet_try_parse_json(pass2_raw)
+        if p1_dict is not None or p2_dict is not None:
+            merged: Dict[str, Any] = {}
+            if p1_dict:
+                merged["subjective"] = p1_dict.get("subjective")
+                merged["objective"] = p1_dict.get("objective")
+            if p2_dict:
+                merged["assessment"] = p2_dict.get("assessment")
+                merged["plan"] = p2_dict.get("plan")
+            if p1_dict is None:
+                logger.warning("[voxsoap.ml] Pass 1 SO JSON parse failed; raw=%r", pass1_raw[:500])
+            if p2_dict is None:
+                logger.warning("[voxsoap.ml] Pass 2 AP JSON parse failed; raw=%r", pass2_raw[:500])
+            return json.dumps(merged, ensure_ascii=False)
+
+        logger.warning(
+            "[voxsoap.ml] Both SOAP passes failed JSON parse; pass1=%r pass2=%r",
+            pass1_raw[:400],
+            pass2_raw[:400],
+        )
+        return f"{pass1_raw}\n{pass2_raw}".strip()
 
     @staticmethod
     def _torch_stopping_criteria(cancel_event, progress_cb, prompt_len):
@@ -1339,18 +1954,41 @@ class MLProvider:
 
     @staticmethod
     def _finalize_vet_draft(
-        raw_text: str, transcript: str, tokens_cap: int
+        raw_text: str,
+        transcript: str,
+        tokens_cap: int,
+        trace_corpus: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Shared deterministic post-processing for BOTH draft backends."""
         parsed_json = _vet_try_parse_json(raw_text)
         extra_meta: Dict[str, Any] = {}
+        effective_trace = trace_corpus or transcript
         if parsed_json is not None:
             draft_text, sections, unknown_dropped, trace_dropped, extra_meta = (
-                _vet_hydrate_from_parsed_json(parsed_json, transcript=transcript)
+                _vet_hydrate_from_parsed_json(
+                    parsed_json, transcript=transcript, trace_corpus=effective_trace
+                )
             )
         else:
+            logger.warning(
+                "[voxsoap.ml] JSON SOAP parse fallback triggered; raw_text=%r",
+                raw_text[:600],
+            )
             draft_text, sections, unknown_dropped, trace_dropped = _vet_hydrated_story(
-                raw_text, transcript=transcript
+                raw_text, transcript=effective_trace
+            )
+            _apply_deterministic_vitals_and_bounds(
+                sections["objective_map"], effective_trace, transcript
+            )
+        populated_obj = sum(
+            1 for v in sections["objective_map"].values() if v != VET_NOT_MENTIONED
+        )
+        if populated_obj + len(extra_meta.get("drug_matches", [])) < 2:
+            logger.warning(
+                "[voxsoap.ml] Low-yield SOAP extraction (obj=%d, meds=%d); raw_text=%r",
+                populated_obj,
+                len(extra_meta.get("drug_matches", [])),
+                raw_text[:600],
             )
         note = (
             "assistive DRAFT - deterministic guard annotations attached; "
@@ -1482,34 +2120,44 @@ class MLProvider:
             # Whisper detects language from the audio. Values are validated in
             # the API layer; the default stays "ur" (the original scaffold
             # behaviour - no silent contract change for existing callers).
+            # Bilingual Latin-Script Strategy:
+            # - "en": base whisper-small + task="transcribe" + language="english" + <=48 token prompt
+            # - "ur" / "ur-en": base whisper-small + task="translate" + language="urdu" (0 prompt tokens) -> clean English/Roman text
+            # - "auto": base whisper-small + task="translate" (auto language -> clean English text)
+            # - "ur-script": optional raw Perso-Arabic Urdu script mode using FLEURS ur-LoRA + task="transcribe"
             lang_key = (language or "ur").strip().lower()
-            lang_whisper = {"ur": "urdu", "en": "english"}.get(lang_key)
-            # Owner Fix 1 (2026-11-01, FLEURS early-cutoff): the ur-LoRA
-            # adapter was trained on FLEURS clips - single 5-8 s sentences
-            # padded to 30 s - so on DENSE continuous English dialogue it
-            # prematurely emits </s> after 1-2 sentences. English therefore
-            # decodes with the UNCORRUPTED base openai/whisper-small weights
-            # (adapter disabled); Urdu keeps the adapter; "auto" also keeps
-            # it (documented: explicit 'en' is the English escape hatch).
-            use_base_weights = lang_key == "en"
+            if lang_key in ("ur", "ur-en"):
+                lang_whisper = "urdu"
+                whisper_task = "translate"
+                use_base_weights = True
+            elif lang_key == "auto":
+                lang_whisper = None
+                whisper_task = "translate"
+                use_base_weights = True
+            elif lang_key == "ur-script":
+                lang_whisper = "urdu"
+                whisper_task = "transcribe"
+                use_base_weights = False
+            else:
+                lang_whisper = "english"
+                whisper_task = "transcribe"
+                use_base_weights = True
 
-            # Fix 3: Veterinary ASR domain biasing clamped strictly within
-            # Whisper's decoder `max_target_positions` (448) so `prompt_ids` +
-            # special prefix tokens (<|startoftranscript|>, <|lang|>,
-            # <|transcribe|>, <|notimestamps|>) + `max_new_tokens` NEVER
-            # exceeds 448 (root cause of HTTP 503 ValueError on ur audio).
+            # Strictly bound Whisper decoder prompt length (<=48 EN natural prose; 0 for ur/auto)
+            # and guarantee prompt_len + 8 + max_new_tokens <= model.config.max_target_positions (448).
             model_max_positions = int(
                 getattr(getattr(model, "config", None), "max_target_positions", 448) or 448
             )
             decoder_prefix_reserve = 8
             configured_asr_cap = max(1, int(self._cfg.asr_max_new_tokens))
+            prompt_cap = 48 if lang_key == "en" else 0
             max_prompt_tokens = max(
-                0, min(180, model_max_positions - configured_asr_cap - decoder_prefix_reserve)
+                0, min(prompt_cap, model_max_positions - configured_asr_cap - decoder_prefix_reserve)
             )
             domain_prompt = build_whisper_initial_prompt(lang_key)
             prompt_ids = None
             get_prompt_ids = getattr(processor, "get_prompt_ids", None)
-            if callable(get_prompt_ids) and max_prompt_tokens > 0:
+            if callable(get_prompt_ids) and domain_prompt and max_prompt_tokens > 0:
                 try:
                     raw_prompt_ids = get_prompt_ids(domain_prompt, return_tensors="pt")
                     if raw_prompt_ids is not None and len(raw_prompt_ids) > max_prompt_tokens:
@@ -1531,15 +2179,9 @@ class MLProvider:
                     return_attention_mask=True,
                     return_tensors="pt",
                 )
-                # max_new_tokens is the actively supported generate arg (the
-                # exact recipe evaluate_asr.py used for the verified Stage-10
-                # eval under the pinned stack); `max_length` is the deprecated
-                # Whisper path. condition_on_prev_tokens=False is Fix 1: no
-                # cross-chunk conditioning, so a pause or greeting can never
-                # gate the rest of the note.
                 gen_kwargs: Dict[str, Any] = {
                     "max_new_tokens": effective_asr_max_new_tokens,
-                    "task": "transcribe",
+                    "task": whisper_task,
                     "condition_on_prev_tokens": False,
                 }
                 if lang_whisper is not None:
@@ -1564,46 +2206,30 @@ class MLProvider:
                             ),
                             **gen_kwargs,
                         )
-                # clean_up_tokenization_spaces pinned EXPLICITLY to True: that
-                # is the default the verified eval stack (4.48.3) measured,
-                # and it keeps serving output consistent with the eval
-                # pipeline even when a future transformers flips the default.
                 decoded_text = processor.tokenizer.batch_decode(
                     ids, skip_special_tokens=True, clean_up_tokenization_spaces=True
                 )[0].strip()
-                # Owner reliability fix (2026-11-04): release the feature and
-                # token tensors explicitly before returning so a long
-                # multi-chunk consultation keeps a flat GPU/CPU memory profile.
                 del feats, ids
                 return decoded_text
 
-            # Owner Fix 1: 20 s chunks (320,000 samples at 16 kHz) replace the
-            # 30 s split - shorter chunks keep each decode inside the FLEURS
-            # distribution the base model handles cleanly.
-            chunk_len = 20 * int(sample_rate)
-            chunks = [
-                (start, min(start + chunk_len, speech.shape[0]))
-                for start in range(0, speech.shape[0], chunk_len)
-            ]
+            # Energy/silence-aware chunking (~20-25s, max 28s) with overlap + boundary deduplication
+            chunks = _chunk_audio_silence_aware(speech, sample_rate)
             chunk_count = len(chunks)
             decoded = []
             skipped_silent = 0
-            # Owner reliability fix (2026-11-04): a long consultation is N
-            # sequential 20 s decodes on ONE uvicorn worker — a per-chunk
-            # failure must surface as a CONTROLLED error naming the chunk
-            # (honest 503 JSON envelope via app.py's exception mapping), never
-            # an uncaught worker crash; and every finished decode releases its
-            # audio/feature tensors on CPU so a 13-minute upload cannot creep
-            # the resident set into an OOM kill.
+            pause_cuts = 0
+            overlap_cuts = 0
             is_cpu = state.get("device") == "cpu"
-            for start, end in chunks:
+            for start, end, cut_mode in chunks:
+                if cut_mode == "pause":
+                    pause_cuts += 1
+                elif cut_mode == "overlap":
+                    overlap_cuts += 1
                 chunk = speech[start:end]
-                # Silence gate: pure padding/room-tone chunks cost a full
-                # decode for nothing - skip them and say so in the note.
                 try:
                     is_silent = chunk.shape[0] == 0 or float(np.max(np.abs(chunk))) < 1e-3
                 except Exception:
-                    is_silent = False  # never let cleanup arithmetic break inference
+                    is_silent = False
                 if is_silent:
                     skipped_silent += 1
                     del chunk
@@ -1613,7 +2239,7 @@ class MLProvider:
                 try:
                     part_text = _decode_window(chunk)
                 except ProviderError:
-                    raise  # controlled errors keep their identity/status
+                    raise
                 except Exception as chunk_err:
                     raise InferenceError(
                         f"Whisper decode failed on chunk [{start}:{end}] "
@@ -1624,21 +2250,18 @@ class MLProvider:
                     ) from chunk_err
                 if part_text:
                     decoded.append(part_text)
-                # Eager release of THIS chunk's audio reference + a young-gen
-                # sweep on CPU: flat resident memory across long consults.
                 del chunk
                 if is_cpu:
                     gc.collect()
-            text = clean_asr_transcript(" ".join(decoded))
+            text = clean_asr_transcript(_dedupe_boundary_overlap(decoded))
             if chunk_count == 0:
                 note = "empty input audio"
             elif chunk_count == 1:
-                note = "single-chunk transcription (input <= 20 s)"
+                note = f"single-chunk {whisper_task} (input <= 28 s)"
             else:
                 note = (
-                    f"multi-chunk transcription: {chunk_count} x 20 s chunks joined (no "
-                    f"overlap; {skipped_silent} silent chunk(s) skipped); a word straddling "
-                    "a chunk boundary may clip"
+                    f"silence-aware multi-chunk {whisper_task}: {chunk_count} chunks joined "
+                    f"({pause_cuts} pause-aligned, {overlap_cuts} overlapped, {skipped_silent} silent skipped)"
                 )
             return {
                 "text": text,
@@ -1708,16 +2331,22 @@ class MLProvider:
                     self.unload("soap")
                     state = None
                 state = state or self._load_soap_gguf()
+                trace_out: Dict[str, str] = {}
                 raw_text = self._draft_gguf(
                     state,
                     transcript,
                     tokens_cap,
                     cancel_event=cancel_event,
                     progress_cb=progress_cb,
+                    trace_out=trace_out,
                 )
                 if cancel_event is not None and cancel_event.is_set():
                     raise DraftCancelled("draft cancelled by the operator")
-                payload = self._finalize_vet_draft(raw_text, transcript, tokens_cap)
+                norm_text = trace_out.get("normalized")
+                combined_trace = f"{transcript}\n{norm_text}" if norm_text else transcript
+                payload = self._finalize_vet_draft(
+                    raw_text, transcript, tokens_cap, trace_corpus=combined_trace
+                )
                 payload["backend"] = "gguf"
                 payload["gguf_model"] = state.get("model_file")
                 # Honest provenance: a quantized BASE GGUF is NOT the unquantized

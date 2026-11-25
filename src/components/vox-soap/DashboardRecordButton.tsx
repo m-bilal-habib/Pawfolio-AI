@@ -59,7 +59,7 @@ export function DashboardRecordButton() {
 
   const visit = notice?.kind === 'success' ? notice.visit : null;
   const derivedTitle = visit
-    ? `${visit.subjective.pet_name ?? 'Leo'}: ${visit.subjective.presenting_complaint || 'Consultation'}`
+    ? `${visit.subjective.pet_name ?? 'Consultation'}: ${visit.subjective.presenting_complaint || 'Consultation'}`
     : '';
   const audioMeta = visit
     ? [
@@ -109,7 +109,11 @@ export function DashboardRecordButton() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => router.push('/clinic/vox-soap')}
+                  onClick={() =>
+                    router.push(
+                      `/clinic/vox-soap?petId=${encodeURIComponent(visit.petId)}&visitId=${encodeURIComponent(visit.visitId)}`
+                    )
+                  }
                   className="w-full mt-1 px-4 py-2 rounded-xl bg-primary hover:bg-primary-dark text-canvas text-xs font-bold transition"
                 >
                   ✎ Open full note in VoxSOAP
@@ -191,13 +195,13 @@ export function DashboardRecordButton() {
 
       <NewRecordingPanel
         open={panelOpen}
-        defaultPetId="pet-leo-001"
+        defaultPetId="auto"
         staffRole={staff.headerRole}
         staffId={staff.staffId}
         staffName={staff.staffName}
         isExtracting={false}
         accent="amber"
-        contextLabel="Voice note • demo patient Leo"
+        contextLabel="Voice note • auto-detects patient"
         onClose={() => setPanelOpen(false)}
         onCompleted={handleCompleted}
         onFallbackRequested={(reason?: string) => {
@@ -215,12 +219,12 @@ export function DashboardRecordButton() {
           live recording; on completion the draft card appears right here. */}
       <UploadAudioPanel
         open={uploadOpen}
-        defaultPetId="pet-leo-001"
+        defaultPetId="auto"
         staffRole={staff.headerRole}
         staffId={staff.staffId}
         staffName={staff.staffName}
         accent="amber"
-        contextLabel="Upload • demo patient Leo"
+        contextLabel="Upload • auto-detects patient"
         onClose={() => setUploadOpen(false)}
         onCompleted={handleCompleted}
       />

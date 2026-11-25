@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const petId = typeof body?.petId === 'string' && body.petId.trim()
       ? body.petId.trim()
-      : 'pet-leo-001';
+      : 'auto';
     const consentAt =
       typeof body?.consentAt === 'string' && body.consentAt.trim()
         ? body.consentAt.trim()

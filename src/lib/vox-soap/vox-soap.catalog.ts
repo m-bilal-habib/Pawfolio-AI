@@ -2,6 +2,7 @@
 import {
   PatientDirectoryEntry,
   PatientSnapshotContext,
+  StaffSessionContext,
   VoxSoapAuditEvent,
   VoxSoapVisitRecord,
 } from './vox-soap.types';
@@ -134,16 +135,140 @@ export const CLINIC_APPROVED_VACCINES = [
   'FVRCP',
 ];
 
+const PET_NAME_STOPWORDS = new Set([
+  'today',
+  'well',
+  'good',
+  'hello',
+  'hi',
+  'hey',
+  'sorry',
+  'please',
+  'thank',
+  'thanks',
+  'actually',
+  'since',
+  'yesterday',
+  'morning',
+  'evening',
+  'afternoon',
+  'owner',
+  'clinic',
+  'vet',
+  'doctor',
+  'dr',
+  'patient',
+  'pet',
+  'dog',
+  'puppy',
+  'cat',
+  'kitten',
+  'rabbit',
+  'bird',
+  'parrot',
+  'subjective',
+  'objective',
+  'assessment',
+  'plan',
+  'none',
+  'unknown',
+  'normal',
+  'not',
+  'auto',
+  'here',
+  'there',
+  'this',
+  'that',
+  'they',
+  'them',
+  'he',
+  'she',
+  'it',
+  'we',
+  'you',
+  'i',
+  'my',
+  'our',
+  'your',
+  'his',
+  'her',
+  'the',
+  'a',
+  'an',
+  'okay',
+  'ok',
+  'yes',
+  'no',
+]);
+
+/**
+ * Deterministically infer patient species from transcript/note terminology.
+ * Supports canine, feline, and explicit other/exotic species cleanly.
+ */
+export function inferSpeciesFromText(text: string): PatientSnapshotContext['species'] {
+  const low = (text || '').toLowerCase();
+  if (!low) return 'other';
+  const felineHits = (
+    low.match(/\b(cat|cats|kitten|kitty|feline|fvrcp|felv|fiv|tabby|siamese|persian|billi)\b/g) ?? []
+  ).length;
+  const canineHits = (
+    low.match(
+      /\b(dog|dogs|puppy|pup|canine|dhpp|da2pp|dapp|leptospirosis|bordetella|labrador|retriever|poodle|beagle|shepherd|terrier|spaniel|husky|kutta)\b/g
+    ) ?? []
+  ).length;
+  const otherHits = (
+    low.match(
+      /\b(rabbit|bunny|avian|bird|parrot|cockatiel|parakeet|budgie|hamster|guinea pig|ferret|reptile|turtle|tortoise|snake|lizard|iguana|horse|equine|pony|goat|sheep|exotic)\b/g
+    ) ?? []
+  ).length;
+  if (felineHits > canineHits && felineHits >= otherHits) return 'feline';
+  if (canineHits > felineHits && canineHits >= otherHits) return 'canine';
+  return 'other';
+}
+
+/**
+ * Extracts grounded pet name and species from consultation text without inventing
+ * unspoken names. Returns null for petName when none is clearly introduced.
+ */
+export function extractPetIdentityFromText(text: string): {
+  petName: string | null;
+  species: PatientSnapshotContext['species'];
+} {
+  const source = (text || '').trim();
+  const species = inferSpeciesFromText(source);
+  if (!source) return { petName: null, species };
+
+  const patterns: RegExp[] = [
+    /\b(?:patient(?:\s+name)?|pet(?:\s+name)?)\s*(?:is|:)\s*([A-Z][a-zA-Z0-9'-]{1,24})\b/,
+    /\b(?:how is|how's|bringing in|here with|see|check on|examining|meet)\s+([A-Z][a-zA-Z0-9'-]{1,24})\s+(?:doing|today|this|for|now|who|is|has|weighs)\b/,
+    /\b(?:my|our|their)\s+(?:dog|puppy|cat|kitten|pet|rabbit|bunny|bird|parrot|horse|ferret|turtle|lizard|hamster)\s+(?:named|called)\s+([A-Z][a-zA-Z0-9'-]{1,24})\b/i,
+    /\b(?:my|our)\s+(?:dog|puppy|cat|kitten|rabbit|bunny|bird|parrot)\s+([A-Z][a-zA-Z0-9'-]{1,24})\b/,
+    /\b(?:named|called)\s+([A-Z][a-zA-Z0-9'-]{1,24})\b/,
+    /\b([A-Z][a-z]{1,20})\s+(?:has been|is a\s+\d|weighs|presented with|came in)\b/,
+  ];
+
+  for (const re of patterns) {
+    const match = source.match(re);
+    const candidate = match?.[1]?.trim();
+    if (!candidate) continue;
+    if (PET_NAME_STOPWORDS.has(candidate.toLowerCase())) continue;
+    return { petName: candidate, species };
+  }
+
+  return { petName: null, species };
+}
+
+function parseAgeYears(ageMentioned: string | null | undefined): number {
+  const match = (ageMentioned ?? '').match(/(\d+(?:\.\d+)?)\s*(year|yr|month|mon|week|wk)/i);
+  if (!match) return 0;
+  const val = Number(match[1]);
+  if (!Number.isFinite(val) || val < 0) return 0;
+  if (/month|mon/i.test(match[2])) return Number((val / 12).toFixed(2));
+  if (/week|wk/i.test(match[2])) return Number((val / 52).toFixed(2));
+  return val;
+}
+
 const MOCK_PATIENT_SNAPSHOTS: Record<string, PatientSnapshotContext> = {
-  'pet-leo-001': {
-    petId: 'pet-leo-001',
-    petName: 'Leo',
-    species: 'canine',
-    ageYears: 3.5,
-    lastRecordedWeightKg: 24.0,
-    knownAllergies: ['Penicillin', 'Beta-Lactam'],
-    activeMedications: [],
-  },
   buddy: {
     petId: 'buddy',
     petName: 'Buddy',
@@ -199,14 +324,95 @@ class VoxSoapMemoryStore {
       this.patients.get(petId) ??
       MOCK_PATIENT_SNAPSHOTS[petId] ?? {
         petId,
-        petName: 'Unknown Patient',
-        species: 'canine',
-        ageYears: 1,
+        petName: petId === 'auto' ? 'Auto-Detected Patient' : 'New Patient',
+        species: 'other',
+        ageYears: 0,
         lastRecordedWeightKg: null,
         knownAllergies: [],
         activeMedications: [],
       }
     );
+  }
+
+  /**
+   * Resolves an explicit roster/custom patient OR matches/auto-creates a
+   * grounded patient profile from spoken consultation text for ANY pet name
+   * and ANY species ('canine' | 'feline' | 'other').
+   */
+  public resolveOrCreatePatient(params: {
+    petId: string;
+    spokenName?: string | null;
+    speciesHint?: PatientSnapshotContext['species'] | null;
+    ageMentioned?: string | null;
+    weightKg?: number | null;
+    transcript?: string | null;
+    staff?: StaffSessionContext;
+    visitId?: string | null;
+  }): { snapshot: PatientSnapshotContext; mode: 'explicit' | 'matched' | 'created' | 'unresolved' } {
+    const requestedId = (params.petId || '').trim() || 'auto';
+    if (requestedId !== 'auto' && this.hasPatient(requestedId)) {
+      return { snapshot: this.getPatientSnapshot(requestedId), mode: 'explicit' };
+    }
+
+    const combinedText = params.transcript ?? '';
+    const inferred = extractPetIdentityFromText(combinedText);
+    const effectiveName = (params.spokenName ?? '').trim() || inferred.petName || '';
+    const effectiveSpecies =
+      params.speciesHint && (params.speciesHint === 'canine' || params.speciesHint === 'feline' || params.speciesHint === 'other')
+        ? params.speciesHint
+        : inferred.species;
+
+    if (effectiveName) {
+      const matched = this.findPatientByName(effectiveName);
+      if (matched) {
+        return { snapshot: matched, mode: 'matched' };
+      }
+
+      const slug = effectiveName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 20) || 'patient';
+      const created = this.upsertPatient({
+        petId:
+          requestedId !== 'auto' && !this.hasPatient(requestedId)
+            ? requestedId
+            : `pet-${slug}-${Date.now().toString(36).slice(-4)}`,
+        petName: effectiveName,
+        species: effectiveSpecies,
+        ageYears: parseAgeYears(params.ageMentioned),
+        lastRecordedWeightKg: params.weightKg ?? null,
+        knownAllergies: [],
+        activeMedications: [],
+      });
+
+      if (params.staff) {
+        this.recordAudit({
+          clinicId: params.staff.clinicId,
+          actorId: params.staff.userId,
+          actorRole: params.staff.role,
+          petId: created.petId,
+          visitId: params.visitId ?? 'pending-visit',
+          action: 'PATIENT_PROFILE_AUTO_CREATED',
+          previousState: null,
+          newState: 'Draft',
+          metadata: {
+            petName: created.petName,
+            species: created.species,
+            ageYears: created.ageYears,
+            lastRecordedWeightKg: created.lastRecordedWeightKg,
+            groundedOn:
+              'conversation transcript only (FR-27/28) — unspoken profile fields stay empty',
+          },
+        });
+      }
+      return { snapshot: created, mode: 'created' };
+    }
+
+    return {
+      snapshot: this.getPatientSnapshot(requestedId),
+      mode: 'unresolved',
+    };
   }
 
   /** True when the id belongs to a known roster or generated patient. */
