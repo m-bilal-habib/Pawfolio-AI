@@ -40,7 +40,13 @@ function medicineOf(line: string): DraftMedicine | null {
   if (!hasPrefix && !(dose && freq) && freq !== "until_finished") return null;
   const head = line.replace(/^[-*\d.)\s]+/, "");
   const cut = head.search(/\s\d|\b(OD|BD|TDS|QID|SOS)\b|\b(twice|thrice|once|daily|till|until|for)\b/i);
-  const name = (cut > 0 ? head.slice(0, cut) : head).replace(/[,:]+$/, "").trim();
+  let name = (cut > 0 ? head.slice(0, cut) : head).replace(/[,:]+$/, "").trim();
+  if (!hasPrefix && /\s/.test(name)) {
+    // Spoken sentence ("I will start Amoxicillin, 1 tablet, ..."): take the drug name after the verb, else the last capitalised word.
+    const verb = head.match(/\b(?:start(?:ed|ing)?|give|giving|gave|prescribe[d]?|put\s+\w+\s+on)\s+([A-Z][A-Za-z-]+(?:\s[A-Z][A-Za-z-]+)?)/);
+    const caps = name.match(/[A-Z][a-z]{3,}/g);
+    name = verb?.[1] ?? caps?.at(-1) ?? name;
+  }
   if (!name) return null;
   return { name, dose: dose ? `${dose[1]} ${dose[2]}` : undefined, frequency: freq, durationDays: durationOf(line) };
 }
@@ -67,7 +73,9 @@ export function parseVisitText(text: string, today = localDay()): VisitDraft {
       continue;
     }
     if (VACCINE.test(line) && !/weigh/i.test(line)) {
+      const known = line.match(/\b(rabies|dhpp|dhlpp|fvrcp|bordetella|leptospirosis|parvo(?:virus)?|distemper|felv)\b/i);
       const name =
+        (known ? known[1][0].toUpperCase() + known[1].slice(1).toLowerCase() : "") ||
         line
           .split(/[,;]|\s(?:booster|next|due)\b/i)[0]
           .replace(/\b(given|gave|done|today|vaccination|vaccine)\b/gi, "")

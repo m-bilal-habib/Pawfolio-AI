@@ -1,4 +1,5 @@
 import type { DoseSlot } from "@/shared/care-engine";
+import type { ScribeSession, ScribeSoapDraft } from "@/shared/scribe";
 import type {
   CalendarEvent,
   FollowUps,
@@ -31,6 +32,14 @@ export interface QueueRow {
   visit: Visit;
   pet: Pet;
   queuePosition?: number;
+}
+
+export interface PreVisitInfo {
+  pet: Pet;
+  vaccines: HealthEntry[];
+  /** Owner- and clinic-uploaded documents. Opening them uses signed URLs (Slice 3). */
+  documents: HealthEntry[];
+  lastVisitOn?: string;
 }
 
 export interface MyQueue {
@@ -74,6 +83,8 @@ export interface DataClient {
   clinicQueue(): Promise<QueueRow[]>;
   searchPatients(query: string): Promise<Pet[]>;
   createPatient(input: NewPatientInput): Promise<Pet>;
+  /** "Add to my clinic": accept an owner's share link (or token) and keep ongoing access. */
+  addPetToClinic(tokenOrLink: string): Promise<Pet>;
   patientSnapshot(petId: string): Promise<PatientSnapshot | null>;
   /** Mirrors the Stage 5 save_visit() RPC: one call writes everything and completes the visit. */
   saveVisit(input: SaveVisitInput): Promise<Visit>;
@@ -81,8 +92,22 @@ export interface DataClient {
   /** Account-free link to the visit summary, for WhatsApp. Null when the backend is not connected. */
   createHandoff(visitId: string): Promise<string | null>;
 
+  /** Scribe: audio goes to Storage first, then an Edge Function writes a draft. Nothing touches records. */
+  createScribeSession(input: { audio: Blob; durationSec: number; petId?: string; visitDate?: string }): Promise<ScribeSession>;
+  getScribeSession(id: string): Promise<ScribeSession | null>;
+  listScribeSessions(): Promise<ScribeSession[]>;
+  saveScribeEdits(id: string, edited: ScribeSoapDraft, petId?: string | null): Promise<void>;
+  retryScribeSession(id: string): Promise<void>;
+  /** The stored 16 kHz WAV, for the local backup engine. */
+  getScribeAudio(id: string): Promise<Blob>;
+  /** Store a draft produced outside the Edge Function (local backup engine) and mark the session ready. */
+  setScribeDraft(id: string, draft: ScribeSoapDraft): Promise<void>;
+
   /** AI drafts. They only fill an editable form; a person confirms and saves. */
   captureEntries(petId: string, file: File): Promise<HealthEntryDraft[]>;
   captureVisitDraft(petId: string, file: File): Promise<VisitDraft>;
-  setVisitStatus(visitId: string, status: VisitStatus): Promise<Visit>;
+  /** Forward-only (enforced in the database). Confirming can set the appointment time. */
+  setVisitStatus(visitId: string, status: VisitStatus, opts?: { confirmedFor?: string }): Promise<Visit>;
+  /** Light read for the queue's pre-visit card (no AI call). */
+  preVisitInfo(petId: string): Promise<PreVisitInfo>;
 }

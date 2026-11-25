@@ -7,6 +7,7 @@ import { useData } from "@/app/providers";
 import { usePet } from "@/app/pet-context";
 import { Button, Card, ClinicContact, Field, fieldClass, Pill, Sheet } from "@/components/kit";
 import { formatDay, formatTime } from "@/lib/dates";
+import { livePoll, useVisitsRealtime } from "@/hooks/useVisitsRealtime";
 import { cn } from "@/lib/utils";
 import type { VisitStatus } from "@/shared/schemas";
 
@@ -21,15 +22,27 @@ export default function Visits() {
   const data = useData();
   const { pet } = usePet();
   const [booking, setBooking] = useState(false);
-  const { data: queue } = useQuery({ queryKey: ["queue", pet.id], queryFn: () => data.myQueue(pet.id) });
-  const { data: visits = [] } = useQuery({ queryKey: ["visits", pet.id], queryFn: () => data.listVisits(pet.id) });
+  useVisitsRealtime([["queue", pet.id], ["visits", pet.id]]);
+  const { data: queue } = useQuery({ queryKey: ["queue", pet.id], queryFn: () => data.myQueue(pet.id), refetchInterval: livePoll });
+  const { data: visits = [] } = useQuery({ queryKey: ["visits", pet.id], queryFn: () => data.listVisits(pet.id), refetchInterval: livePoll });
   const past = visits.filter((v) => v.status === "done");
 
   const stepIdx = queue ? steps.findIndex((s) => s.status === queue.visit.status) : -1;
 
   return (
     <section className="space-y-4 p-4">
-      {queue ? (
+      {queue && (queue.visit.status === "cancelled" || queue.visit.status === "no_show") ? (
+        <Card className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-medium">{queue.visit.reason ?? "Visit"}</div>
+            <Pill tone="warn">{queue.visit.status === "no_show" ? "Missed" : "Declined"}</Pill>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {queue.visit.status === "no_show" ? "The clinic marked this visit as missed. You can book a new time." : "The clinic could not fit this request in. Please book another time or call the clinic."}
+          </p>
+          <ClinicContact message={`Hi, I'd like to rebook a visit for ${pet.name}.`} />
+        </Card>
+      ) : queue ? (
         <Card className="space-y-4">
           <div className="flex items-start justify-between">
             <div>

@@ -9,6 +9,7 @@ export const VisitStatus = z.enum([
   "in_room",
   "done",
   "cancelled",
+  "no_show",
 ]);
 export type VisitStatus = z.infer<typeof VisitStatus>;
 

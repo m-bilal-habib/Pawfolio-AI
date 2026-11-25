@@ -1,7 +1,10 @@
-import { Link, useParams } from "react-router-dom";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { PawPrint } from "lucide-react";
 import { useAuth } from "@/app/auth";
+import { useClinicMembership } from "@/app/clinic-context";
+import { useData } from "@/app/providers";
 import { Button, Card, Pill, ProvenanceBadge } from "@/components/kit";
 import { formatDay } from "@/lib/dates";
 import { env } from "@/lib/env";
@@ -25,6 +28,10 @@ export default function PublicView() {
   const { token = "" } = useParams();
   const { enabled, session } = useAuth();
   const sb = env.dataMode === "supabase" ? getSupabase() : null;
+  const clinic = useClinicMembership();
+  const store = useData();
+  const navigate = useNavigate();
+  const [addError, setAddError] = useState("");
 
   const { data, isLoading } = useQuery({
     queryKey: ["public-view", token],
@@ -35,6 +42,16 @@ export default function PublicView() {
   const claim = async () => {
     const { error } = await sb!.rpc("claim_pet_by_token", { p_token: token });
     if (!error) window.location.assign("/app/today");
+  };
+
+  const addToClinic = async () => {
+    setAddError("");
+    try {
+      const pet = await store.addPetToClinic(token);
+      navigate(`/clinic/patients/${pet.id}`);
+    } catch (e) {
+      setAddError((e as Error).message);
+    }
   };
 
   return (
@@ -90,6 +107,13 @@ export default function PublicView() {
               </Card>
             ))}
           </div>
+
+          {enabled && session && clinic.data && data.kind === "share" && (
+            <div className="space-y-1.5">
+              <Button className="w-full" onClick={addToClinic}>Add to my clinic ({clinic.data.clinicName})</Button>
+              {addError && <p className="text-xs text-destructive">{addError}</p>}
+            </div>
+          )}
 
           {data.claimable && enabled && (
             session ? (

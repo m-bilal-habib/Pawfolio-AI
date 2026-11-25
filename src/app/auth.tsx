@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { env } from "@/lib/env";
-import { getSupabase } from "@/lib/supabase";
+import { CONFIG_HELP, getSupabase, supabaseMisconfigured } from "@/lib/supabase";
+import { PawLoader } from "@/components/PawLoader";
+import { ClinicProvider, useClinicMembership } from "./clinic-context";
 
 interface AuthValue {
   /** False in mock mode: every screen is open. */
@@ -38,32 +39,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** Route guard. Clinic routes also need a clinic membership. */
+/** Route guard. Clinic routes also need a clinic membership and provide the clinic context. */
 export function RequireAuth({ role }: { role: "owner" | "clinic" }) {
-  const { enabled, loading, session } = useAuth();
+  const { enabled, loading, session, signOut } = useAuth();
   const location = useLocation();
-  const sb = getSupabase();
+  const membership = useClinicMembership();
 
-  const { data: member, isLoading: checking } = useQuery({
-    queryKey: ["clinic-member", session?.user.id],
-    enabled: enabled && role === "clinic" && !!session && !!sb,
-    queryFn: async () => (await sb!.from("clinic_members").select("clinic_id").limit(1).maybeSingle()).data,
-  });
-
-  if (!enabled) return <Outlet />;
-  if (loading || (role === "clinic" && session && checking)) return <p className="p-6 text-sm text-muted-foreground">Loading…</p>;
+  if (supabaseMisconfigured()) {
+    return <Notice title="Backend not configured" body={CONFIG_HELP} onSignOut={signOut} />;
+  }
+  if (!enabled) {
+    if (role === "clinic" && membership.data) return <ClinicProvider value={membership.data}><Outlet /></ClinicProvider>;
+    return <Outlet />;
+  }
+  if (loading || (role === "clinic" && !!session && membership.isLoading)) return <Skeleton />;
   if (!session) {
     return <Navigate to={role === "clinic" ? "/clinic/login" : "/owner/login"} state={{ from: location.pathname + location.search }} replace />;
   }
-  if (role === "clinic" && !member) {
-    return (
-      <main className="grid min-h-full place-items-center p-6">
-        <div className="max-w-sm space-y-3 rounded-2xl border bg-card p-6 text-center text-sm">
-          <p className="font-medium">This account is not linked to a clinic.</p>
-          <p className="text-muted-foreground">Ask your clinic admin to add {session.user.email}.</p>
-        </div>
-      </main>
-    );
+  if (role === "clinic") {
+    if (membership.error) return <Notice title="Could not load your clinic" body={(membership.error as Error).message} onSignOut={signOut} />;
+    if (!membership.data) {
+      return (
+        <Notice
+          title="This account is not linked to a clinic"
+          body={`Ask your clinic admin to add ${session.user.email}. Pet owners sign in at the owner login.`}
+          onSignOut={signOut}
+        />
+      );
+    }
+    return <ClinicProvider value={membership.data}><Outlet /></ClinicProvider>;
   }
   return <Outlet />;
+}
+
+function Skeleton() {
+  return <PawLoader label="Opening your workspace" fullScreen />;
+}
+
+function Notice({ title, body, onSignOut }: { title: string; body: string; onSignOut: () => Promise<void> }) {
+  return (
+    <main className="grid min-h-full place-items-center p-6">
+      <div className="max-w-sm space-y-3 rounded-2xl border bg-card p-6 text-center text-sm">
+        <p className="font-medium">{title}</p>
+        <p className="text-muted-foreground">{body}</p>
+        <button onClick={onSignOut} className="min-h-10 rounded-lg border bg-secondary px-4 font-medium">
+          Sign out
+        </button>
+      </div>
+    </main>
+  );
 }

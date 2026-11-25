@@ -1,10 +1,12 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { ClipboardList, Mic, Repeat, Users, type LucideIcon } from "lucide-react";
+import { AudioLines, ClipboardList, Mic, Repeat, Users, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/app/auth";
+import { useClinic } from "@/app/clinic-context";
 
 const items: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/clinic/queue", label: "Queue", icon: ClipboardList },
+  { to: "/clinic/scribe", label: "Scribe", icon: AudioLines },
   { to: "/clinic/quick-visit", label: "Quick Visit", icon: Mic },
   { to: "/clinic/patients", label: "Patients", icon: Users },
   { to: "/clinic/follow-ups", label: "Follow-ups", icon: Repeat },
@@ -12,10 +14,15 @@ const items: { to: string; label: string; icon: LucideIcon }[] = [
 
 export function ClinicLayout() {
   const { enabled, signOut } = useAuth();
+  const clinic = useClinic();
   return (
     <div data-mode="clinic" className="flex h-full bg-background">
       <aside className="hidden w-56 shrink-0 flex-col bg-sidebar p-3 text-sidebar-foreground md:flex">
-        <div className="px-3 py-4 text-lg font-semibold">Pawfolio</div>
+        <div className="px-3 py-4">
+          <div className="text-lg font-semibold">Pawfolio</div>
+          <div className="mt-1 truncate text-xs opacity-80">{clinic.clinicName}</div>
+          <span className="mt-1.5 inline-block rounded-full bg-white/15 px-2 py-0.5 text-xs">{clinic.role === "vet" ? "Vet" : "Staff"}</span>
+        </div>
         <nav className="flex flex-col gap-1">
           {items.map(({ to, label, icon: Icon }) => (
             <NavLink

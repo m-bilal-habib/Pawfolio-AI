@@ -402,6 +402,34 @@ def create_app(cfg: Optional[ServingConfig] = None) -> FastAPI:
     jobs = DraftJobManager(cfg)
     app.state.draft_jobs = jobs
 
+    # Browser access for the clinic dashboard as the backup scribe engine. Loopback only by default;
+    # set VOXSOAP_ALLOWED_ORIGINS="https://your-app.vercel.app,http://localhost:5173" to allow the deployed app.
+    import os as _os
+
+    _origins = [
+        o.strip()
+        for o in _os.environ.get("VOXSOAP_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+        if o.strip()
+    ]
+    if _origins:
+        from fastapi.middleware.cors import CORSMiddleware
+
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=_origins,
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["*"],
+            allow_credentials=False,
+        )
+
+        @app.middleware("http")
+        async def _private_network_header(request: Request, call_next):
+            # Chrome's Private Network Access: a public page may only call loopback if the server opts in.
+            response = await call_next(request)
+            if request.headers.get("access-control-request-private-network") == "true":
+                response.headers["Access-Control-Allow-Private-Network"] = "true"
+            return response
+
     def _validate_draft(body: TranscriptRequest) -> Tuple[str, str]:
         """Honest 400 gates shared by sync /draft and async /draft/start.
 

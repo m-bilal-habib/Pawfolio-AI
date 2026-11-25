@@ -2,9 +2,10 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { PawPrint } from "lucide-react";
 import { useAuth } from "@/app/auth";
-import { fieldClass } from "@/components/kit";
+import { Button, fieldClass } from "@/components/kit";
+import { PawLoader } from "@/components/PawLoader";
 import { env } from "@/lib/env";
-import { getSupabase } from "@/lib/supabase";
+import { CONFIG_HELP, getSupabase, supabaseMisconfigured } from "@/lib/supabase";
 
 const roles = {
   clinic: { title: "Sign in for Clinic", to: "/clinic/queue", other: { label: "Pet owner? Sign in here", to: "/owner/login" } },
@@ -14,29 +15,41 @@ const roles = {
 export default function Login({ role }: { role: keyof typeof roles }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { enabled, session } = useAuth();
+  const { enabled, session, loading } = useAuth();
   const r = roles[role];
   const dest = (location.state as { from?: string } | null)?.from ?? r.to;
+  const [mode, setMode] = useState<"link" | "password">("link");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  if (enabled && loading) return <PawLoader label="Checking your session" fullScreen />;
   if (enabled && session) return <Navigate to={dest} replace />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const sb = getSupabase();
-    if (!sb) return;
+    if (!sb) {
+      setError(CONFIG_HELP);
+      return;
+    }
     setBusy(true);
     setError("");
-    const { error: err } = await sb.auth.signInWithOtp({
-      email: email.trim(),
-      options: { emailRedirectTo: `${window.location.origin}${dest}` },
-    });
+    if (mode === "password") {
+      const { error: err } = await sb.auth.signInWithPassword({ email: email.trim(), password });
+      if (err) setError(err.message);
+      else return; // signed in: keep the button busy while the app opens
+    } else {
+      const { error: err } = await sb.auth.signInWithOtp({
+        email: email.trim(),
+        options: { emailRedirectTo: `${window.location.origin}${dest}` },
+      });
+      if (err) setError(err.message);
+      else setSent(true);
+    }
     setBusy(false);
-    if (err) setError(err.message);
-    else setSent(true);
   };
 
   return (
@@ -47,10 +60,14 @@ export default function Login({ role }: { role: keyof typeof roles }) {
         </Link>
         <h1 className="text-xl font-semibold">{r.title}</h1>
 
-        {env.dataMode === "mock" ? (
-          <button onClick={() => navigate(r.to)} className="min-h-10 w-full rounded-lg bg-primary text-sm font-medium text-primary-foreground">
+        {supabaseMisconfigured() ? (
+          <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            {CONFIG_HELP}
+          </p>
+        ) : env.dataMode === "mock" ? (
+          <Button onClick={() => navigate(r.to)} className="w-full">
             Continue
-          </button>
+          </Button>
         ) : sent ? (
           <p className="text-sm text-muted-foreground">Check your email for the sign-in link.</p>
         ) : (
@@ -59,9 +76,29 @@ export default function Login({ role }: { role: keyof typeof roles }) {
               <span className="text-xs font-medium text-muted-foreground">Email</span>
               <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={fieldClass} />
             </label>
-            {error && <p className="text-xs text-destructive">{error}</p>}
-            <button disabled={busy} className="min-h-10 w-full rounded-lg bg-primary text-sm font-medium text-primary-foreground disabled:opacity-50">
-              Email me a link
+            {mode === "password" && (
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-muted-foreground">Password</span>
+                <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={fieldClass} />
+              </label>
+            )}
+            {error && (
+              <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {error}
+              </p>
+            )}
+            <Button type="submit" loading={busy} className="w-full">
+              {busy ? (mode === "password" ? "Signing in…" : "Sending link…") : mode === "password" ? "Sign in" : "Email me a link"}
+            </Button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode(mode === "link" ? "password" : "link");
+                setError("");
+              }}
+              className="block w-full text-center text-xs text-muted-foreground hover:underline"
+            >
+              {mode === "link" ? "Use a password instead" : "Email me a link instead"}
             </button>
           </form>
         )}

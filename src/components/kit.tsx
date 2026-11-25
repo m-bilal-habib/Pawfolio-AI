@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
-import { MessageCircle, Phone, X } from "lucide-react";
+import { Loader2, MessageCircle, Phone, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { env } from "@/lib/env";
 import type { Provenance } from "@/shared/schemas";
@@ -18,19 +18,30 @@ const variants: Record<Variant, string> = {
 
 export function Button({
   variant = "primary",
+  loading = false,
   className,
+  children,
+  disabled,
   ...p
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; loading?: boolean }) {
   return (
     <button
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={cn(
-        "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium",
-        "disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring",
+        "inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium",
+        "transition duration-150 ease-out hover:-translate-y-px hover:shadow-sm hover:brightness-110",
+        "active:translate-y-0 active:scale-[0.98] active:brightness-95",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+        "disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 disabled:hover:shadow-none disabled:hover:brightness-100",
         variants[variant],
         className,
       )}
       {...p}
-    />
+    >
+      {loading && <Loader2 className="size-4 animate-spin" aria-hidden />}
+      {children}
+    </button>
   );
 }
 

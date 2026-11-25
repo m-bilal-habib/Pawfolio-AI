@@ -1,9 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { env } from "@/lib/env";
 import { addDays, localDay } from "@/lib/dates";
+import type { Tables } from "@/lib/database.types";
+import { looksLikePhone, phoneKey, shareTokenFrom } from "@/lib/phone";
 import { dosesForDay, ruleFromDraft } from "@/shared/care-engine";
 import {
   HealthEntryDraft,
+  NewPatientInput,
   VisitDraft,
   type CalendarEvent,
   type CareItem,
@@ -14,7 +17,8 @@ import {
   type Visit,
   type VisitStatus,
 } from "@/shared/schemas";
-import type { DataClient, QueueRow, TodayDose } from "./client";
+import { ScribeSoapDraft, type ScribeSession } from "@/shared/scribe";
+import type { DataClient, PreVisitInfo, QueueRow, TodayDose } from "./client";
 
 /* Rows come back snake_case from Postgres. These mappers are the only place that knows. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -22,12 +26,12 @@ type R = any;
 
 const orUndef = <T,>(v: T | null | undefined): T | undefined => (v ?? undefined);
 
-const pet = (r: R): Pet => ({
+const pet = (r: Tables<"pets">): Pet => ({
   id: r.id,
   name: r.name,
-  species: r.species,
+  species: r.species as Pet["species"],
   breed: orUndef(r.breed),
-  sex: orUndef(r.sex),
+  sex: orUndef(r.sex) as Pet["sex"],
   birthDate: orUndef(r.birth_date),
   weightKg: r.weight_kg != null ? Number(r.weight_kg) : undefined,
   allergies: r.allergies ?? [],
@@ -37,17 +41,17 @@ const pet = (r: R): Pet => ({
   ownerLinked: !!r.owner_linked,
 });
 
-const visit = (r: R): Visit => ({
+const visit = (r: Tables<"visits">): Visit => ({
   id: r.id,
   petId: r.pet_id,
   clinicId: r.clinic_id,
-  status: r.status,
+  status: r.status as VisitStatus,
   reason: orUndef(r.reason),
   notesForDoctor: orUndef(r.notes_for_doctor),
   requestedFor: orUndef(r.requested_for),
   confirmedFor: orUndef(r.confirmed_for),
   token: orUndef(r.token),
-  summary: r.summary ?? undefined,
+  summary: (r.summary as Visit["summary"] | null) ?? undefined,
   createdAt: r.created_at,
 });
 
@@ -87,6 +91,26 @@ const dose = (r: R): DoseLog => ({
   loggedBy: r.logged_by_name,
   loggedAt: r.logged_at,
 });
+
+const scribe = (r: R): ScribeSession => {
+  const parse = (v: unknown) => {
+    const p = v ? ScribeSoapDraft.safeParse(v) : null;
+    return p?.success ? p.data : undefined;
+  };
+  return {
+    id: r.id,
+    status: r.status,
+    petId: orUndef(r.pet_id),
+    visitId: orUndef(r.visit_id),
+    visitDate: r.visit_date,
+    audioPath: orUndef(r.audio_path),
+    durationSec: orUndef(r.duration_sec),
+    draft: parse(r.draft),
+    draftEdited: parse(r.draft_edited),
+    error: orUndef(r.error),
+    createdAt: r.created_at,
+  };
+};
 
 const ACTIVE: VisitStatus[] = ["requested", "confirmed", "checked_in", "in_room"];
 const QUEUED: VisitStatus[] = ["confirmed", "checked_in", "in_room"];
@@ -259,8 +283,10 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
     },
 
     myQueue: async (petId) => {
-      const r = ok(await sb.from("visits").select("*").eq("pet_id", petId).in("status", ACTIVE).order("created_at", { ascending: false }).limit(1).maybeSingle());
+      // Latest visit that is active, or was declined/missed in the last 3 days (so it never silently vanishes).
+      const r = ok(await sb.from("visits").select("*").eq("pet_id", petId).in("status", [...ACTIVE, "cancelled", "no_show"]).order("created_at", { ascending: false }).limit(1).maybeSingle());
       if (!r) return null;
+      if (!ACTIVE.includes(r.status) && Date.now() - Date.parse(r.created_at) > 3 * 86_400_000) return null;
       const pos = QUEUED.includes(r.status) ? ((await sb.rpc("queue_position", { p_visit: r.id })).data as number | null) : null;
       return { visit: visit(r), position: pos ?? undefined };
     },
@@ -281,7 +307,12 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
     },
 
     clinicQueue: async (): Promise<QueueRow[]> => {
-      const rows = ok(await sb.from("visits").select("*, pets(*)").in("status", ACTIVE).order("token", { ascending: true, nullsFirst: false }));
+      // Requests of any date, plus today's tokens.
+      const rows = ok(
+        await sb.from("visits").select("*, pets(*)").in("status", ACTIVE)
+          .or(`status.eq.requested,token_day.eq.${localDay()},token_day.is.null`)
+          .order("token", { ascending: true, nullsFirst: false }),
+      );
       const queued = rows.filter((r: R) => QUEUED.includes(r.status));
       return rows.map((r: R) => ({
         visit: visit(r),
@@ -290,24 +321,53 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
       }));
     },
 
-    setVisitStatus: async (id, status) => visit(ok(await sb.rpc("set_visit_status", { p_visit: id, p_status: status }))),
+    setVisitStatus: async (id, status, opts) =>
+      visit(ok(await sb.rpc("set_visit_status", { p_visit: id, p_status: status, p_confirmed_for: opts?.confirmedFor ?? null }))),
+
+    preVisitInfo: async (petId): Promise<PreVisitInfo> => {
+      const [p, entries, last] = await Promise.all([
+        sb.from("pets").select("*").eq("id", petId).single(),
+        sb.from("health_entries").select("*").eq("pet_id", petId).in("kind", ["vaccine", "document"]).order("occurred_on", { ascending: false }),
+        sb.from("visits").select("created_at").eq("pet_id", petId).eq("status", "done").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+      ]);
+      const all: HealthEntry[] = ok(entries).map(entry);
+      return {
+        pet: pet(ok(p)),
+        vaccines: all.filter((e) => e.kind === "vaccine"),
+        documents: all.filter((e) => e.kind === "document"),
+        lastVisitOn: ok(last)?.created_at?.slice(0, 10),
+      };
+    },
 
     searchPatients: async (q) => {
-      const s = q.trim().replace(/[%,()]/g, "");
+      const s = q.trim().replace(/[%,()*]/g, "");
       let query = sb.from("pets").select("*").order("name").limit(30);
-      if (s) query = query.or(`name.ilike.%${s}%,owner_name.ilike.%${s}%,owner_phone.ilike.%${s}%`);
-      return ok(await query).map(pet);
+      if (looksLikePhone(s)) query = query.ilike("owner_phone_digits", `%${phoneKey(s)}%`);
+      else if (s) query = query.or(`name.ilike.%${s}%,owner_name.ilike.%${s}%`);
+      return (ok(await query) as Tables<"pets">[]).map(pet);
     },
 
     createPatient: async (input) => {
+      const v = NewPatientInput.parse(input);
       const clinic = await myClinic();
       const user = await uid();
+      // The database trigger adds pet_clinic_access for the registering clinic. No owner account needed.
       return pet(
         ok(await sb.from("pets").insert({
-          name: input.name, species: input.species, owner_name: input.ownerName ?? null, owner_phone: input.ownerPhone,
+          name: v.name.trim(), species: v.species, owner_name: v.ownerName?.trim() || null, owner_phone: v.ownerPhone.trim(),
           clinic_id: clinic.clinic_id, created_by: user.id,
         }).select("*").single()),
       );
+    },
+
+    addPetToClinic: async (tokenOrLink) => {
+      const token = shareTokenFrom(tokenOrLink);
+      if (!token) throw new Error("That does not look like a Pawfolio share link.");
+      const clinic = await myClinic();
+      const { data, error } = await sb.rpc("add_pet_to_clinic", { p_token: token, p_clinic: clinic.clinic_id });
+      if (error) throw new Error(error.message.includes("expired") ? "This link has expired or is not valid." : error.message);
+      const row = ok(await sb.from("pets").select("*").eq("id", data as string).single());
+      return pet(row);
     },
 
     patientSnapshot: async (petId) => {
@@ -381,6 +441,61 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
         .filter(([, v]) => v.expected > 0)
         .map(([petId, v]) => ({ petId, petName: name(petId), ...v }));
       return { rechecks, vaccinesDue, adherence };
+    },
+
+    createScribeSession: async ({ audio, durationSec, petId, visitDate }) => {
+      const clinic = await myClinic();
+      // Storage first: never send audio inside a JSON body.
+      const path = `${clinic.clinic_id}/scribe/${crypto.randomUUID()}.wav`;
+      const up = await sb.storage.from("documents").upload(path, audio, { contentType: "audio/wav" });
+      if (up.error) throw new Error(up.error.message);
+      const row = ok(
+        await sb.from("scribe_sessions").insert({
+          clinic_id: clinic.clinic_id,
+          pet_id: petId ?? null,
+          audio_path: path,
+          mime_type: "audio/wav",
+          duration_sec: durationSec,
+          visit_date: visitDate ?? localDay(),
+        }).select("*").single(),
+      );
+      try {
+        await invoke("scribe-process", { session_id: row.id });
+      } catch (e) {
+        const message = (e as Error).message;
+        await sb.from("scribe_sessions").update({ status: "failed", error: message }).eq("id", row.id);
+        return scribe({ ...row, status: "failed", error: message });
+      }
+      return scribe({ ...row, status: "processing" });
+    },
+
+    getScribeSession: async (id) => {
+      const r = ok(await sb.from("scribe_sessions").select("*").eq("id", id).maybeSingle());
+      return r ? scribe(r) : null;
+    },
+
+    listScribeSessions: async () =>
+      ok(await sb.from("scribe_sessions").select("*").order("created_at", { ascending: false }).limit(20)).map(scribe),
+
+    saveScribeEdits: async (id, edited, petId) => {
+      const patch: Record<string, unknown> = { draft_edited: edited };
+      if (petId !== undefined) patch.pet_id = petId;
+      ok(await sb.from("scribe_sessions").update(patch).eq("id", id).select("id"));
+    },
+
+    retryScribeSession: async (id) => {
+      await invoke("scribe-process", { session_id: id });
+    },
+
+    getScribeAudio: async (id) => {
+      const r = ok(await sb.from("scribe_sessions").select("audio_path").eq("id", id).single());
+      const dl = await sb.storage.from("documents").download(r.audio_path);
+      if (dl.error || !dl.data) throw new Error("Could not read the recording from storage.");
+      return dl.data;
+    },
+
+    setScribeDraft: async (id, draft) => {
+      ok(await sb.from("scribe_sessions").update({ status: "ready", draft, error: null }).eq("id", id).select("id"));
     },
 
     captureEntries: async (petId, file) => {

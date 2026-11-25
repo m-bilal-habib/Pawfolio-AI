@@ -1,5 +1,6 @@
 // Shared helpers for Pawfolio Edge Functions (Deno runtime).
 import { createClient, type SupabaseClient, type User } from "npm:@supabase/supabase-js@2";
+import { geminiKeys, isKeyProblem } from "./keys.ts";
 
 export const cors = {
   "access-control-allow-origin": "*",
@@ -58,22 +59,33 @@ export async function gemini(opts: {
   parts: unknown[];
   schema: Schema;
 }): Promise<unknown> {
-  const key = Deno.env.get("GEMINI_API_KEY");
-  if (!key) throw new HttpError(503, "AI is not configured");
+  const keys = geminiKeys();
+  if (!keys.length) throw new HttpError(503, "AI is not configured");
   const model = Deno.env.get("GEMINI_MODEL") ?? "gemini-2.5-flash";
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: opts.system }] },
-      contents: [{ role: "user", parts: opts.parts }],
-      generationConfig: { temperature: 0.1, responseMimeType: "application/json", responseSchema: opts.schema },
-    }),
-  });
-  if (!res.ok) {
-    console.error("gemini", res.status, await res.text());
-    throw new HttpError(502, "The AI service could not answer. Try again.");
+
+  // Try each key in turn; move on only for key, quota or Google-side problems.
+  let res: Response | null = null;
+  for (let i = 0; i < keys.length; i++) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": keys[i] },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: opts.system }] },
+        contents: [{ role: "user", parts: opts.parts }],
+        generationConfig: { temperature: 0.1, responseMimeType: "application/json", responseSchema: opts.schema },
+      }),
+    });
+    if (r.ok) {
+      res = r;
+      break;
+    }
+    const detail = await r.text();
+    console.error("gemini", `key#${i + 1}/${keys.length}`, r.status, detail.slice(0, 300));
+    if (!isKeyProblem(r.status, detail) || i === keys.length - 1) {
+      throw new HttpError(502, "The AI service could not answer. Try again.");
+    }
   }
+  if (!res) throw new HttpError(502, "The AI service could not answer. Try again.");
   const body = await res.json();
   const text = body?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!text) throw new HttpError(502, "The AI service returned nothing.");

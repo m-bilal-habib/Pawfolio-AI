@@ -1,6 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useClinic } from "@/app/clinic-context";
+import { PatientForm } from "./PatientForm";
 import { AlertTriangle, Camera, Check, Mic, Plus, Trash2 } from "lucide-react";
 import { useData } from "@/app/providers";
 import { Button, Card, Field, fieldClass, Pill } from "@/components/kit";
@@ -40,23 +42,15 @@ export default function QuickVisit() {
 
 function FindPatient({ onPick }: { onPick: (p: Pet) => void }) {
   const data = useData();
-  const qc = useQueryClient();
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ name: "", species: "dog" as Pet["species"], ownerName: "", ownerPhone: "" });
+  const dq = useDebounced(q);
+  const searched = dq.trim().length >= 3;
   const { data: results = [] } = useQuery({
-    queryKey: ["patients", q],
-    queryFn: () => data.searchPatients(q),
-    enabled: q.trim().length >= 3,
+    queryKey: ["patients", dq],
+    queryFn: () => data.searchPatients(dq),
+    enabled: searched,
   });
-  const create = useMutation({
-    mutationFn: () => data.createPatient({ ...form, ownerName: form.ownerName || undefined }),
-    onSuccess: (p) => {
-      qc.invalidateQueries({ queryKey: ["patients"] });
-      onPick(p);
-    },
-  });
-  const searched = q.trim().length >= 3;
 
   return (
     <section className="max-w-xl space-y-4 p-6">
@@ -79,35 +73,30 @@ function FindPatient({ onPick }: { onPick: (p: Pet) => void }) {
         {searched && results.length === 0 && <p className="text-sm text-muted-foreground">No match.</p>}
       </div>
       {searched && !adding && (
-        <Button
-          variant="soft"
-          onClick={() => {
-            setAdding(true);
-            setForm((f) => ({ ...f, ownerPhone: /\d{3,}/.test(q) ? q : f.ownerPhone, name: /\d{3,}/.test(q) ? f.name : q }));
-          }}
-        >
+        <Button variant="soft" onClick={() => setAdding(true)}>
           <Plus className="size-4" /> New patient
         </Button>
       )}
       {adding && (
-        <Card className="space-y-3">
-          <Field label="Pet name"><input className={fieldClass} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-          <Field label="Species">
-            <select className={fieldClass} value={form.species} onChange={(e) => setForm({ ...form, species: e.target.value as Pet["species"] })}>
-              <option value="dog">Dog</option>
-              <option value="cat">Cat</option>
-              <option value="other">Other</option>
-            </select>
-          </Field>
-          <Field label="Owner name (optional)"><input className={fieldClass} value={form.ownerName} onChange={(e) => setForm({ ...form, ownerName: e.target.value })} /></Field>
-          <Field label="Owner phone"><input className={fieldClass} value={form.ownerPhone} onChange={(e) => setForm({ ...form, ownerPhone: e.target.value })} /></Field>
-          <Button disabled={!form.name.trim() || form.ownerPhone.trim().length < 5 || create.isPending} onClick={() => create.mutate()}>
-            Add and continue
-          </Button>
+        <Card>
+          <PatientForm
+            defaults={/d{4,}/.test(dq) ? { ownerPhone: dq } : { name: dq }}
+            onCreated={onPick}
+            onOpenExisting={onPick}
+          />
         </Card>
       )}
     </section>
   );
+}
+
+function useDebounced<T>(value: T, ms = 250): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
 }
 
 interface RecEvent { resultIndex: number; results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }> }
@@ -130,6 +119,7 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
   const fileRef = useRef<HTMLInputElement>(null);
   const rec = useRef<Rec | null>(null);
   const canDictate = !!speechCtor();
+  const { role } = useClinic();
 
   const { data: snap } = useQuery({ queryKey: ["snapshot", pet.id], queryFn: () => data.patientSnapshot(pet.id) });
   const lastWeight = snap?.weights.at(-1)?.kg;
@@ -289,7 +279,8 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
                   ))}
                 </ul>
               )}
-              <Button className="w-full" disabled={save.isPending} onClick={() => save.mutate(draft)}>
+              {role !== "vet" && <p className="text-xs text-muted-foreground">Only a vet can save and send a visit. Ask a vet to review this draft.</p>}
+              <Button className="w-full" disabled={save.isPending || role !== "vet"} onClick={() => save.mutate(draft)}>
                 <Check className="size-4" /> Save & Send
               </Button>
             </>

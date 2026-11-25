@@ -9,6 +9,8 @@ import VisitSummary from "@/pages/owner/VisitSummary";
 import Share from "@/pages/owner/Share";
 import Queue from "@/pages/clinic/Queue";
 import Patients from "@/pages/clinic/Patients";
+import Scribe from "@/pages/clinic/Scribe";
+import ScribeReview from "@/pages/clinic/ScribeReview";
 import QuickVisit from "@/pages/clinic/QuickVisit";
 import FollowUps from "@/pages/clinic/FollowUps";
 
@@ -43,6 +45,8 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="queue" replace /> },
       { path: "queue", element: <Queue /> },
+      { path: "scribe", element: <Scribe /> },
+      { path: "scribe/:sessionId", element: <ScribeReview /> },
       { path: "quick-visit", element: <QuickVisit /> },
       { path: "patients", element: <Patients /> },
       { path: "patients/:petId", lazy: async () => ({ Component: (await import("@/pages/clinic/PatientSnapshot")).default }) },

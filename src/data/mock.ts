@@ -1,5 +1,6 @@
 import { env } from "@/lib/env";
 import { addDays, localDay } from "@/lib/dates";
+import { looksLikePhone, phoneKey } from "@/lib/phone";
 import { doseKey, dosesForDay, ruleFromDraft } from "@/shared/care-engine";
 import type {
   CalendarEvent,
@@ -13,11 +14,46 @@ import type {
   Visit,
   WeightPoint,
 } from "@/shared/schemas";
+import { ScribeSoapDraft, type ScribeSession } from "@/shared/scribe";
 import type { DataClient, QueueRow } from "./client";
 
 const CLINIC_ID = "clinic-1";
 const nowIso = () => new Date().toISOString();
 const CLINICAL = /\b(dose|dosage|how much|how many|diagnos\w*|what (disease|illness)|can i give|should i give|is it safe)\b/i;
+
+/** Demo draft for mock mode: shows flags for missing values (no duration, no dose). */
+const SAMPLE_DRAFT = (): ScribeSoapDraft =>
+  ScribeSoapDraft.parse({
+    transcript: [
+      { speaker: "vet", start_sec: 2, text: "Assalam o alaikum. Tell me what brings Milo in today." },
+      { speaker: "owner", start_sec: 7, text: "He has been shaking his head and scratching his left ear for four days." },
+      { speaker: "vet", start_sec: 20, text: "Left ear is red with brown discharge. Weight is 24.5 kilos. I will clean it and start Amoxicillin twice a day." },
+      { speaker: "owner", start_sec: 41, text: "He is allergic to penicillin, doctor." },
+      { speaker: "vet", start_sec: 46, text: "Noted. Rabies vaccine given today. Come back for a recheck after ten days." },
+    ],
+    patient_detection: { pet_name: "Milo", species: "dog", weight_kg: 24.5, owner_phone: "0300 1234567", is_possible_first_visit: false },
+    soap: {
+      subjective: "Shaking head and scratching left ear for 4 days.",
+      objective: "Weight 24.5 kg. Left ear red with brown discharge.",
+      assessment: "",
+      plan: "Clean ear. Start Amoxicillin twice a day. Rabies vaccine given. Recheck in 10 days.",
+    },
+    visit_summary: {
+      purpose_one_liner: "Left ear problem",
+      what_happened_en: "Milo's left ear was red with discharge. The vet cleaned it and started a medicine. His rabies vaccine was given.",
+      what_happened_ur: "میلو کا بایاں کان سرخ تھا اور اس میں رطوبت تھی۔ ڈاکٹر نے کان صاف کیا اور دوا شروع کی۔ ریبیز کی ویکسین بھی لگائی گئی۔",
+      home_care_en: "Give the medicine twice a day. Come back in 10 days.",
+      home_care_ur: "دوا دن میں دو بار دیں۔ دس دن بعد دوبارہ آئیں۔",
+    },
+    extracted_actions: {
+      medications: [{ name: "Amoxicillin", times_per_day: 2, confidence: "medium", needs_check: true }],
+      follow_up: { requested: true, raw_phrase: "recheck after ten days", in_days: 10, reason: "Ear recheck", confidence: "high" },
+      vaccinations: [{ vaccine_name: "Rabies", status: "administered_today", confidence: "high" }],
+      tests_ordered: [],
+      allergies_or_alerts: ["Owner says Milo is allergic to penicillin"],
+    },
+    missing_or_unclear_fields: ["Amoxicillin: dose and duration not stated", "Rabies: next due date not stated"],
+  });
 
 export function createMockClient(): DataClient {
   const today = localDay();
@@ -73,6 +109,7 @@ export function createMockClient(): DataClient {
     { id: "v-2", petId: "pet-luna", clinicId: CLINIC_ID, status: "checked_in", reason: "Vaccination", token: 6, createdAt: nowIso() },
   ];
 
+  const scribeSessions: ScribeSession[] = [];
   const logs: DoseLog[] = [];
   let seq = 100;
   // Seed two past days of dose history (one skipped) so adherence has data.
@@ -117,6 +154,50 @@ export function createMockClient(): DataClient {
     },
 
     createHandoff: async () => null,
+
+    createScribeSession: async ({ durationSec, petId, visitDate }) => {
+      const s: ScribeSession = {
+        id: `scribe-${++seq}`,
+        status: "processing",
+        petId,
+        visitDate: visitDate ?? localDay(),
+        durationSec,
+        createdAt: nowIso(),
+      };
+      scribeSessions.unshift(s);
+      setTimeout(() => {
+        s.status = "ready";
+        s.draft = SAMPLE_DRAFT();
+      }, 2500);
+      return { ...s };
+    },
+    getScribeSession: async (id) => {
+      const s = scribeSessions.find((x) => x.id === id);
+      return s ? { ...s } : null;
+    },
+    listScribeSessions: async () => scribeSessions.map((s) => ({ ...s })),
+    saveScribeEdits: async (id, edited, petId) => {
+      const s = scribeSessions.find((x) => x.id === id);
+      if (!s) return;
+      s.draftEdited = edited;
+      if (petId !== undefined) s.petId = petId ?? undefined;
+    },
+    getScribeAudio: async () => new Blob([], { type: "audio/wav" }),
+    setScribeDraft: async (id, draft) => {
+      const s = scribeSessions.find((x) => x.id === id);
+      if (s) {
+        s.status = "ready";
+        s.draft = draft;
+        s.error = undefined;
+      }
+    },
+    retryScribeSession: async (id) => {
+      const s = scribeSessions.find((x) => x.id === id);
+      if (s) {
+        s.status = "ready";
+        s.draft = SAMPLE_DRAFT();
+      }
+    },
 
     captureEntries: async () => {
       throw new Error("AI capture needs the Supabase backend.");
@@ -180,7 +261,7 @@ export function createMockClient(): DataClient {
     },
 
     myQueue: async (petId) => {
-      const mine = visits.find((v) => v.petId === petId && ["requested", "confirmed", "checked_in", "in_room"].includes(v.status));
+      const mine = visits.find((v) => v.petId === petId && ["requested", "confirmed", "checked_in", "in_room", "cancelled", "no_show"].includes(v.status));
       if (!mine) return null;
       const idx = activeQueue().findIndex((v) => v.id === mine.id);
       return { visit: mine, position: idx >= 0 ? idx + 1 : undefined };
@@ -221,14 +302,13 @@ export function createMockClient(): DataClient {
 
     searchPatients: async (q) => {
       const s = q.trim().toLowerCase();
-      const digits = s.replace(/D/g, "");
       if (!s) return pets;
-      return pets.filter(
-        (p) =>
-          p.name.toLowerCase().includes(s) ||
-          p.ownerName?.toLowerCase().includes(s) ||
-          (digits.length >= 3 && p.ownerPhone?.replace(/D/g, "").includes(digits)),
-      );
+      if (looksLikePhone(s)) return pets.filter((p) => p.ownerPhone && p.ownerPhone.replace(/D/g, "").includes(phoneKey(s)));
+      return pets.filter((p) => p.name.toLowerCase().includes(s) || p.ownerName?.toLowerCase().includes(s));
+    },
+
+    addPetToClinic: async () => {
+      throw new Error("Adding from a share link needs the Supabase backend.");
     },
 
     createPatient: async (input: NewPatientInput) => {
@@ -330,12 +410,30 @@ export function createMockClient(): DataClient {
       return { rechecks, vaccinesDue, adherence };
     },
 
-    setVisitStatus: async (id, status) => {
+    setVisitStatus: async (id, status, opts) => {
       const v = visits.find((x) => x.id === id);
       if (!v) throw new Error("Visit not found");
+      if (v.status === status) return v;
+      const allowed: Record<string, string[]> = {
+        requested: ["confirmed", "cancelled"],
+        confirmed: ["checked_in", "in_room", "cancelled", "no_show"],
+        checked_in: ["in_room", "cancelled", "no_show"],
+        in_room: ["done", "cancelled"],
+      };
+      if (!(allowed[v.status] ?? []).includes(status)) throw new Error(`Cannot change a ${v.status} visit to ${status}`);
       v.status = status;
-      if (status === "confirmed" && !v.token) v.token = Math.max(0, ...visits.map((x) => x.token ?? 0)) + 1;
+      if (status === "confirmed") {
+        if (!v.token) v.token = Math.max(0, ...visits.map((x) => x.token ?? 0)) + 1;
+        v.confirmedFor = opts?.confirmedFor ?? v.confirmedFor ?? v.requestedFor;
+      }
       return v;
     },
+
+    preVisitInfo: async (petId) => ({
+      pet: petOf(petId),
+      vaccines: entries.filter((e) => e.petId === petId && e.kind === "vaccine"),
+      documents: entries.filter((e) => e.petId === petId && e.kind === "document"),
+      lastVisitOn: visits.filter((v) => v.petId === petId && v.status === "done").map((v) => v.createdAt.slice(0, 10)).sort().at(-1),
+    }),
   };
 }

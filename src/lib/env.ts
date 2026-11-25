@@ -7,5 +7,7 @@ export const env = {
   clinicPhone: (raw.VITE_DEFAULT_CLINIC_PHONE as string | undefined) ?? "",
   clinicWhatsapp: (raw.VITE_DEFAULT_CLINIC_WHATSAPP as string | undefined) ?? "",
   defaultClinicId: (raw.VITE_DEFAULT_CLINIC_ID as string | undefined) ?? "",
+  defaultCountryCode: (raw.VITE_DEFAULT_COUNTRY_CODE as string | undefined) ?? "92",
+  localMlUrl: (raw.VITE_LOCAL_ML_URL as string | undefined) ?? "http://127.0.0.1:8321",
   tzOffset: (raw.VITE_TZ_OFFSET as string | undefined) ?? "+05:00",
 };

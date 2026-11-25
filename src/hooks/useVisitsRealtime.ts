@@ -1,0 +1,27 @@
+import { useEffect } from "react";
+import { useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { env } from "@/lib/env";
+import { getSupabase } from "@/lib/supabase";
+
+/** Refetch the given queries whenever a visit changes. RLS limits which rows each user is told about. */
+export function useVisitsRealtime(keys: QueryKey[]) {
+  const qc = useQueryClient();
+  const serialized = JSON.stringify(keys);
+
+  useEffect(() => {
+    const sb = env.dataMode === "supabase" ? getSupabase() : null;
+    if (!sb) return;
+    const channel = sb
+      .channel(`visits-${Math.random().toString(36).slice(2)}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "visits" }, () => {
+        (JSON.parse(serialized) as QueryKey[]).forEach((queryKey) => qc.invalidateQueries({ queryKey }));
+      })
+      .subscribe();
+    return () => {
+      void sb.removeChannel(channel);
+    };
+  }, [qc, serialized]);
+}
+
+/** Safety net if the realtime connection drops: poll every 30 s in live mode. */
+export const livePoll = env.dataMode === "supabase" ? 30_000 : false;

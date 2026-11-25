@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fieldClass } from "@/components/kit";
+import { PawLoader } from "@/components/PawLoader";
 import type { Pet } from "@/shared/schemas";
 import { useData } from "./providers";
 
@@ -35,7 +36,7 @@ export function PetProvider({ children }: { children: ReactNode }) {
   const { data: pets } = useQuery({ queryKey: ["pets"], queryFn: () => data.listPets() });
   const [petId, setId] = useState<string | null>(read);
 
-  if (!pets) return <div className="p-6 text-sm text-muted-foreground">Loading…</div>;
+  if (!pets) return <PawLoader label="Loading your pets" />;
   const pet = pets.find((p) => p.id === petId) ?? pets[0];
   if (!pet) return <AddFirstPet />;
 
