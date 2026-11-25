@@ -1,6 +1,10 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMockClient } from "@/data/mock";
+import { createSupabaseClient } from "@/data/supabase";
+import { env } from "@/lib/env";
+import { getSupabase } from "@/lib/supabase";
+import { AuthProvider } from "./auth";
 import type { DataClient } from "@/data/client";
 
 const DataContext = createContext<DataClient | null>(null);
@@ -16,11 +20,15 @@ const queryClient = new QueryClient({
 });
 
 export function Providers({ children }: { children: ReactNode }) {
-  // Stage 5: pick the Supabase client when env.dataMode === "supabase".
-  const client = useMemo(() => createMockClient(), []);
+  const client = useMemo(() => {
+    const sb = env.dataMode === "supabase" ? getSupabase() : null;
+    return sb ? createSupabaseClient(sb) : createMockClient();
+  }, []);
   return (
     <QueryClientProvider client={queryClient}>
-      <DataContext.Provider value={client}>{children}</DataContext.Provider>
+      <AuthProvider>
+        <DataContext.Provider value={client}>{children}</DataContext.Provider>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

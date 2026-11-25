@@ -1,5 +1,6 @@
 import { Navigate, createBrowserRouter } from "react-router-dom";
 import Login from "@/pages/Login";
+import { RequireAuth } from "@/app/auth";
 import { OwnerLayout } from "@/layouts/OwnerLayout";
 import { ClinicLayout } from "@/layouts/ClinicLayout";
 import Today from "@/pages/owner/Today";
@@ -15,6 +16,10 @@ export const router = createBrowserRouter([
   { path: "/", lazy: async () => ({ Component: (await import("@/pages/landing/Landing")).default }) },
   { path: "/clinic/login", element: <Login role="clinic" /> },
   { path: "/owner/login", element: <Login role="owner" /> },
+  { path: "/share/:token", lazy: async () => ({ Component: (await import("@/pages/PublicView")).default }) },
+  {
+    element: <RequireAuth role="owner" />,
+    children: [
   {
     path: "/app",
     element: <OwnerLayout />,
@@ -27,6 +32,11 @@ export const router = createBrowserRouter([
       { path: "share", element: <Share /> },
     ],
   },
+    ],
+  },
+  {
+    element: <RequireAuth role="clinic" />,
+    children: [
   {
     path: "/clinic",
     element: <ClinicLayout />,
@@ -37,6 +47,8 @@ export const router = createBrowserRouter([
       { path: "patients", element: <Patients /> },
       { path: "patients/:petId", lazy: async () => ({ Component: (await import("@/pages/clinic/PatientSnapshot")).default }) },
       { path: "follow-ups", element: <FollowUps /> },
+    ],
+  },
     ],
   },
   { path: "*", element: <Navigate to="/" replace /> },

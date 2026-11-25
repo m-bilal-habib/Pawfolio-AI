@@ -6,5 +6,6 @@ export const env = {
   supabaseAnonKey: (raw.VITE_SUPABASE_ANON_KEY as string | undefined) ?? "",
   clinicPhone: (raw.VITE_DEFAULT_CLINIC_PHONE as string | undefined) ?? "",
   clinicWhatsapp: (raw.VITE_DEFAULT_CLINIC_WHATSAPP as string | undefined) ?? "",
+  defaultClinicId: (raw.VITE_DEFAULT_CLINIC_ID as string | undefined) ?? "",
   tzOffset: (raw.VITE_TZ_OFFSET as string | undefined) ?? "+05:00",
 };

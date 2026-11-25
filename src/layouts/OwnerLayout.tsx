@@ -2,6 +2,7 @@ import { NavLink, Outlet } from "react-router-dom";
 import { CalendarCheck, Clock, Share2, Stethoscope, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PetProvider, usePet } from "@/app/pet-context";
+import { useAuth } from "@/app/auth";
 
 const tabs: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/app/today", label: "Today", icon: CalendarCheck },
@@ -12,6 +13,7 @@ const tabs: { to: string; label: string; icon: LucideIcon }[] = [
 
 function Header() {
   const { pet, pets, setPetId } = usePet();
+  const { enabled, signOut } = useAuth();
   return (
     <header className="flex items-center justify-between px-4 pt-4">
       <div>
@@ -20,6 +22,11 @@ function Header() {
           {[pet.breed ?? pet.species, pet.weightKg && `${pet.weightKg} kg`].filter(Boolean).join(" · ")}
         </div>
       </div>
+      {enabled && (
+        <button onClick={signOut} className="mr-2 text-xs text-muted-foreground underline">
+          Sign out
+        </button>
+      )}
       {pets.length > 1 && (
         <select
           aria-label="Switch pet"

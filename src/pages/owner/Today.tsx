@@ -5,6 +5,7 @@ import { useData } from "@/app/providers";
 import { CURRENT_USER, usePet } from "@/app/pet-context";
 import { Button, Card, Pill, Segmented } from "@/components/kit";
 import { addDays, formatDay, formatTime, localDay, monthGrid, monthLabel } from "@/lib/dates";
+import { env } from "@/lib/env";
 import { downloadIcs } from "@/lib/ics";
 import { cn } from "@/lib/utils";
 import type { TodayDose } from "@/data/client";
@@ -231,6 +232,8 @@ function RemindersTab() {
   const [perm, setPerm] = useState<NotificationPermission | "unsupported">(
     typeof Notification === "undefined" ? "unsupported" : Notification.permission,
   );
+  const [feed, setFeed] = useState("");
+  const getFeed = useMutation({ mutationFn: () => data.calendarFeedUrl(pet.id), onSuccess: (u) => setFeed(u ?? "") });
   const toggle = useMutation({
     mutationFn: (v: { id: string; on: boolean }) => data.setReminder(v.id, v.on),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["care"] }),
@@ -285,6 +288,14 @@ function RemindersTab() {
       <Button variant="soft" className="w-full" onClick={exportIcs}>
         <CalendarPlus className="size-4" /> Add to calendar (.ics)
       </Button>
+      {env.dataMode === "supabase" && (
+        <div className="space-y-2">
+          <Button variant="soft" className="w-full" disabled={getFeed.isPending} onClick={() => getFeed.mutate()}>
+            Calendar subscription link
+          </Button>
+          {feed && <div className="break-all rounded-lg bg-secondary p-3 text-xs">{feed}</div>}
+        </div>
+      )}
     </div>
   );
 }

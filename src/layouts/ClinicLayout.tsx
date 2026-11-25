@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { ClipboardList, Mic, Repeat, Users, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/app/auth";
 
 const items: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/clinic/queue", label: "Queue", icon: ClipboardList },
@@ -10,6 +11,7 @@ const items: { to: string; label: string; icon: LucideIcon }[] = [
 ];
 
 export function ClinicLayout() {
+  const { enabled, signOut } = useAuth();
   return (
     <div data-mode="clinic" className="flex h-full bg-background">
       <aside className="hidden w-56 shrink-0 flex-col bg-sidebar p-3 text-sidebar-foreground md:flex">
@@ -31,6 +33,11 @@ export function ClinicLayout() {
             </NavLink>
           ))}
         </nav>
+        {enabled && (
+          <button onClick={signOut} className="mt-auto rounded-lg px-3 py-2 text-left text-sm opacity-80 hover:bg-white/10">
+            Sign out
+          </button>
+        )}
       </aside>
       <main className="min-w-0 flex-1 overflow-y-auto">
         <Outlet />

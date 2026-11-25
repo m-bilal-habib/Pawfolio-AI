@@ -8,6 +8,7 @@ import type {
   DoseLogInput,
   EntryKind,
   HealthEntry,
+  HealthEntryDraft,
   NewEntryInput,
   NewPatientInput,
   PatientSnapshot,
@@ -15,6 +16,7 @@ import type {
   SaveVisitInput,
   ShareLink,
   Visit,
+  VisitDraft,
   VisitRequestInput,
   VisitStatus,
   WeightPoint,
@@ -50,16 +52,21 @@ export interface DataClient {
   logDose(input: DoseLogInput): Promise<DoseLog>;
   listCareItems(petId: string): Promise<CareItem[]>;
   setReminder(careItemId: string, remind: boolean): Promise<void>;
+  /** Private subscribable ICS URL, or null when the backend is not connected. */
+  calendarFeedUrl(petId: string): Promise<string | null>;
   calendarEvents(petId: string, from: string, to: string): Promise<CalendarEvent[]>;
 
   timeline(petId: string, kinds?: EntryKind[]): Promise<HealthEntry[]>;
   weightSeries(petId: string): Promise<WeightPoint[]>;
-  addEntry(input: NewEntryInput): Promise<HealthEntry>;
+  /** With a file, the original is stored first and the entry is marked From document. */
+  addEntry(input: NewEntryInput, file?: File): Promise<HealthEntry>;
 
   listVisits(petId: string): Promise<Visit[]>;
   getVisit(visitId: string): Promise<Visit | null>;
   requestVisit(input: VisitRequestInput): Promise<Visit>;
   myQueue(petId: string): Promise<MyQueue | null>;
+
+  createOwnPet(input: { name: string; species: Pet["species"] }): Promise<Pet>;
 
   createShareLink(petId: string, ttlHours: number): Promise<ShareLink>;
   ask(petId: string, question: string): Promise<CitedAnswer>;
@@ -71,5 +78,11 @@ export interface DataClient {
   /** Mirrors the Stage 5 save_visit() RPC: one call writes everything and completes the visit. */
   saveVisit(input: SaveVisitInput): Promise<Visit>;
   followUps(): Promise<FollowUps>;
+  /** Account-free link to the visit summary, for WhatsApp. Null when the backend is not connected. */
+  createHandoff(visitId: string): Promise<string | null>;
+
+  /** AI drafts. They only fill an editable form; a person confirms and saves. */
+  captureEntries(petId: string, file: File): Promise<HealthEntryDraft[]>;
+  captureVisitDraft(petId: string, file: File): Promise<VisitDraft>;
   setVisitStatus(visitId: string, status: VisitStatus): Promise<Visit>;
 }

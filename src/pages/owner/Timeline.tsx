@@ -10,6 +10,7 @@ import { usePet } from "@/app/pet-context";
 import { Button, Card, Field, fieldClass, Pill, ProvenanceBadge, Sheet } from "@/components/kit";
 import { daysUntil, formatDay, localDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import { env } from "@/lib/env";
 import { IsoDate, NewEntryInput, type EntryKind } from "@/shared/schemas";
 
 type Filter = "all" | "visit" | "medicine" | "vaccine" | "document";
@@ -147,7 +148,8 @@ function AddEntrySheet({ open, onClose }: { open: boolean; onClose: () => void }
   const data = useData();
   const qc = useQueryClient();
   const { pet } = usePet();
-  const [fileName, setFileName] = useState<string>();
+  const [file, setFile] = useState<File>();
+  const [note, setNote] = useState("");
   const form = useForm<FormValues>({
     resolver: zodResolver(FormSchema),
     defaultValues: { kind: "vaccine", title: "", occurredOn: localDay(), dueOn: "", detail: "" },
@@ -157,15 +159,37 @@ function AddEntrySheet({ open, onClose }: { open: boolean; onClose: () => void }
   const save = useMutation({
     mutationFn: (v: FormValues) =>
       data.addEntry(
-        NewEntryInput.parse({ petId: pet.id, kind: v.kind, title: v.title, detail: v.detail || undefined, occurredOn: v.occurredOn, dueOn: v.dueOn || undefined, fileName }),
+        NewEntryInput.parse({ petId: pet.id, kind: v.kind, title: v.title, detail: v.detail || undefined, occurredOn: v.occurredOn, dueOn: v.dueOn || undefined, fileName: file?.name }),
+        file,
       ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["timeline"] });
       form.reset();
-      setFileName(undefined);
+      setFile(undefined);
+      setNote("");
       onClose();
     },
   });
+
+  /** With the backend connected, the AI fills the form from the file. The person checks and saves. */
+  const onFile = async (f?: File) => {
+    setFile(f);
+    setNote("");
+    if (!f || env.dataMode !== "supabase") return;
+    setNote("Reading…");
+    try {
+      const [d] = await data.captureEntries(pet.id, f);
+      if (!d) return setNote("Nothing readable found. Fill it in below.");
+      form.setValue("kind", d.kind === "weight" ? "document" : d.kind);
+      form.setValue("title", d.title);
+      if (d.occurredOn) form.setValue("occurredOn", d.occurredOn);
+      if (d.dueOn) form.setValue("dueOn", d.dueOn);
+      if (d.fields.detail) form.setValue("detail", d.fields.detail);
+      setNote(d.unreadFields.length ? "Could not read: " + d.unreadFields.join(", ") + ". Please fill these in." : "Filled from your file. Check each field.");
+    } catch (e) {
+      setNote((e as Error).message);
+    }
+  };
 
   return (
     <Sheet open={open} onClose={onClose} title="Add record">
@@ -193,7 +217,8 @@ function AddEntrySheet({ open, onClose }: { open: boolean; onClose: () => void }
           <input className={fieldClass} {...form.register("detail")} />
         </Field>
         <Field label="Photo or PDF (optional)">
-          <input type="file" accept="image/*,application/pdf" className={fieldClass} onChange={(e) => setFileName(e.target.files?.[0]?.name)} />
+          <input type="file" accept="image/*,application/pdf" className={fieldClass} onChange={(e) => void onFile(e.target.files?.[0])} />
+          {note && <span className="block text-xs text-muted-foreground">{note}</span>}
         </Field>
         <Button type="submit" className="w-full" disabled={save.isPending}>
           Save

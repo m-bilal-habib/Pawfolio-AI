@@ -23,8 +23,8 @@ export default defineConfig({
       workbox: { navigateFallback: "/index.html" },
     }),
   ],
-  // Timeline lazy-loads recharts (~500 kB); everything else stays small.
-  build: { chunkSizeWarningLimit: 600 },
+  // Charts and the landing page are lazy chunks; the main chunk carries React, the router and Supabase.
+  build: { chunkSizeWarningLimit: 700 },
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },

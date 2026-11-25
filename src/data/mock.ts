@@ -108,6 +108,23 @@ export function createMockClient(): DataClient {
       return log;
     },
 
+    calendarFeedUrl: async () => null,
+
+    createOwnPet: async (input) => {
+      const pet: Pet = { id: `pet-${++seq}`, allergies: [], ownerLinked: true, ...input };
+      pets.push(pet);
+      return pet;
+    },
+
+    createHandoff: async () => null,
+
+    captureEntries: async () => {
+      throw new Error("AI capture needs the Supabase backend.");
+    },
+    captureVisitDraft: async () => {
+      throw new Error("AI capture needs the Supabase backend.");
+    },
+
     listCareItems: async (petId) => careItems.filter((c) => c.petId === petId),
 
     setReminder: async (id, remind) => {

@@ -46,6 +46,7 @@ export const HealthEntryDraft = z.object({
   kind: EntryKind,
   title: z.string(),
   occurredOn: IsoDate.optional(),
+  dueOn: IsoDate.optional(),
   fields: z.record(z.string(), z.string()).default({}),
   /** Fields the model could not read; the UI highlights them for correction. */
   unreadFields: z.array(z.string()).default([]),

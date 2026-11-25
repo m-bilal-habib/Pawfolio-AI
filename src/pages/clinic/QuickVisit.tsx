@@ -125,6 +125,9 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
   const [lang, setLang] = useState("en-US");
   const [listening, setListening] = useState(false);
   const [draft, setDraft] = useState<VisitDraft | null>(null);
+  const [slipBusy, setSlipBusy] = useState(false);
+  const [slipError, setSlipError] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
   const rec = useRef<Rec | null>(null);
   const canDictate = !!speechCtor();
 
@@ -157,6 +160,19 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
     r.start();
   };
   const stopDictation = () => rec.current?.stop();
+
+  const readSlip = async (file?: File) => {
+    if (!file) return;
+    setSlipBusy(true);
+    setSlipError("");
+    try {
+      setDraft(await data.captureVisitDraft(pet.id, file));
+    } catch (e) {
+      setSlipError((e as Error).message);
+    } finally {
+      setSlipBusy(false);
+    }
+  };
 
   const warnings = draft ? draftWarnings(draft, lastWeight) : [];
   const patch = (p: Partial<VisitDraft>) => setDraft((d) => ({ ...(d ?? emptyDraft), ...p }));
@@ -204,10 +220,12 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
               <option value="en-US">English</option>
               <option value="ur-PK">اردو</option>
             </select>
-            <button type="button" disabled title="Photo reading arrives with the AI service" className="inline-flex min-h-10 items-center gap-2 rounded-lg border px-4 text-sm opacity-50">
-              <Camera className="size-4" /> Snap slip
+            <input ref={fileRef} type="file" accept="image/*,application/pdf" hidden onChange={(e) => { void readSlip(e.target.files?.[0]); e.target.value = ""; }} />
+            <button type="button" disabled={slipBusy} onClick={() => fileRef.current?.click()} className="inline-flex min-h-10 items-center gap-2 rounded-lg border bg-secondary px-4 text-sm font-medium disabled:opacity-50">
+              <Camera className="size-4" /> {slipBusy ? "Reading…" : "Snap slip"}
             </button>
           </div>
+          {slipError && <p className="text-xs text-destructive">{slipError}</p>}
           <div className="flex gap-2">
             <Button disabled={!text.trim()} onClick={() => setDraft(parseVisitText(text))}>Make draft</Button>
             <Button variant="soft" onClick={() => setDraft(draft ?? emptyDraft)}>Fill manually</Button>
@@ -300,8 +318,10 @@ function MedicineRow({ m, onChange, onRemove }: { m: DraftMedicine; onChange: (m
 }
 
 function Sent({ pet, visit, onAgain }: { pet: Pet; visit: Visit; onAgain: () => void }) {
+  const data = useData();
   const phone = pet.ownerPhone?.replace(/\D/g, "");
-  const link = `${window.location.origin}/app/visits/${visit.id}`;
+  const { data: token } = useQuery({ queryKey: ["handoff", visit.id], queryFn: () => data.createHandoff(visit.id).catch(() => null) });
+  const link = token ? `${window.location.origin}/share/${token}` : `${window.location.origin}/app/visits/${visit.id}`;
   const msg = `Hi${pet.ownerName ? ` ${pet.ownerName}` : ""}, here is ${pet.name}'s visit summary and care plan: ${link}`;
   return (
     <section className="max-w-xl space-y-4 p-6">

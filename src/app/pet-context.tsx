@@ -1,5 +1,6 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { createContext, useContext, useState, type FormEvent, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { fieldClass } from "@/components/kit";
 import type { Pet } from "@/shared/schemas";
 import { useData } from "./providers";
 
@@ -36,7 +37,7 @@ export function PetProvider({ children }: { children: ReactNode }) {
 
   if (!pets) return <div className="p-6 text-sm text-muted-foreground">Loading…</div>;
   const pet = pets.find((p) => p.id === petId) ?? pets[0];
-  if (!pet) return <div className="p-6 text-sm text-muted-foreground">No pets yet.</div>;
+  if (!pet) return <AddFirstPet />;
 
   const setPetId = (id: string) => {
     setId(id);
@@ -47,4 +48,35 @@ export function PetProvider({ children }: { children: ReactNode }) {
     }
   };
   return <Ctx.Provider value={{ pet, pets, setPetId }}>{children}</Ctx.Provider>;
+}
+
+/** Owner Vault works on day one: add a pet, no clinic needed. */
+function AddFirstPet() {
+  const data = useData();
+  const qc = useQueryClient();
+  const [name, setName] = useState("");
+  const [species, setSpecies] = useState<"dog" | "cat" | "other">("dog");
+  const add = useMutation({
+    mutationFn: () => data.createOwnPet({ name: name.trim(), species }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["pets"] }),
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (name.trim()) add.mutate();
+  };
+  return (
+    <form onSubmit={submit} className="m-4 space-y-3 rounded-2xl border bg-card p-4">
+      <h1 className="text-lg font-semibold">Add your pet</h1>
+      <input aria-label="Pet name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} className={fieldClass} />
+      <select aria-label="Species" value={species} onChange={(e) => setSpecies(e.target.value as typeof species)} className={fieldClass}>
+        <option value="dog">Dog</option>
+        <option value="cat">Cat</option>
+        <option value="other">Other</option>
+      </select>
+      {add.error && <p className="text-xs text-destructive">{(add.error as Error).message}</p>}
+      <button disabled={add.isPending} className="min-h-10 w-full rounded-lg bg-primary text-sm font-medium text-primary-foreground disabled:opacity-50">
+        Add
+      </button>
+    </form>
+  );
 }
