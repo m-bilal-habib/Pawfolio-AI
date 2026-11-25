@@ -1,5 +1,4 @@
 import { Navigate, createBrowserRouter } from "react-router-dom";
-import Landing from "@/pages/landing/Landing";
 import Login from "@/pages/Login";
 import { OwnerLayout } from "@/layouts/OwnerLayout";
 import { ClinicLayout } from "@/layouts/ClinicLayout";
@@ -13,7 +12,7 @@ import QuickVisit from "@/pages/clinic/QuickVisit";
 import FollowUps from "@/pages/clinic/FollowUps";
 
 export const router = createBrowserRouter([
-  { path: "/", element: <Landing /> },
+  { path: "/", lazy: async () => ({ Component: (await import("@/pages/landing/Landing")).default }) },
   { path: "/clinic/login", element: <Login role="clinic" /> },
   { path: "/owner/login", element: <Login role="owner" /> },
   {
