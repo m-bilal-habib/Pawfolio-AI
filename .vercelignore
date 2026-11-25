@@ -1,0 +1,7 @@
+ml-serving
+ml-training
+.venv-ml64
+docs
+feature
+start-voxsoap-local.bat
+legacy

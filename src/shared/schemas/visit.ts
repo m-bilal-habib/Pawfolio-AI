@@ -1,0 +1,47 @@
+import { z } from "zod";
+import { Id, IsoDate, IsoDateTime } from "./common";
+
+/** One status drives the token, confirmed appointment, queue and summary. */
+export const VisitStatus = z.enum([
+  "requested",
+  "confirmed",
+  "checked_in",
+  "in_room",
+  "done",
+  "cancelled",
+]);
+export type VisitStatus = z.infer<typeof VisitStatus>;
+
+export const VisitSummary = z.object({
+  whatHappened: z.object({ en: z.string(), ur: z.string().optional() }),
+  homeCare: z.array(z.string()).default([]),
+  /** Care items created by Save & Send; powers "link to schedule". */
+  careItemIds: z.array(Id).default([]),
+  nextVisitOn: IsoDate.optional(),
+  savedAt: IsoDateTime,
+});
+export type VisitSummary = z.infer<typeof VisitSummary>;
+
+export const Visit = z.object({
+  id: Id,
+  petId: Id,
+  clinicId: Id,
+  status: VisitStatus,
+  reason: z.string().optional(),
+  /** Owner's note for the doctor, sent ahead of arrival. */
+  notesForDoctor: z.string().optional(),
+  requestedFor: IsoDateTime.optional(),
+  confirmedFor: IsoDateTime.optional(),
+  token: z.number().int().positive().optional(),
+  summary: VisitSummary.optional(),
+  createdAt: IsoDateTime,
+});
+export type Visit = z.infer<typeof Visit>;
+
+export const VisitRequestInput = z.object({
+  petId: Id,
+  reason: z.string().max(200).optional(),
+  notesForDoctor: z.string().max(1000).optional(),
+  requestedFor: IsoDateTime.optional(),
+});
+export type VisitRequestInput = z.infer<typeof VisitRequestInput>;

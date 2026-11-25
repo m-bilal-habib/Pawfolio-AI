@@ -1,0 +1,111 @@
+/* Design tokens. data-mode on a layout root switches the whole palette.
+   Owner: warm cream/beige + sage. Clinic: cooler sage-tinted workspace, same family. */
+
+:root,
+[data-mode="owner"] {
+  --background: #f7f4ea;
+  --frame: #e8d5bd;
+  --foreground: #49372d;
+  --card: #fff9f2;
+  --card-foreground: #49372d;
+  --popover: #fff9f2;
+  --popover-foreground: #49372d;
+  --secondary: #f3e8da;
+  --secondary-foreground: #49372d;
+  --muted: #f3e8da;
+  --muted-foreground: #7a6556;
+  --accent: #f3e8da;
+  --accent-foreground: #49372d;
+  --primary: #49372d;
+  --primary-foreground: #fff9f2;
+  --border: #e3d3be;
+  --input: #e3d3be;
+  --ring: #536b55;
+  --destructive: #b5523b;
+
+  --tan: #b68b65;
+  --caramel: #d4a77e;
+  --sage-soft: #a8bfa3;
+  --sage: #8fa58a;
+  --sage-deep: #536b55;
+  --success: #536b55;
+  --warn: #d99578;
+  --info: #536b55;
+  --sidebar: #fff9f2;
+  --sidebar-foreground: #49372d;
+
+  --radius: 0.75rem;
+}
+
+[data-mode="clinic"] {
+  --background: #f2f4ee;
+  --frame: #e4e9df;
+  --foreground: #1f2a24;
+  --card: #ffffff;
+  --card-foreground: #1f2a24;
+  --popover: #ffffff;
+  --popover-foreground: #1f2a24;
+  --secondary: #ebefe6;
+  --secondary-foreground: #1f2a24;
+  --muted: #ebefe6;
+  --muted-foreground: #5e6b62;
+  --accent: #ebefe6;
+  --accent-foreground: #1f2a24;
+  --primary: #536b55;
+  --primary-foreground: #ffffff;
+  --border: #d9dfd3;
+  --input: #d9dfd3;
+  --ring: #536b55;
+  --destructive: #b5523b;
+
+  --tan: #b68b65;
+  --caramel: #d4a77e;
+  --sage-soft: #a8bfa3;
+  --sage: #8fa58a;
+  --sage-deep: #536b55;
+  --success: #3f7a52;
+  --warn: #d99578;
+  --info: #4f7c8a;
+  --sidebar: #2f4034;
+  --sidebar-foreground: #e8efe6;
+
+  --radius: 0.625rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-frame: var(--frame);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-tan: var(--tan);
+  --color-caramel: var(--caramel);
+  --color-sage-soft: var(--sage-soft);
+  --color-sage: var(--sage);
+  --color-sage-deep: var(--sage-deep);
+  --color-success: var(--success);
+  --color-warn: var(--warn);
+  --color-info: var(--info);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+}
