@@ -9,6 +9,7 @@ import { hasEnded } from "@/shared/care-engine";
 import { digitsOf, looksLikePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { buildScribePlan } from "@/shared/pipelines";
+import { describeIdentity, identityAdds, identityFromDetection, speciesFromDetection, type PetIdentity } from "@/shared/profile";
 import { drugAllergyAlerts } from "@/shared/safety";
 import type { Pet } from "@/shared/schemas";
 import type { ScribeSession, ScribeSoapDraft } from "@/shared/scribe";
@@ -74,7 +75,7 @@ function PatientPicker({
     );
   }
 
-  const species: Pet["species"][] = ["dog", "cat", "other"];
+  const species: Pet["species"][] = ["dog", "cat", "bird", "rabbit", "other"];
   return (
     <div className="space-y-3">
       <label className="relative block">
@@ -109,14 +110,14 @@ function PatientPicker({
       <div className="space-y-3 rounded-xl bg-secondary p-3">
         <div className="text-xs font-medium text-muted-foreground">New patient</div>
         <input className={fieldClass} placeholder="Pet name" aria-label="Pet name" value={np.name} onChange={(e) => setNp({ ...np, name: e.target.value })} />
-        <div className="flex gap-2" role="group" aria-label="Species">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Species">
           {species.map((s) => (
             <button
               key={s}
               type="button"
               aria-pressed={np.species === s}
               onClick={() => setNp({ ...np, species: s })}
-              className={cn("min-h-10 flex-1 rounded-lg border text-sm font-medium capitalize transition", np.species === s ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-accent")}
+              className={cn("min-h-10 min-w-[4.5rem] flex-1 rounded-lg border text-sm font-medium capitalize transition", np.species === s ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-accent")}
             >
               {s}
             </button>
@@ -163,11 +164,18 @@ export function PipelinePreview({
   const det = draft.patient_detection;
   const [np, setNp] = useState<NewPet>({
     name: det.pet_name ?? "",
-    species: (["dog", "cat"].includes((det.species ?? "").toLowerCase()) ? (det.species ?? "").toLowerCase() : "dog") as Pet["species"],
+    species: speciesFromDetection(det),
     ownerName: det.owner_name ?? "",
     ownerPhone: det.owner_phone ?? "",
   });
   const [allergyPick, setAllergyPick] = useState<Record<string, boolean>>({});
+  // Everything about the pet that was said, as profile fields. A returning pet only gets what it is missing.
+  const heard = useMemo(() => identityFromDetection(det, session.visitDate), [det, session.visitDate]);
+  const identity: PetIdentity = useMemo(() => {
+    const base = petId ? identityAdds(pet, heard) : { ...heard, owner_name: np.ownerName.trim() || heard.owner_name, owner_phone: np.ownerPhone.trim() || heard.owner_phone };
+    return base;
+  }, [petId, pet, heard, np.ownerName, np.ownerPhone]);
+  const identityLines = describeIdentity(identity);
   const [ack, setAck] = useState(false);
   const [error, setError] = useState("");
 
@@ -205,6 +213,7 @@ export function PipelinePreview({
         plan,
         petId: petId ?? undefined,
         newPet: petId ? undefined : { name: np.name.trim(), species: np.species, ownerName: np.ownerName.trim() || undefined, ownerPhone: np.ownerPhone.trim() },
+        identity,
       });
     },
     onSuccess: async () => {
@@ -258,6 +267,13 @@ export function PipelinePreview({
                 {conflicts.map((c) => <p key={c.drug + c.allergy}>{c.message}</p>)}
                 <label className="flex min-h-10 items-center gap-2 font-medium"><input type="checkbox" className="size-5" checked={ack} onChange={(e) => setAck(e.target.checked)} /> I have checked this</label>
               </div>
+            )}
+
+            {identityLines.length > 0 && (
+              <Section title={petId ? "Added to the profile" : "New profile"} summary={`${identityLines.length} detail${identityLines.length > 1 ? "s" : ""}`}>
+                <ul className="space-y-0.5">{identityLines.map((l) => <li key={l}>{l}</li>)}</ul>
+                <p className="text-xs text-muted-foreground">{petId ? "Only blanks are filled. Nothing already on the profile is changed." : "Heard in the consultation. You can edit any of it later."}</p>
+              </Section>
             )}
 
             <Section title="Medicines" summary={plan.medicines.length ? plan.medicines.map((m) => m.name).join(", ") : "None"} defaultOpen={plan.medicines.length > 0}>

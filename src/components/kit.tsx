@@ -59,6 +59,7 @@ export function Pill({ tone = "neutral", children }: { tone?: Tone; children: Re
 
 const provenance: Record<Provenance, { label: string; tone: Tone }> = {
   clinic_verified: { label: "Clinic-verified", tone: "sage" },
+  clinic_draft: { label: "Clinic (awaiting vet)", tone: "tan" },
   from_document: { label: "From document", tone: "tan" },
   owner_added: { label: "Owner-added", tone: "neutral" },
 };

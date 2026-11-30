@@ -38,6 +38,8 @@ export const Visit = z.object({
   confirmedFor: IsoDateTime.optional(),
   token: z.number().int().positive().optional(),
   summary: VisitSummary.optional(),
+  /** SOAP note written by the scribe. */
+  soap: z.object({ subjective: z.string(), objective: z.string(), assessment: z.string(), plan: z.string() }).optional(),
   /** "awaiting_vet" until a vet verifies a staff-saved visit. */
   verification: z.enum(["verified", "awaiting_vet"]).optional(),
   createdAt: IsoDateTime,

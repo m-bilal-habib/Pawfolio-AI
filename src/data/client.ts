@@ -1,6 +1,7 @@
 import type { DoseSlot } from "@/shared/care-engine";
 import type { ScribeSession, ScribeSoapDraft } from "@/shared/scribe";
 import type { ScribePlan } from "@/shared/pipelines";
+import type { PetIdentity } from "@/shared/profile";
 import type {
   CalendarEvent,
   FollowUps,
@@ -33,6 +34,41 @@ export interface QueueRow {
   visit: Visit;
   pet: Pet;
   queuePosition?: number;
+}
+
+/** Fields a vet can change inline on the profile. Allergies and conditions are vet-or-owner only (enforced by the database). */
+export interface PetPatch {
+  name?: string;
+  species?: Pet["species"];
+  breed?: string | null;
+  sex?: "male" | "female" | null;
+  birthDate?: string | null;
+  dobIsApprox?: boolean;
+  neutered?: boolean | null;
+  colorMarkings?: string | null;
+  ownerName?: string | null;
+  ownerPhone?: string | null;
+  ownerWhatsapp?: string | null;
+  microchip?: string | null;
+  conditions?: string[];
+  allergies?: string[];
+  /** Mark the allergy list as confirmed, including "no known allergies". */
+  allergiesReviewed?: boolean;
+}
+
+/** Everything the Patient Hub shows, in one read. The AI brief is separate (previsitSummary). */
+export interface PatientProfile {
+  pet: Pet;
+  weights: WeightPoint[];
+  timeline: HealthEntry[];
+  vaccines: HealthEntry[];
+  care: CareItem[];
+  /** Owner-reported doses over the last 7 days. */
+  adherence: { expected: number; given: number };
+  nextVisit?: { on: string; reason?: string };
+  /** Completed visits, newest first, with their summaries and SOAP notes. */
+  visits: Visit[];
+  tests: { id: string; name: string; status: string; createdAt: string }[];
 }
 
 export interface PreVisitInfo {
@@ -86,6 +122,10 @@ export interface DataClient {
   createPatient(input: NewPatientInput): Promise<Pet>;
   /** "Add to my clinic": accept an owner's share link (or token) and keep ongoing access. */
   addPetToClinic(tokenOrLink: string): Promise<Pet>;
+  /** One aggregated read for the Patient Hub. */
+  patientProfile(petId: string): Promise<PatientProfile | null>;
+  /** Short-lived (10 minute) signed link to an uploaded document. Never a public URL. */
+  documentUrl(documentId: string): Promise<string | null>;
   /** Fast: database only. The AI summary is separate (previsitSummary) so a slow AI never blocks the record. */
   patientSnapshot(petId: string): Promise<PatientSnapshot | null>;
   /** AI "since last visit" points with sources. May be slow or fail; callers must not wait on it. */
@@ -112,7 +152,13 @@ export interface DataClient {
     plan: ScribePlan;
     petId?: string;
     newPet?: { name: string; species: Pet["species"]; ownerName?: string; ownerPhone?: string };
+    /** Identity heard in the consultation. Fills blanks only; never overwrites. */
+    identity?: PetIdentity;
   }): Promise<Visit>;
+  /** Inline edit from the patient profile. */
+  updatePet(petId: string, patch: PetPatch): Promise<Pet>;
+  /** One-tap claimable passport link for a clinic-held pet. Null when the backend is not connected. */
+  createPassport(petId: string): Promise<string | null>;
   /** A vet confirms a staff draft; everything from that visit becomes clinic-verified. */
   verifyVisit(visitId: string): Promise<Visit>;
   listAwaitingVet(): Promise<{ visit: Visit; pet: Pet }[]>;

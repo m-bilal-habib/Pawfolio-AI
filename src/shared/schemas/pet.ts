@@ -17,6 +17,16 @@ export const Pet = z.object({
   ownerPhone: z.string().optional(),
   /** True once the owner has claimed the pet in the app (visits then sync directly). */
   ownerLinked: z.boolean().default(false),
+  neutered: z.boolean().optional(),
+  colorMarkings: z.string().optional(),
+  /** Chronic conditions. Only a vet or the owner can change these. */
+  conditions: z.array(z.string()).optional(),
+  ownerWhatsapp: z.string().optional(),
+  /** True when the birth date was estimated from an age ("3 years 4 months"). */
+  dobIsApprox: z.boolean().optional(),
+  /** Set when someone confirmed the allergy list, including "no known allergies". */
+  allergiesReviewedAt: z.string().optional(),
+  identitySource: z.enum(["scribe", "quick_visit", "slip", "walk_in", "owner"]).optional(),
 });
 export type Pet = z.infer<typeof Pet>;
 

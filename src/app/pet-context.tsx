@@ -56,7 +56,7 @@ function AddFirstPet() {
   const data = useData();
   const qc = useQueryClient();
   const [name, setName] = useState("");
-  const [species, setSpecies] = useState<"dog" | "cat" | "other">("dog");
+  const [species, setSpecies] = useState<"dog" | "cat" | "bird" | "rabbit" | "other">("dog");
   const add = useMutation({
     mutationFn: () => data.createOwnPet({ name: name.trim(), species }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["pets"] }),

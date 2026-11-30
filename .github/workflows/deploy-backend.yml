@@ -1,0 +1,46 @@
+# Automatic backend deploy: when supabase/ changes on main, apply new migrations and deploy every Edge Function.
+# One-time setup (GitHub repo > Settings > Secrets and variables > Actions):
+#   Secrets:   SUPABASE_ACCESS_TOKEN  (https://supabase.com/dashboard/account/tokens)
+#              SUPABASE_DB_PASSWORD   (the project's database password)
+#   Variables: SUPABASE_PROJECT_REF   (ezmwrsgvdsppdoxttntp)
+# Optional: Settings > Environments > production > "Required reviewers" adds a click-to-approve step before it touches production.
+name: Deploy backend
+
+on:
+  push:
+    branches: [main]
+    paths: ["supabase/**"]
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false # never cancel a half-applied migration
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+
+      - name: Link the project
+        run: supabase link --project-ref "$PROJECT_REF"
+
+      - name: Show pending migrations
+        run: supabase migration list --linked
+
+      - name: Apply migrations
+        run: supabase db push --linked --yes
+
+      - name: Deploy Edge Functions
+        run: |
+          supabase functions deploy capture ask previsit-summary scribe-process --project-ref "$PROJECT_REF"
+          supabase functions deploy calendar --no-verify-jwt --project-ref "$PROJECT_REF"

@@ -18,7 +18,7 @@ import {
   type VisitStatus,
 } from "@/shared/schemas";
 import { ScribeSoapDraft, type ScribeSession } from "@/shared/scribe";
-import type { DataClient, PreVisitInfo, QueueRow, TodayDose } from "./client";
+import type { DataClient, PatientProfile, PetPatch, PreVisitInfo, QueueRow, TodayDose } from "./client";
 
 /* Rows come back snake_case from Postgres. These mappers are the only place that knows. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -26,7 +26,17 @@ type R = any;
 
 const orUndef = <T,>(v: T | null | undefined): T | undefined => (v ?? undefined);
 
-const pet = (r: Tables<"pets">): Pet => ({
+type PetRow = Tables<"pets"> & {
+  neutered?: boolean | null;
+  color_markings?: string | null;
+  conditions?: string[] | null;
+  owner_whatsapp?: string | null;
+  dob_is_approx?: boolean | null;
+  allergies_reviewed_at?: string | null;
+  identity_source?: string | null;
+};
+
+const pet = (r: PetRow): Pet => ({
   id: r.id,
   name: r.name,
   species: r.species as Pet["species"],
@@ -39,9 +49,16 @@ const pet = (r: Tables<"pets">): Pet => ({
   ownerName: orUndef(r.owner_name),
   ownerPhone: orUndef(r.owner_phone),
   ownerLinked: !!r.owner_linked,
+  neutered: r.neutered ?? undefined,
+  colorMarkings: orUndef(r.color_markings),
+  conditions: r.conditions ?? [],
+  ownerWhatsapp: orUndef(r.owner_whatsapp),
+  dobIsApprox: r.dob_is_approx ?? undefined,
+  allergiesReviewedAt: orUndef(r.allergies_reviewed_at),
+  identitySource: (r.identity_source as Pet["identitySource"] | null) ?? undefined,
 });
 
-const visit = (r: Tables<"visits"> & { verification?: string | null }): Visit => ({
+const visit = (r: Tables<"visits"> & { verification?: string | null; soap?: unknown }): Visit => ({
   id: r.id,
   petId: r.pet_id,
   clinicId: r.clinic_id,
@@ -53,6 +70,7 @@ const visit = (r: Tables<"visits"> & { verification?: string | null }): Visit =>
   token: orUndef(r.token),
   summary: (r.summary as Visit["summary"] | null) ?? undefined,
   verification: (r.verification as Visit["verification"] | null) ?? undefined,
+  soap: (r.soap as Visit["soap"] | null) ?? undefined,
   createdAt: r.created_at,
 });
 
@@ -491,8 +509,8 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
       await invoke("scribe-process", { session_id: id });
     },
 
-    saveScribeVisit: async ({ sessionId, visitDate, plan, petId, newPet }) =>
-      visit(
+    saveScribeVisit: async ({ sessionId, visitDate, plan, petId, newPet, identity }) => {
+      const saved = visit(
         ok(
           await sb.rpc("save_scribe_visit", {
             p: {
@@ -504,7 +522,96 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
             },
           }),
         ),
-      ),
+      );
+      // The profile fills itself in. Blanks only, so this can never overwrite what the clinic already has.
+      if (identity && Object.keys(identity).length) {
+        const r = await sb.rpc("apply_pet_identity", { p_pet: saved.petId, p_identity: identity });
+        if (r.error) console.warn("apply_pet_identity failed (the visit itself was saved):", r.error.message);
+      }
+      return saved;
+    },
+
+    patientProfile: async (petId): Promise<PatientProfile | null> => {
+      const today = localDay();
+      const [p, w, e, c, v, t] = await Promise.all([
+        sb.from("pets").select("*").eq("id", petId).maybeSingle(),
+        sb.from("weights").select("date, kg").eq("pet_id", petId).order("date"),
+        sb.from("health_entries").select("*").eq("pet_id", petId).order("occurred_on", { ascending: false }),
+        sb.from("care_items").select("*").eq("pet_id", petId),
+        sb.from("visits").select("*").eq("pet_id", petId).order("created_at", { ascending: false }),
+        sb.from("test_orders").select("*").eq("pet_id", petId).order("created_at", { ascending: false }),
+      ]);
+      const pr = ok(p);
+      if (!pr) return null;
+      const items: CareItem[] = ok(c).map(care);
+      const visits: Visit[] = ok(v).map(visit);
+      const timeline: HealthEntry[] = ok(e).map(entry);
+
+      // Owner-reported adherence: scheduled doses in the last 7 full days vs doses logged as given.
+      let adherence = { expected: 0, given: 0 };
+      if (items.length) {
+        const logs = ok(
+          await sb.from("dose_logs").select("care_item_id, scheduled_for, status")
+            .in("care_item_id", items.map((x) => x.id)).gte("scheduled_for", `${addDays(today, -8)}T00:00:00Z`),
+        );
+        const given = new Set(logs.filter((l: R) => l.status === "given").map((l: R) => `${l.care_item_id}@${Date.parse(l.scheduled_for)}`));
+        for (const item of items) {
+          for (let i = 1; i <= 7; i++) {
+            for (const s of dosesForDay(item, addDays(today, -i))) {
+              adherence.expected++;
+              if (given.has(`${s.careItemId}@${Date.parse(s.scheduledFor)}`)) adherence.given++;
+            }
+          }
+        }
+      }
+
+      // Next visit: the earliest future recheck date or confirmed appointment.
+      const candidates: { on: string; reason?: string }[] = [];
+      for (const x of visits) {
+        const n = x.summary?.nextVisitOn;
+        if (n && n >= today) candidates.push({ on: n, reason: x.reason ?? "Follow-up" });
+        if (x.confirmedFor && ["confirmed", "checked_in", "in_room"].includes(x.status) && localDay(new Date(x.confirmedFor)) >= today) {
+          candidates.push({ on: localDay(new Date(x.confirmedFor)), reason: x.reason ?? "Appointment" });
+        }
+      }
+      candidates.sort((a, b) => a.on.localeCompare(b.on));
+
+      return {
+        pet: pet(pr),
+        weights: ok(w).map((x: R) => ({ date: x.date, kg: Number(x.kg) })),
+        timeline,
+        vaccines: timeline.filter((x) => x.kind === "vaccine"),
+        care: items,
+        adherence,
+        nextVisit: candidates[0],
+        visits: visits.filter((x) => x.status === "done"),
+        tests: ok(t).map((x: R) => ({ id: x.id, name: x.name, status: x.status, createdAt: x.created_at })),
+      };
+    },
+
+    documentUrl: async (documentId) => {
+      const d = ok(await sb.from("documents").select("storage_path").eq("id", documentId).maybeSingle());
+      if (!d) return null;
+      const s = await sb.storage.from("documents").createSignedUrl(d.storage_path, 600);
+      return s.data?.signedUrl ?? null;
+    },
+
+    updatePet: async (petId, patch: PetPatch) => {
+      const row: Record<string, unknown> = {};
+      const map: Record<string, string> = {
+        name: "name", species: "species", breed: "breed", sex: "sex", birthDate: "birth_date", dobIsApprox: "dob_is_approx",
+        neutered: "neutered", colorMarkings: "color_markings", ownerName: "owner_name", ownerPhone: "owner_phone",
+        ownerWhatsapp: "owner_whatsapp", microchip: "microchip", conditions: "conditions", allergies: "allergies",
+      };
+      for (const [k, col] of Object.entries(map)) {
+        const v = (patch as Record<string, unknown>)[k];
+        if (v !== undefined) row[col] = typeof v === "string" && v.trim() === "" ? null : v;
+      }
+      if (patch.allergiesReviewed) row.allergies_reviewed_at = new Date().toISOString();
+      return pet(ok(await sb.from("pets").update(row).eq("id", petId).select("*").single()));
+    },
+
+    createPassport: async (petId) => ok(await sb.rpc("create_passport", { p_pet: petId })) as string,
 
     verifyVisit: async (visitId) => visit(ok(await sb.rpc("verify_visit", { p_visit: visitId }))),
 

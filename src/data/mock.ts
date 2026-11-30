@@ -183,7 +183,36 @@ export function createMockClient(): DataClient {
       s.draftEdited = edited;
       if (petId !== undefined) s.petId = petId ?? undefined;
     },
-    saveScribeVisit: async ({ sessionId, visitDate, plan, petId, newPet }) => {
+    patientProfile: async (petId) => {
+      const p = pets.find((x) => x.id === petId);
+      if (!p) return null;
+      const mine = entries.filter((e) => e.petId === petId);
+      const myVisits = visits.filter((v) => v.petId === petId && v.status === "done");
+      return {
+        pet: { ...p },
+        weights: [...weights],
+        timeline: [...mine].sort((a, b) => b.occurredOn.localeCompare(a.occurredOn)),
+        vaccines: mine.filter((e) => e.kind === "vaccine"),
+        care: careItems.filter((c) => c.petId === petId),
+        adherence: { expected: 14, given: 10 },
+        nextVisit: myVisits.find((v) => v.summary?.nextVisitOn)?.summary?.nextVisitOn ? { on: myVisits.find((v) => v.summary?.nextVisitOn)!.summary!.nextVisitOn!, reason: "Follow-up" } : undefined,
+        visits: myVisits,
+        tests: [],
+      };
+    },
+    documentUrl: async () => null,
+    updatePet: async (petId, patch) => {
+      const p = pets.find((x) => x.id === petId);
+      if (!p) throw new Error("Pet not found");
+      const { allergiesReviewed, ...rest } = patch;
+      for (const [k, v] of Object.entries(rest)) {
+        if (v !== undefined) (p as Record<string, unknown>)[k] = v === null || v === "" ? undefined : v;
+      }
+      if (allergiesReviewed) p.allergiesReviewedAt = new Date().toISOString();
+      return { ...p };
+    },
+    createPassport: async () => null,
+    saveScribeVisit: async ({ sessionId, visitDate, plan, petId, newPet, identity }) => {
       let pid = petId;
       if (!pid && newPet) {
         const p: Pet = { id: `pet-${++seq}`, name: newPet.name, species: newPet.species, ownerName: newPet.ownerName, ownerPhone: newPet.ownerPhone, allergies: [], ownerLinked: false };
@@ -191,6 +220,14 @@ export function createMockClient(): DataClient {
         pid = p.id;
       }
       if (!pid) throw new Error("Choose a patient or add a new one.");
+      const target = pets.find((x) => x.id === pid);
+      if (target && identity) {
+        target.breed ||= identity.breed;
+        target.sex ||= identity.sex;
+        target.birthDate ||= identity.birth_date;
+        target.ownerName ||= identity.owner_name;
+        target.ownerPhone ||= identity.owner_phone;
+      }
       const careItemIds: string[] = [];
       for (const m of plan.medicines) {
         const id = `care-${++seq}`;

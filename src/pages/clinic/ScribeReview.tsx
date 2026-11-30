@@ -6,12 +6,14 @@ import { useData } from "@/app/providers";
 import { useClinic } from "@/app/clinic-context";
 import { Button, Card, Field, fieldClass, Pill } from "@/components/kit";
 import { PawLoader } from "@/components/PawLoader";
-import { digitsOf, looksLikePhone, phoneKey } from "@/lib/phone";
+import { digitsOf, looksLikePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import type { ScribeMedication, ScribeSoapDraft, ScribeVaccination } from "@/shared/scribe";
 import { isTransientError, useAutoRetry } from "@/hooks/useAutoRetry";
 import { drugAllergyAlerts } from "@/shared/safety";
 import { isConditionalFollowUp } from "@/shared/pipelines";
+import { classifyMatch, nameSimilarity, type GuardResult } from "@/shared/profile";
+import type { Pet } from "@/shared/schemas";
 import { LocalFallback } from "./LocalFallback";
 import { PipelinePreview } from "./PipelinePreview";
 import { ScribeSaved } from "./ScribeSaved";
@@ -38,6 +40,8 @@ export default function ScribeReview() {
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [previewing, setPreviewing] = useState(false);
   const [autoMatched, setAutoMatched] = useState(false);
+  /** Set when the recording's pet does not clearly match a record. The vet decides; nothing is linked or created silently. */
+  const [guard, setGuard] = useState<Extract<GuardResult, { kind: "ask" }> | null>(null);
   /** Which sections start open: only the ones that need a decision. Computed once, so typing never collapses a section. */
   const [open0, setOpen0] = useState<ReturnType<typeof attention> | null>(null);
   const touched = useRef(false);
@@ -66,20 +70,23 @@ export default function ScribeReview() {
     return () => clearTimeout(t);
   }, [draft, petId, sessionId, data]);
 
-  // Auto-pick the patient when the owner's phone matches exactly one record. No manual search.
+  // Duplicate guard. Links on its own only when BOTH the owner's phone and the pet's name agree. A second pet
+  // for the same owner, or a name that does not match, becomes a question for the vet.
   useEffect(() => {
     if (!draft || petId || matchTried.current) return;
-    const phone = draft.patient_detection.owner_phone;
-    if (!phone || digitsOf(phone).length < 7) return;
+    const det = draft.patient_detection;
+    const phone = det.owner_phone && digitsOf(det.owner_phone).length >= 7 ? det.owner_phone : undefined;
+    const query = phone ?? det.pet_name;
+    if (!query || query.trim().length < 3) return;
     matchTried.current = true;
     data
-      .searchPatients(phone)
+      .searchPatients(query)
       .then((rows) => {
-        const same = rows.filter((r) => r.ownerPhone && phoneKey(r.ownerPhone) === phoneKey(phone));
-        if (same.length === 1) {
-          setPetId(same[0].id);
+        const r = classifyMatch({ name: det.pet_name, species: det.species, phone }, rows);
+        if (r.kind === "same_pet") {
+          setPetId(r.pet.id);
           setAutoMatched(true);
-        }
+        } else if (r.kind === "ask") setGuard(r);
       })
       .catch(() => undefined);
   }, [draft, petId, data]);
@@ -98,6 +105,7 @@ export default function ScribeReview() {
   const pickPet = (id: string | null) => {
     touched.current = true;
     setAutoMatched(false);
+    setGuard(null);
     setPetId(id);
   };
 
@@ -188,6 +196,8 @@ export default function ScribeReview() {
           Written from the recording{session.durationSec ? ` (${mmss(session.durationSec)})` : ""}. Fix only what is marked. Your changes save themselves.
         </p>
       </div>
+
+      {guard && !petId && <GuardPrompt guard={guard} detectedName={draft.patient_detection.pet_name} onPick={(id) => pickPet(id)} onNew={() => setGuard(null)} />}
 
       <Glance draft={draft} petId={petId} autoMatched={autoMatched} onChangePatient={() => document.getElementById("patient-block")?.setAttribute("open", "")} />
 
@@ -389,6 +399,8 @@ function Glance({ draft, petId, autoMatched, onChangePatient }: { draft: ScribeS
   const a = draft.extracted_actions;
   const flags = attention(draft);
   const toCheck = Object.values(flags).filter(Boolean).length;
+  const said = draft.patient_detection.pet_name;
+  const mismatch = !!(pet && said && nameSimilarity(said, pet.name) < 0.5);
   const chips = [
     a.medications.length ? `${a.medications.length} medicine${a.medications.length > 1 ? "s" : ""}` : null,
     a.follow_up ? "follow-up" : null,
@@ -413,10 +425,51 @@ function Glance({ draft, petId, autoMatched, onChangePatient }: { draft: ScribeS
         </div>
         <button type="button" onClick={onChangePatient} className="text-sm font-medium underline">{petId ? "Change" : "Pick patient"}</button>
       </div>
+      {mismatch && (
+        <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+          The recording mentions <b>{said}</b>, but you are saving to <b>{pet!.name}</b>. Check this is the right patient.
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         {chips.length === 0 && <span className="text-sm text-muted-foreground">No medicines, vaccines or follow-up were mentioned.</span>}
         {chips.map((c) => <Pill key={c} tone="sage">{c}</Pill>)}
         {toCheck > 0 ? <Pill tone="warn">{toCheck} to check</Pill> : chips.length > 0 ? <Pill tone="sage">Looks complete</Pill> : null}
+      </div>
+    </Card>
+  );
+}
+
+/** Same owner, but the pet in the recording is not clearly one we know. Ask; never guess. */
+function GuardPrompt({
+  guard,
+  detectedName,
+  onPick,
+  onNew,
+}: {
+  guard: Extract<GuardResult, { kind: "ask" }>;
+  detectedName?: string;
+  onPick: (id: string) => void;
+  onNew: () => void;
+}) {
+  const who = (p: Pet) => `${p.name} (${p.species})`;
+  const title =
+    guard.reason === "same_owner_other_pet"
+      ? `This owner already has ${guard.candidates.map(who).join(" and ")}. Is this a new pet?`
+      : guard.reason === "no_name"
+        ? "No pet name was said. Which pet is this?"
+        : "This looks like a pet we already have. Is it the same one?";
+  return (
+    <Card className="space-y-3 border-warn bg-warn/15">
+      <div className="flex items-center gap-2 font-semibold">
+        <AlertTriangle className="size-4" aria-hidden /> {title}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {guard.candidates.map((p) => (
+          <Button key={p.id} variant="soft" onClick={() => onPick(p.id)}>
+            It's {p.name}
+          </Button>
+        ))}
+        <Button onClick={onNew}>{detectedName ? `New pet: ${detectedName}` : "New pet"}</Button>
       </div>
     </Card>
   );

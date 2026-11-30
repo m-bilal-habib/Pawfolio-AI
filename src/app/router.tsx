@@ -49,7 +49,7 @@ export const router = createBrowserRouter([
       { path: "scribe/:sessionId", element: <ScribeReview /> },
       { path: "quick-visit", element: <QuickVisit /> },
       { path: "patients", element: <Patients /> },
-      { path: "patients/:petId", lazy: async () => ({ Component: (await import("@/pages/clinic/PatientSnapshot")).default }) },
+      { path: "patients/:petId", lazy: async () => ({ Component: (await import("@/pages/clinic/hub/PatientHub")).default }) },
       { path: "follow-ups", element: <FollowUps /> },
     ],
   },
