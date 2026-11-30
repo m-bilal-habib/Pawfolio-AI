@@ -39,9 +39,26 @@ const TIMES: Record<"OD" | "BD" | "TDS" | "QID", string[]> = {
   QID: ["06:00", "12:00", "18:00", "22:00"],
 };
 
+/** Fixed dose times for N doses a day (1 to 4). More than 4, or none, has no safe default, so it returns undefined. */
+export function timesFor(perDay?: number): string[] | undefined {
+  switch (perDay) {
+    case 1: return TIMES.OD;
+    case 2: return TIMES.BD;
+    case 3: return TIMES.TDS;
+    case 4: return TIMES.QID;
+    default: return undefined;
+  }
+}
+
 /** Draft medicine to rule. No frequency (or "until finished") stays a plain instruction, never a reminder. */
 export function ruleFromDraft(m: DraftMedicine, startDate: string): CareRule {
   if (m.frequency === "SOS") return { kind: "as_needed" };
   if (!m.frequency || m.frequency === "until_finished") return { kind: "instruction" };
   return { kind: "scheduled", times: TIMES[m.frequency], startDate, durationDays: m.durationDays };
+}
+
+/** A scheduled course whose last day has passed. Ended courses stay in the history but are no longer "active". */
+export function hasEnded(item: CareItem, today: string): boolean {
+  if (item.rule.kind !== "scheduled" || !item.rule.durationDays) return false;
+  return today > addDays(item.rule.startDate, item.rule.durationDays - 1);
 }

@@ -33,7 +33,25 @@ function futureDay(n: number, unit: string, from: string): string {
   return addDays(from, days);
 }
 
-function medicineOf(line: string): DraftMedicine | null {
+const FORM_WORD = /^(tab|tabs|tablets?|caps?|capsules?|ml|drops?|syrup|dose|doses|injection|sachets?)\W*$/i;
+
+/** Drug name from the sentence before ("I will start Amoxicillin. One tablet twice a day."). */
+function nameFromPrevious(prev: string): string | undefined {
+  const verb = prev.match(/\b(?:start(?:ed|ing)?|give|giving|gave|prescribe[d]?|put\s+\w+\s+on|on)\s+([A-Za-z][A-Za-z-]{3,})/i);
+  if (verb) return verb[1][0].toUpperCase() + verb[1].slice(1);
+  return prev.match(/[A-Z][a-z]{3,}/g)?.at(-1);
+}
+
+function medicineOf(line: string, prev = ""): DraftMedicine | null {
+  const found = medicineCore(line);
+  if (found && FORM_WORD.test(found.name)) {
+    const name = nameFromPrevious(prev);
+    return name ? { ...found, name } : found;
+  }
+  return found;
+}
+
+function medicineCore(line: string): DraftMedicine | null {
   const hasPrefix = MED_PREFIX.test(line);
   const dose = line.match(DOSE);
   const freq = frequencyOf(line);
@@ -60,14 +78,14 @@ export function parseVisitText(text: string, today = localDay()): VisitDraft {
   const draft: VisitDraft = { whatHappened: "", homeCare: [], medicines: [], vaccines: [] };
   const story: string[] = [];
 
-  for (const line of lines) {
-    const kg = line.match(/(\d+(?:\.\d+)?)\s*kg\b/i);
+  for (const [idx, line] of lines.entries()) {
+    const kg = line.match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos?|kilograms?)\b/i);
     if (kg && /weigh|weight|wt/i.test(line)) draft.weightKg = Number(kg[1]);
 
     const next = line.match(/(recheck|review|follow.?up|come back|next visit)[^.\n]*?\b(?:in|after)\s+(\d+)\s*(day|week|month)s?/i);
     if (next) draft.nextVisitOn = futureDay(Number(next[2]), next[3].toLowerCase(), today);
 
-    const med = medicineOf(line);
+    const med = medicineOf(line, lines[idx - 1] ?? "");
     if (med) {
       draft.medicines.push(med);
       continue;

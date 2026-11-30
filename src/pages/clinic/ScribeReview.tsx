@@ -1,15 +1,20 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, Check, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, Plus, Trash2 } from "lucide-react";
 import { useData } from "@/app/providers";
 import { useClinic } from "@/app/clinic-context";
 import { Button, Card, Field, fieldClass, Pill } from "@/components/kit";
 import { PawLoader } from "@/components/PawLoader";
-import { digitsOf, looksLikePhone } from "@/lib/phone";
+import { digitsOf, looksLikePhone, phoneKey } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import type { ScribeMedication, ScribeSoapDraft, ScribeVaccination } from "@/shared/scribe";
+import { isTransientError, useAutoRetry } from "@/hooks/useAutoRetry";
+import { drugAllergyAlerts } from "@/shared/safety";
+import { isConditionalFollowUp } from "@/shared/pipelines";
 import { LocalFallback } from "./LocalFallback";
+import { PipelinePreview } from "./PipelinePreview";
+import { ScribeSaved } from "./ScribeSaved";
 import { mmss } from "./Scribe";
 
 const Please = () => <Pill tone="warn">Please check</Pill>;
@@ -29,28 +34,70 @@ export default function ScribeReview() {
 
   const [draft, setDraft] = useState<ScribeSoapDraft | null>(null);
   const [petId, setPetId] = useState<string | null | undefined>(undefined);
-  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [previewing, setPreviewing] = useState(false);
+  const [autoMatched, setAutoMatched] = useState(false);
+  /** Which sections start open: only the ones that need a decision. Computed once, so typing never collapses a section. */
+  const [open0, setOpen0] = useState<ReturnType<typeof attention> | null>(null);
+  const touched = useRef(false);
+  const matchTried = useRef(false);
 
   // Load the working copy once the draft is ready (the vet's edits win over the raw AI output).
   useEffect(() => {
     if (session?.status === "ready" && !draft) {
-      setDraft(session.draftEdited ?? session.draft ?? null);
+      const d = session.draftEdited ?? session.draft ?? null;
+      setDraft(d);
       setPetId(session.petId ?? null);
+      if (d) setOpen0(attention(d));
     }
   }, [session, draft]);
+
+  // Autosave: every edit is kept a second after you stop typing. No Save edits button.
+  useEffect(() => {
+    if (!draft || !touched.current) return;
+    setSaveState("saving");
+    const t = setTimeout(() => {
+      data
+        .saveScribeEdits(sessionId, draft, petId ?? null)
+        .then(() => setSaveState("saved"))
+        .catch(() => setSaveState("error"));
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [draft, petId, sessionId, data]);
+
+  // Auto-pick the patient when the owner's phone matches exactly one record. No manual search.
+  useEffect(() => {
+    if (!draft || petId || matchTried.current) return;
+    const phone = draft.patient_detection.owner_phone;
+    if (!phone || digitsOf(phone).length < 7) return;
+    matchTried.current = true;
+    data
+      .searchPatients(phone)
+      .then((rows) => {
+        const same = rows.filter((r) => r.ownerPhone && phoneKey(r.ownerPhone) === phoneKey(phone));
+        if (same.length === 1) {
+          setPetId(same[0].id);
+          setAutoMatched(true);
+        }
+      })
+      .catch(() => undefined);
+  }, [draft, petId, data]);
 
   const retry = useMutation({
     mutationFn: () => data.retryScribeSession(sessionId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["scribe", sessionId] }),
   });
-  const save = useMutation({
-    mutationFn: () => data.saveScribeEdits(sessionId, draft!, petId ?? null),
-    onSuccess: () => setSavedAt(Date.now()),
-  });
+  // Temporary Google errors (busy, rate limit) retry by themselves: 30 s, 60 s, 120 s, then stop.
+  const auto = useAutoRetry(sessionId, session?.error, session?.status === "failed" && !retry.isPending, () => retry.mutate());
 
   const upd = (fn: (d: ScribeSoapDraft) => ScribeSoapDraft) => {
-    setSavedAt(null);
+    touched.current = true;
     setDraft((p) => (p ? fn(p) : p));
+  };
+  const pickPet = (id: string | null) => {
+    touched.current = true;
+    setAutoMatched(false);
+    setPetId(id);
   };
 
   if (isLoading) return <PawLoader label="Opening the recording" />;
@@ -61,6 +108,8 @@ export default function ScribeReview() {
       <ArrowLeft className="size-4" /> Scribe
     </Link>
   );
+
+  if (session.status === "saved") return <ScribeSaved session={session} />;
 
   if (session.status === "uploaded" || session.status === "processing") {
     return (
@@ -77,12 +126,40 @@ export default function ScribeReview() {
       <section className="max-w-xl space-y-4 p-6">
         {back}
         <Card className="space-y-3">
-          <h1 className="font-semibold">Could not write the notes</h1>
-          <p className="text-sm text-muted-foreground">{session.error ?? "Something went wrong."}</p>
+          {isTransientError(session.error) ? (
+            <>
+              <h1 className="font-semibold">Google's AI is busy right now</h1>
+              <p className="text-sm text-muted-foreground">This is temporary and usually clears within a few minutes.</p>
+            </>
+          ) : (
+            <>
+              <h1 className="font-semibold">Could not write the notes</h1>
+              <p className="text-sm text-muted-foreground">{session.error ?? "Something went wrong."}</p>
+            </>
+          )}
+          {auto.waiting && auto.secondsLeft !== null && (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg bg-secondary px-3 py-2 text-sm">
+              <span>
+                Trying again automatically in <b className="tabular-nums">{mmss(auto.secondsLeft)}</b> (attempt {auto.attempt} of {auto.maxAttempts})
+              </span>
+              <button type="button" onClick={auto.stop} className="text-xs underline">
+                Stop
+              </button>
+            </div>
+          )}
+          {isTransientError(session.error) && auto.exhausted && (
+            <p className="text-sm text-muted-foreground">Automatic retries are used up. Try again later, or use the local model below.</p>
+          )}
           <p className="text-xs text-muted-foreground">The recording is safe. Nothing was saved to any patient record.</p>
           <Button loading={retry.isPending} onClick={() => retry.mutate()}>
-            Try again
+            Try again now
           </Button>
+          {isTransientError(session.error) && session.error && (
+            <details className="text-xs text-muted-foreground">
+              <summary className="cursor-pointer">Technical details</summary>
+              <p className="mt-1 break-words">{session.error}</p>
+            </details>
+          )}
         </Card>
         <LocalFallback sessionId={sessionId} />
       </section>
@@ -92,33 +169,48 @@ export default function ScribeReview() {
   if (!draft) return <PawLoader label="Loading the draft" />;
 
   const a = draft.extracted_actions;
+  const safety = drugAllergyAlerts(draft);
 
   return (
     <section className="max-w-4xl space-y-5 p-6 pb-28">
       {back}
       <div>
-        <h1 className="text-lg font-semibold">Review the draft</h1>
+        <h1 className="text-lg font-semibold">Quick check</h1>
         <p className="text-sm text-muted-foreground">
-          Written by AI from the recording{session.durationSec ? ` (${mmss(session.durationSec)})` : ""}. Nothing is saved to the patient record until you save it.
+          Written from the recording{session.durationSec ? ` (${mmss(session.durationSec)})` : ""}. Fix only what is marked. Your changes save themselves.
         </p>
       </div>
 
-      {draft.missing_or_unclear_fields.length > 0 && (
-        <div className="space-y-1 rounded-xl bg-warn/25 p-4 text-sm">
-          <div className="flex items-center gap-2 font-medium">
-            <AlertTriangle className="size-4" aria-hidden /> Please check
+      <Glance draft={draft} petId={petId} autoMatched={autoMatched} onChangePatient={() => document.getElementById("patient-block")?.setAttribute("open", "")} />
+
+      {safety.length > 0 && (
+        <div role="alert" className="space-y-1 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
+          <div className="flex items-center gap-2 font-semibold text-destructive">
+            <AlertTriangle className="size-4" aria-hidden /> Possible drug allergy conflict
           </div>
-          <ul className="list-disc pl-5">
+          {safety.map((s) => (
+            <p key={s.drug + s.allergy}>{s.message}</p>
+          ))}
+        </div>
+      )}
+
+      {draft.missing_or_unclear_fields.length > 0 && (
+        <details className="group rounded-xl bg-warn/25 text-sm">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 font-medium">
+            <span className="flex items-center gap-2"><AlertTriangle className="size-4" aria-hidden /> {draft.missing_or_unclear_fields.length} notes from the AI</span>
+            <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
+          </summary>
+          <ul className="list-disc space-y-1 px-4 pb-3 pl-9">
             {draft.missing_or_unclear_fields.map((f) => (
               <li key={f}>{f}</li>
             ))}
           </ul>
-        </div>
+        </details>
       )}
 
-      <PatientMatch draft={draft} petId={petId} onPick={(id) => { setPetId(id); setSavedAt(null); }} />
+      <PatientMatch draft={draft} petId={petId} onPick={pickPet} />
 
-      <Block title="SOAP note">
+      <Block title="SOAP note" summary={draft.soap.subjective.slice(0, 70) || "Empty"}>
         {(["subjective", "objective", "assessment", "plan"] as const).map((k) => (
           <Field key={k} label={k[0].toUpperCase() + k.slice(1)}>
             <textarea rows={k === "assessment" ? 2 : 3} className={fieldClass} value={draft.soap[k]} onChange={(e) => upd((d) => ({ ...d, soap: { ...d.soap, [k]: e.target.value } }))} />
@@ -127,7 +219,7 @@ export default function ScribeReview() {
         {!draft.soap.assessment.trim() && <p className="text-xs text-muted-foreground">The vet did not state an assessment. It stays empty; the AI does not diagnose.</p>}
       </Block>
 
-      <Block title="Owner summary">
+      <Block title="Owner summary" summary={draft.visit_summary.what_happened_en.trim() ? "Written" : "Empty, please write one"} defaultOpen={open0?.summary}>
         <Field label="Purpose">
           <input className={fieldClass} value={draft.visit_summary.purpose_one_liner} onChange={(e) => upd((d) => ({ ...d, visit_summary: { ...d.visit_summary, purpose_one_liner: e.target.value } }))} />
         </Field>
@@ -149,6 +241,8 @@ export default function ScribeReview() {
 
       <Block
         title="Medicines"
+        summary={a.medications.map((m) => m.name).filter(Boolean).join(", ") || "None"}
+        defaultOpen={open0?.meds}
         action={
           <Button variant="soft" className="min-h-9" onClick={() => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, medications: [...d.extracted_actions.medications, { name: "", confidence: "medium" }] } }))}>
             <Plus className="size-4" /> Add
@@ -166,7 +260,7 @@ export default function ScribeReview() {
         ))}
       </Block>
 
-      <Block title="Follow-up">
+      <Block title="Follow-up" summary={a.follow_up ? (a.follow_up.in_days ? `in ${a.follow_up.in_days} days` : a.follow_up.explicit_date ?? "needs a date") : "None"} defaultOpen={open0?.followUp}>
         {!a.follow_up ? (
           <div className="flex items-center justify-between">
             <p className="text-sm text-muted-foreground">No follow-up mentioned.</p>
@@ -200,6 +294,8 @@ export default function ScribeReview() {
 
       <Block
         title="Vaccines"
+        summary={a.vaccinations.map((v) => v.vaccine_name).filter(Boolean).join(", ") || "None"}
+        defaultOpen={open0?.vaccines}
         action={
           <Button variant="soft" className="min-h-9" onClick={() => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, vaccinations: [...d.extracted_actions.vaccinations, { vaccine_name: "", status: "administered_today", confidence: "medium" }] } }))}>
             <Plus className="size-4" /> Add
@@ -217,7 +313,7 @@ export default function ScribeReview() {
         ))}
       </Block>
 
-      <Block title="Tests and alerts">
+      <Block title="Tests and alerts" summary={`${a.tests_ordered.length} tests · ${a.allergies_or_alerts.length} alerts`}>
         <ListEditor
           label="Tests ordered"
           items={a.tests_ordered.map((t) => t.name)}
@@ -245,32 +341,94 @@ export default function ScribeReview() {
 
       <div className="fixed inset-x-0 bottom-0 z-10 border-t bg-card/95 px-6 py-3 backdrop-blur md:left-56">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-muted-foreground">
-            {savedAt ? "Edits saved." : role === "vet" ? "Saving to the patient record comes next." : "Only a vet can verify. Staff drafts will be marked awaiting vet."}
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
+            {saveState === "saving" && "Saving your changes…"}
+            {saveState === "saved" && (<><Check className="size-3.5 text-sage-deep" aria-hidden /> All changes saved</>)}
+            {saveState === "error" && <span className="text-destructive">Could not save changes. Check your connection.</span>}
+            {saveState === "idle" && (role === "vet" ? "Nothing is saved to the record until you press Save visit." : "Your save will be marked awaiting vet.")}
           </p>
-          <div className="flex gap-2">
-            <Button variant="soft" loading={save.isPending} onClick={() => save.mutate()}>
-              {savedAt ? <Check className="size-4" /> : null} Save edits
-            </Button>
-            <Button disabled title="Next stage: runs the medicine, follow-up and vaccine pipelines">
-              Save and run pipelines
-            </Button>
-          </div>
+          <Button onClick={() => setPreviewing(true)}>Save visit</Button>
         </div>
       </div>
+      {previewing && (
+        <PipelinePreview
+          session={session}
+          draft={draft}
+          petId={petId}
+          onPickPet={pickPet}
+          onClose={() => setPreviewing(false)}
+        />
+      )}
     </section>
   );
 }
 
-function Block({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+/** Which sections need a decision. Everything else starts collapsed. */
+function attention(d: ScribeSoapDraft) {
+  const a = d.extracted_actions;
+  return {
+    meds: a.medications.some((m) => m.needs_check || m.confidence === "low" || !m.name.trim() || (!(m.as_needed || m.until_finished) && (!m.times_per_day || !m.duration_days)) || !m.dose_text),
+    followUp: !!a.follow_up && ((!a.follow_up.in_days && !a.follow_up.explicit_date) || isConditionalFollowUp(a.follow_up)),
+    vaccines: a.vaccinations.some((v) => v.status === "administered_today" && !v.next_due_in_days && !v.next_due_date),
+    summary: !d.visit_summary.what_happened_en.trim(),
+  };
+}
+
+/** Glanceable status: who it is, what was found, how many things need a look. */
+function Glance({ draft, petId, autoMatched, onChangePatient }: { draft: ScribeSoapDraft; petId: string | null | undefined; autoMatched: boolean; onChangePatient: () => void }) {
+  const data = useData();
+  const { data: pet } = useQuery({ queryKey: ["pet", petId], queryFn: () => data.getPet(petId!), enabled: !!petId });
+  const a = draft.extracted_actions;
+  const flags = attention(draft);
+  const toCheck = Object.values(flags).filter(Boolean).length;
+  const chips = [
+    a.medications.length ? `${a.medications.length} medicine${a.medications.length > 1 ? "s" : ""}` : null,
+    a.follow_up ? "follow-up" : null,
+    a.vaccinations.length ? `${a.vaccinations.length} vaccine${a.vaccinations.length > 1 ? "s" : ""}` : null,
+    a.tests_ordered.length ? `${a.tests_ordered.length} test${a.tests_ordered.length > 1 ? "s" : ""}` : null,
+    draft.patient_detection.weight_kg ? `${draft.patient_detection.weight_kg} kg` : null,
+  ].filter(Boolean) as string[];
+
   return (
     <Card className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="font-semibold">{title}</h2>
-        {action}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-xs font-medium text-muted-foreground">Patient</div>
+          {petId ? (
+            <div className="truncate font-medium">
+              {pet ? `${pet.name}${pet.ownerName ? ` · ${pet.ownerName}` : ""}` : "Loading…"}
+              {autoMatched && <span className="ml-2 text-xs font-normal text-sage-deep">matched by phone</span>}
+            </div>
+          ) : (
+            <div className="text-sm text-muted-foreground">Not matched yet. You can add them when you save.</div>
+          )}
+        </div>
+        <button type="button" onClick={onChangePatient} className="text-sm font-medium underline">{petId ? "Change" : "Pick patient"}</button>
       </div>
-      {children}
+      <div className="flex flex-wrap gap-2">
+        {chips.length === 0 && <span className="text-sm text-muted-foreground">No medicines, vaccines or follow-up were mentioned.</span>}
+        {chips.map((c) => <Pill key={c} tone="sage">{c}</Pill>)}
+        {toCheck > 0 ? <Pill tone="warn">{toCheck} to check</Pill> : chips.length > 0 ? <Pill tone="sage">Looks complete</Pill> : null}
+      </div>
     </Card>
+  );
+}
+
+function Block({ title, summary, defaultOpen, action, id, children }: { title: string; summary?: ReactNode; defaultOpen?: boolean; action?: ReactNode; id?: string; children: ReactNode }) {
+  return (
+    <details id={id} open={defaultOpen} className="group rounded-2xl border bg-card">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5">
+        <h2 className="font-semibold">{title}</h2>
+        <span className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+          <span className="truncate">{summary}</span>
+          <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden />
+        </span>
+      </summary>
+      <div className="space-y-3 border-t px-4 py-4">
+        {action && <div className="flex justify-end">{action}</div>}
+        {children}
+      </div>
+    </details>
   );
 }
 
@@ -286,7 +444,7 @@ function PatientMatch({ draft, petId, onPick }: { draft: ScribeSoapDraft; petId:
   const detected = [p.pet_name, p.species, p.breed, p.weight_kg && `${p.weight_kg} kg`, p.owner_name, p.owner_phone].filter(Boolean).join(" · ");
 
   return (
-    <Block title="Patient">
+    <Block id="patient-block" title="Patient" summary={petId ? "Matched" : detected ? "Pick or add" : "Not detected"} defaultOpen={!petId}>
       <p className="text-sm">{detected || "No patient details were said in the recording."}</p>
       {p.is_possible_first_visit && <Pill tone="tan">Possibly a first visit</Pill>}
       {matches.length > 0 && (

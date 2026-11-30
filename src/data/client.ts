@@ -1,5 +1,6 @@
 import type { DoseSlot } from "@/shared/care-engine";
 import type { ScribeSession, ScribeSoapDraft } from "@/shared/scribe";
+import type { ScribePlan } from "@/shared/pipelines";
 import type {
   CalendarEvent,
   FollowUps,
@@ -85,7 +86,10 @@ export interface DataClient {
   createPatient(input: NewPatientInput): Promise<Pet>;
   /** "Add to my clinic": accept an owner's share link (or token) and keep ongoing access. */
   addPetToClinic(tokenOrLink: string): Promise<Pet>;
+  /** Fast: database only. The AI summary is separate (previsitSummary) so a slow AI never blocks the record. */
   patientSnapshot(petId: string): Promise<PatientSnapshot | null>;
+  /** AI "since last visit" points with sources. May be slow or fail; callers must not wait on it. */
+  previsitSummary(petId: string): Promise<{ points: { text: string; entryId?: string }[] }>;
   /** Mirrors the Stage 5 save_visit() RPC: one call writes everything and completes the visit. */
   saveVisit(input: SaveVisitInput): Promise<Visit>;
   followUps(): Promise<FollowUps>;
@@ -93,11 +97,25 @@ export interface DataClient {
   createHandoff(visitId: string): Promise<string | null>;
 
   /** Scribe: audio goes to Storage first, then an Edge Function writes a draft. Nothing touches records. */
-  createScribeSession(input: { audio: Blob; durationSec: number; petId?: string; visitDate?: string }): Promise<ScribeSession>;
+  createScribeSession(input: { audio: Blob; durationSec: number; petId?: string; visitId?: string; visitDate?: string }): Promise<ScribeSession>;
   getScribeSession(id: string): Promise<ScribeSession | null>;
   listScribeSessions(): Promise<ScribeSession[]>;
   saveScribeEdits(id: string, edited: ScribeSoapDraft, petId?: string | null): Promise<void>;
   retryScribeSession(id: string): Promise<void>;
+  /**
+   * Save and run pipelines: one atomic call writes the visit, schedules, vaccines, tests and summary.
+   * A vet's save is clinic-verified; a staff save is "awaiting vet". Saving the same session twice is safe.
+   */
+  saveScribeVisit(input: {
+    sessionId: string;
+    visitDate: string;
+    plan: ScribePlan;
+    petId?: string;
+    newPet?: { name: string; species: Pet["species"]; ownerName?: string; ownerPhone?: string };
+  }): Promise<Visit>;
+  /** A vet confirms a staff draft; everything from that visit becomes clinic-verified. */
+  verifyVisit(visitId: string): Promise<Visit>;
+  listAwaitingVet(): Promise<{ visit: Visit; pet: Pet }[]>;
   /** The stored 16 kHz WAV, for the local backup engine. */
   getScribeAudio(id: string): Promise<Blob>;
   /** Store a draft produced outside the Edge Function (local backup engine) and mark the session ready. */

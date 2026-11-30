@@ -1,7 +1,7 @@
 import { env } from "@/lib/env";
 import { addDays, localDay } from "@/lib/dates";
 import { looksLikePhone, phoneKey } from "@/lib/phone";
-import { doseKey, dosesForDay, ruleFromDraft } from "@/shared/care-engine";
+import { doseKey, dosesForDay, hasEnded, ruleFromDraft } from "@/shared/care-engine";
 import type {
   CalendarEvent,
   CareItem,
@@ -155,11 +155,12 @@ export function createMockClient(): DataClient {
 
     createHandoff: async () => null,
 
-    createScribeSession: async ({ durationSec, petId, visitDate }) => {
+    createScribeSession: async ({ durationSec, petId, visitId, visitDate }) => {
       const s: ScribeSession = {
         id: `scribe-${++seq}`,
         status: "processing",
         petId,
+        visitId,
         visitDate: visitDate ?? localDay(),
         durationSec,
         createdAt: nowIso(),
@@ -182,6 +183,61 @@ export function createMockClient(): DataClient {
       s.draftEdited = edited;
       if (petId !== undefined) s.petId = petId ?? undefined;
     },
+    saveScribeVisit: async ({ sessionId, visitDate, plan, petId, newPet }) => {
+      let pid = petId;
+      if (!pid && newPet) {
+        const p: Pet = { id: `pet-${++seq}`, name: newPet.name, species: newPet.species, ownerName: newPet.ownerName, ownerPhone: newPet.ownerPhone, allergies: [], ownerLinked: false };
+        pets.push(p);
+        pid = p.id;
+      }
+      if (!pid) throw new Error("Choose a patient or add a new one.");
+      const careItemIds: string[] = [];
+      for (const m of plan.medicines) {
+        const id = `care-${++seq}`;
+        careItems.push({ id, petId: pid, type: "medicine", title: m.name, dose: m.dose, instructions: m.instructions, rule: m.rule, provenance: "clinic_verified", active: true, remind: true });
+        careItemIds.push(id);
+        entries.push({ id: `e-${++seq}`, petId: pid, kind: "medicine", title: m.name, detail: m.detail, occurredOn: visitDate, provenance: "clinic_verified" });
+      }
+      for (const v of plan.vaccines) {
+        entries.push({ id: `e-${++seq}`, petId: pid, kind: "vaccine", title: v.name, occurredOn: v.given_on ?? visitDate, dueOn: v.due_on, provenance: "clinic_verified" });
+      }
+      if (plan.weight_kg) weights.push({ date: visitDate, kg: plan.weight_kg });
+      const visit: Visit = {
+        id: `v-${++seq}`,
+        petId: pid,
+        clinicId: CLINIC_ID,
+        status: "done",
+        reason: plan.purpose || "Visit",
+        verification: "verified",
+        createdAt: nowIso(),
+        summary: {
+          whatHappened: { en: plan.summary.en, ur: plan.summary.ur || undefined },
+          homeCare: plan.summary.home_care_en,
+          homeCareUr: plan.summary.home_care_ur,
+          careItemIds,
+          tests: plan.test_names,
+          nextVisitOn: plan.follow_up_on,
+          savedAt: nowIso(),
+        },
+      };
+      visits.push(visit);
+      entries.push({ id: `e-${++seq}`, petId: pid, kind: "visit", title: visit.reason ?? "Visit", detail: plan.summary.en.slice(0, 120), occurredOn: visitDate, provenance: "clinic_verified", visitId: visit.id });
+      const s = scribeSessions.find((x) => x.id === sessionId);
+      if (s) {
+        s.status = "saved";
+        s.petId = pid;
+        s.visitId = visit.id;
+      }
+      return visit;
+    },
+    verifyVisit: async (visitId) => {
+      const v = visits.find((x) => x.id === visitId);
+      if (!v) throw new Error("Visit not found");
+      v.verification = "verified";
+      return v;
+    },
+    listAwaitingVet: async () =>
+      visits.filter((v) => v.verification === "awaiting_vet").map((v) => ({ visit: v, pet: petOf(v.petId) })),
     getScribeAudio: async () => new Blob([], { type: "audio/wav" }),
     setScribeDraft: async (id, draft) => {
       const s = scribeSessions.find((x) => x.id === id);
@@ -335,13 +391,18 @@ export function createMockClient(): DataClient {
       const upcoming = visits.find((v) => v.petId === petId && ["requested", "confirmed", "checked_in", "in_room"].includes(v.status));
       return {
         pet,
-        activeCare: active,
+        activeCare: active.filter((c) => !hasEnded(c, localDay())),
         vaccines: mine.filter((e) => e.kind === "vaccine"),
         documents: mine.filter((e) => e.kind === "document"),
         weights,
         upcomingVisit: upcoming,
         summary: { points },
       };
+    },
+
+    previsitSummary: async (petId) => {
+      const mine = entries.filter((e) => e.petId === petId && e.provenance === "owner_added");
+      return { points: mine.map((e) => ({ text: `Owner added ${e.title} on ${e.occurredOn}.`, entryId: e.id })) };
     },
 
     saveVisit: async ({ petId, visitId, draft }) => {

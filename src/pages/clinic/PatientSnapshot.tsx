@@ -10,10 +10,12 @@ export default function PatientSnapshot() {
   const { petId = "" } = useParams();
   const data = useData();
   const { data: snap, isLoading } = useQuery({ queryKey: ["snapshot", petId], queryFn: () => data.patientSnapshot(petId) });
+  // Separate from the record: a slow or failing AI never blocks the page.
+  const ai = useQuery({ queryKey: ["previsit", petId], queryFn: () => data.previsitSummary(petId), retry: false, staleTime: 5 * 60_000 });
 
   if (isLoading) return <p className="p-6 text-sm text-muted-foreground">Loading…</p>;
   if (!snap) return <p className="p-6 text-sm text-muted-foreground">Patient not found.</p>;
-  const { pet, activeCare, vaccines, documents, weights, upcomingVisit, summary } = snap;
+  const { pet, activeCare, vaccines, documents, weights, upcomingVisit } = snap;
   const phone = pet.ownerPhone?.replace(/\D/g, "");
 
   return (
@@ -41,8 +43,8 @@ export default function PatientSnapshot() {
               WhatsApp
             </a>
           )}
-          <Link to={`/clinic/quick-visit?pet=${pet.id}${upcomingVisit ? `&visit=${upcomingVisit.id}` : ""}`} className="inline-flex min-h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground">
-            Start visit
+          <Link to={`/clinic/scribe?pet=${pet.id}${upcomingVisit ? `&visit=${upcomingVisit.id}` : ""}`} className="inline-flex min-h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:brightness-110">
+            Record visit
           </Link>
         </div>
       </div>
@@ -66,9 +68,11 @@ export default function PatientSnapshot() {
           <h2 className="font-semibold">Since last visit</h2>
           <Pill tone="neutral">AI draft, check sources</Pill>
         </div>
-        {summary.points.length === 0 && <p className="text-sm text-muted-foreground">Nothing new.</p>}
+        {ai.isLoading && <p className="text-sm text-muted-foreground">Reading the records…</p>}
+        {ai.isError && <p className="text-sm text-muted-foreground">The AI summary is unavailable right now. The record below is complete.</p>}
+        {ai.data && ai.data.points.length === 0 && <p className="text-sm text-muted-foreground">Nothing new since the last visit.</p>}
         <ul className="space-y-1.5 text-sm">
-          {summary.points.map((p) => (
+          {(ai.data?.points ?? []).map((p) => (
             <li key={p.text} className="flex gap-2">
               <span className="mt-2 size-1.5 shrink-0 rounded-full bg-info" />
               <span>

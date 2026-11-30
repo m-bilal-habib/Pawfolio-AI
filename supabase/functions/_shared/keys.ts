@@ -22,3 +22,42 @@ export class GeminiError extends Error {
     super(message);
   }
 }
+
+/** Model pool: GEMINI_MODEL (or GEMINI_MODELS, comma separated) first, then known defaults. Google retires names, so we fall through. */
+export function geminiModels(): string[] {
+  const configured = [Deno.env.get("GEMINI_MODELS") ?? "", Deno.env.get("GEMINI_MODEL") ?? ""]
+    .join(",")
+    .split(/[,\n\r;]+/)
+    .map((m) => m.trim().replace(/^models\//, ""))
+    .filter(Boolean);
+  return [...new Set([...configured, "gemini-3.8-flash", "gemini-2.5-flash"])];
+}
+
+/** The model name itself is the problem (retired, unknown, or not available to this account). */
+export function isModelProblem(status: number, detail: string): boolean {
+  return status === 404 || (status === 400 && /model/i.test(detail) && /not (found|supported|available)|no longer available|unsupported/i.test(detail));
+}
+
+/**
+ * Ask Google which models THIS key can use, newest flash first. Used only after the configured names all failed,
+ * so a retired model name never needs a code change.
+ */
+export async function discoverModels(key: string, exclude: string[] = []): Promise<string[]> {
+  try {
+    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": key } });
+    if (!res.ok) return [];
+    const body = await res.json();
+    // deno-lint-ignore no-explicit-any
+    const names: string[] = (body.models ?? [])
+      // deno-lint-ignore no-explicit-any
+      .filter((m: any) => (m.supportedGenerationMethods ?? []).includes("generateContent"))
+      // deno-lint-ignore no-explicit-any
+      .map((m: any) => String(m.name).replace(/^models\//, ""))
+      .filter((n: string) => n.startsWith("gemini") && !/embed|tts|image|live|native-audio|robotics|computer-use|vision|exp\b/i.test(n) && !exclude.includes(n));
+    const version = (n: string) => Number(n.match(/(\d+(?:\.\d+)?)/)?.[1] ?? 0);
+    const score = (n: string) => (n.includes("flash") ? 1000 : 0) - (n.includes("lite") ? 200 : 0) + (n.includes("preview") ? -50 : 0) + version(n) * 10;
+    return names.sort((a, b) => score(b) - score(a)).slice(0, 4);
+  } catch {
+    return [];
+  }
+}

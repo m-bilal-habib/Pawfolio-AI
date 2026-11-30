@@ -8,7 +8,7 @@
 // (a Gemini file belongs to the key that uploaded it). On a key, quota or Google-side error the next key is tried.
 import { z } from "zod";
 import { handle, HttpError, json, requireUser } from "../_shared/mod.ts";
-import { GeminiError, geminiKeys, isKeyProblem } from "../_shared/keys.ts";
+import { discoverModels, GeminiError, geminiKeys, geminiModels, isKeyProblem, isModelProblem } from "../_shared/keys.ts";
 import { ScribeSoapDraft } from "../_shared/scribe-schema.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
@@ -23,7 +23,8 @@ Rules:
 - soap: concise clinical notes in English using ONLY what was said. assessment contains only what the vet explicitly said. Never add a diagnosis, cause or treatment the vet did not say.
 - Never invent values. If a dose, frequency, duration, date, weight, name or phone number was not said, leave it out and describe the gap in missing_or_unclear_fields.
 - medications: the name exactly as said. times_per_day only if stated (twice a day = 2). duration_days only if stated. as_needed / until_finished only if stated. Use confidence "low" and needs_check true when unsure.
-- follow_up: raw_phrase as said. in_days only when stated as an interval (one week = 7). explicit_date only if a full calendar date was said. Otherwise null.
+- follow_up: only for a recheck the vet actually schedules ("come back in 10 days"). raw_phrase as said. in_days only when stated as an interval (one week = 7). explicit_date only if a full calendar date was said. Advice that depends on a condition ("come back if it continues", "if it gets worse") is NOT a follow-up: leave follow_up null and keep that advice in plan and home care.
+- A medicine the vet says to continue or finish ("finish the amoxicillin") has no new dose or schedule: leave those fields empty.
 - vaccinations: status "administered_today" only if the vet says it was given at this visit. next_due_in_days only if stated.
 - visit_summary: plain, short sentences for the owner, in English and in Urdu script. Include nothing that was not said.
 - patient_detection: only what was said. is_possible_first_visit is true only if the owner or vet indicates it.
@@ -110,28 +111,74 @@ async function generate(opts: { fileUri: string; mime: string; key: string; mode
       },
     }),
   });
-  if (!res.ok) throw await fail("Gemini generate", res);
+  if (!res.ok) throw await fail(`Gemini generate (${opts.model})`, res);
   const body = await res.json();
   const out = body?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("");
   if (!out) throw new GeminiError(502, "Gemini returned nothing");
   return JSON.parse(out);
 }
 
-/** One full attempt with ONE key: upload, generate, clean up. */
-async function attempt(key: string, bytes: Uint8Array, mime: string, model: string, visitDate: string) {
+/** One full attempt with ONE key: upload once, try each model in turn, clean up. */
+async function attempt(key: string, bytes: Uint8Array, mime: string, models: string[], visitDate: string) {
   let fileName: string | undefined;
   try {
     const file = await uploadToGemini(bytes, mime, key);
     fileName = file.name;
-    try {
-      return await generate({ fileUri: file.uri, mime, key, model, visitDate, withSchema: true });
-    } catch (e) {
-      // Schema keywords rejected (a 400 that is not about the key): retry once with the prompt alone; zod validates.
-      if (e instanceof GeminiError && e.status === 400 && !isKeyProblem(e.status, e.detail)) {
-        return await generate({ fileUri: file.uri, mime, key, model, visitDate, withSchema: false });
+    const tried: string[] = [];
+    const busy: string[] = [];
+    const retried = new Set<string>();
+    let discovered = false;
+    const queue = [...models];
+    const addDiscovered = async () => {
+      if (discovered) return;
+      discovered = true;
+      const extra = await discoverModels(key, tried);
+      console.error("scribe-process", "discovered models", extra.join(", ") || "none");
+      queue.push(...extra);
+    };
+    for (let qi = 0; qi < queue.length; qi++) {
+      const model = queue[qi];
+      if (!tried.includes(model)) tried.push(model);
+      try {
+        try {
+          return { raw: await generate({ fileUri: file.uri, mime, key, model, visitDate, withSchema: true }), model };
+        } catch (e) {
+          // Schema keywords rejected (a 400 that is not about the key or model): retry once with the prompt alone; zod validates.
+          if (e instanceof GeminiError && e.status === 400 && !isKeyProblem(e.status, e.detail) && !isModelProblem(e.status, e.detail)) {
+            return { raw: await generate({ fileUri: file.uri, mime, key, model, visitDate, withSchema: false }), model };
+          }
+          throw e;
+        }
+      } catch (e) {
+        // A retired or unavailable model name: fall through to the next model.
+        if (e instanceof GeminiError && isModelProblem(e.status, e.detail)) {
+          console.error("scribe-process", `model ${model} unavailable (${e.status}), trying the next`);
+          if (qi === queue.length - 1) await addDiscovered(); // out of names: ask Google which models this key can use
+          continue;
+        }
+        // Google says the model is overloaded: wait once, then move to a different model (other keys hit the same load).
+        const overloaded = e instanceof GeminiError && (e.status === 503 || e.status === 500 || (e.status === 429 && /demand|overload|try again/i.test(e.detail)));
+        if (overloaded) {
+          if (!retried.has(model)) {
+            retried.add(model);
+            console.error("scribe-process", `model ${model} busy, retrying in 5 s`);
+            await sleep(5000);
+            qi--;
+            continue;
+          }
+          busy.push(model);
+          console.error("scribe-process", `model ${model} still busy, trying another model`);
+          if (qi === queue.length - 1) await addDiscovered();
+          continue;
+        }
+        throw e;
       }
-      throw e;
     }
+    if (busy.length) {
+      // Not a key problem, so a plain Error: the caller stops instead of re-uploading with every other key.
+      throw new Error(`Google's AI is busy right now (tried ${busy.join(", ")}). This is temporary. Press Try again in a minute.`);
+    }
+    throw new GeminiError(404, `No Gemini model worked for this key. Tried: ${tried.join(", ")}.`, "model not available");
   } finally {
     if (fileName) await fetch(`${API}/v1beta/${fileName}`, { method: "DELETE", headers: { "x-goog-api-key": key } }).catch(() => {});
   }
@@ -149,14 +196,15 @@ handle(async (req) => {
 
   const keys = geminiKeys();
   if (!keys.length) throw new HttpError(503, "AI is not configured");
-  const model = Deno.env.get("GEMINI_MODEL") ?? "gemini-2.5-flash";
+  const models = geminiModels();
 
   await client.from("scribe_sessions").update({ status: "processing", error: null }).eq("id", session_id);
 
   const work = (async () => {
     const started = Date.now();
+    let usedModel = models[0];
     const log = (status: "ok" | "error", extra: Record<string, unknown>, error?: string) =>
-      client.from("ai_runs").insert({ clinic_id: s.clinic_id, pet_id: s.pet_id, kind: "scribe", model, status, output: { session_id, ...extra }, error: error ?? null });
+      client.from("ai_runs").insert({ clinic_id: s.clinic_id, pet_id: s.pet_id, kind: "scribe", model: usedModel, status, output: { session_id, ...extra }, error: error ?? null });
     try {
       const { data: blob, error: dlErr } = await client.storage.from("documents").download(s.audio_path);
       if (dlErr || !blob) throw new Error("Could not read the recording");
@@ -166,23 +214,28 @@ handle(async (req) => {
 
       let raw: unknown;
       let used = -1;
-      let lastError: unknown;
+      // One short reason per key (never the key itself), so a bad key in the pool is easy to spot.
+      const reasons: string[] = [];
       for (let i = 0; i < keys.length; i++) {
         try {
-          raw = await attempt(keys[i], bytes, mime, model, s.visit_date);
+          const out = await attempt(keys[i], bytes, mime, models, s.visit_date);
+          raw = out.raw;
+          usedModel = out.model;
           used = i;
           break;
         } catch (e) {
-          lastError = e;
           const ge = e instanceof GeminiError ? e : null;
+          const why = (e as Error).message.replace(/^Gemini /, "").slice(0, 160);
+          reasons.push(`Key ${i + 1}: ${why}`);
           console.error("scribe-process", `key#${i + 1}/${keys.length}`, (e as Error).message);
           // Only key, quota or Google-side problems justify trying the next key.
-          if (!ge || !isKeyProblem(ge.status, ge.detail)) throw e;
+          if (!ge || !isKeyProblem(ge.status, ge.detail)) {
+            throw new Error(reasons.length > 1 ? `${reasons.join(" | ")}` : (e as Error).message);
+          }
         }
       }
       if (used < 0) {
-        const base = (lastError as Error)?.message ?? "Gemini failed";
-        throw new Error(keys.length > 1 ? `All ${keys.length} Gemini keys failed. Last error: ${base}` : base);
+        throw new Error(keys.length > 1 ? `All ${keys.length} Gemini keys failed. ${reasons.join(" | ")}` : reasons[0] ?? "Gemini failed");
       }
 
       const parsed = ScribeSoapDraft.safeParse(raw);

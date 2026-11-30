@@ -19,6 +19,9 @@ export const VisitSummary = z.object({
   /** Care items created by Save & Send; powers "link to schedule". */
   careItemIds: z.array(Id).default([]),
   nextVisitOn: IsoDate.optional(),
+  /** Urdu care lines and ordered tests, written by the scribe pipelines. */
+  homeCareUr: z.array(z.string()).optional(),
+  tests: z.array(z.string()).optional(),
   savedAt: IsoDateTime,
 });
 export type VisitSummary = z.infer<typeof VisitSummary>;
@@ -35,6 +38,8 @@ export const Visit = z.object({
   confirmedFor: IsoDateTime.optional(),
   token: z.number().int().positive().optional(),
   summary: VisitSummary.optional(),
+  /** "awaiting_vet" until a vet verifies a staff-saved visit. */
+  verification: z.enum(["verified", "awaiting_vet"]).optional(),
   createdAt: IsoDateTime,
 });
 export type Visit = z.infer<typeof Visit>;

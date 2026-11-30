@@ -42,7 +42,8 @@ export default function VisitSummary() {
   }
 
   const linked = care.filter((c) => summary.careItemIds.includes(c.id));
-  const hasUr = !!summary.whatHappened.ur;
+  const hasUr = !!summary.whatHappened.ur || !!summary.homeCareUr?.length;
+  const careLines = lang === "ur" && summary.homeCareUr?.length ? summary.homeCareUr : summary.homeCare;
   const left = summary.nextVisitOn ? daysUntil(summary.nextVisitOn) : null;
 
   const toggle = () => {
@@ -79,9 +80,15 @@ export default function VisitSummary() {
 
       <div className="space-y-2">
         <h2 className="text-sm font-semibold">What to do at home</h2>
-        {summary.homeCare.map((t) => (
-          <Card key={t} className="text-sm">{t}</Card>
+        {careLines.map((t) => (
+          <Card key={t} dir={lang === "ur" ? "rtl" : "ltr"} className="text-sm">{t}</Card>
         ))}
+        {summary.tests && summary.tests.length > 0 && (
+          <Card className="text-sm">
+            <div className="mb-1 text-xs font-medium text-muted-foreground">Tests ordered</div>
+            {summary.tests.join(", ")}
+          </Card>
+        )}
       </div>
 
       {linked.length > 0 && (

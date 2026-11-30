@@ -245,9 +245,14 @@ function QueueLine({
               </Button>
             )}
             {visit.status === "in_room" && (
-              <Link to={`/clinic/quick-visit?pet=${pet.id}&visit=${visit.id}`} className="inline-flex min-h-9 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground">
-                Start visit
-              </Link>
+              <>
+                <Link to={`/clinic/quick-visit?pet=${pet.id}&visit=${visit.id}`} className="self-center text-xs text-muted-foreground underline">
+                  Type instead
+                </Link>
+                <Link to={`/clinic/scribe?pet=${pet.id}&visit=${visit.id}`} className="inline-flex min-h-9 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:brightness-110">
+                  Record visit
+                </Link>
+              </>
             )}
           </div>
         </td>

@@ -34,11 +34,25 @@ export interface LocalDraftInput {
   unsupportedMeds?: string[];
 }
 
+/** The local model lists all 23 exam parameters; keep only the ones actually stated. */
+const statedOnly = (objective: string) =>
+  objective
+    .split("\n")
+    .filter((l) => l.trim() && !/not mentioned/i.test(l))
+    .join("\n");
+
 export function scribeDraftFromLocal(input: LocalDraftInput): ScribeSoapDraft {
   const normalized = numberWordsToDigits(input.transcript);
   const parsed = parseVisitText(normalized);
+  // The local model's Plan is already structured ("- Drug: 1 tablet, twice a day, for 7 days"), so read it first.
+  // Bracketed model notes ("[Needs Confirmation ...]") are removed before parsing.
+  const planText = numberWordsToDigits((input.sections?.plan ?? "").replace(/\[[^\]]*\]/g, ""));
+  const fromPlan = parseVisitText(planText.replace(/^\s*-\s*/gm, "\n"));
+  const medsSource = fromPlan.medicines.length ? fromPlan.medicines : parsed.medicines;
+  const vaccinesSource = fromPlan.vaccines.length ? fromPlan.vaccines : parsed.vaccines;
+  const allergy = input.transcript.match(/allergic to ([a-z][a-z -]{2,30}?)(?:[,.;]|$| doctor)/i) ?? input.transcript.match(/([a-z]+) allergy/i);
 
-  const medications: ScribeMedication[] = parsed.medicines.map((m) => ({
+  const medications: ScribeMedication[] = medsSource.map((m) => ({
     name: m.name,
     dose_text: m.dose,
     times_per_day: m.frequency ? PER_DAY[m.frequency] : undefined,
@@ -50,7 +64,7 @@ export function scribeDraftFromLocal(input: LocalDraftInput): ScribeSoapDraft {
   }));
 
   const given = /\b(given|gave|administered|done today)\b/i;
-  const vaccinations: ScribeVaccination[] = parsed.vaccines.map((v) => ({
+  const vaccinations: ScribeVaccination[] = vaccinesSource.map((v) => ({
     vaccine_name: v.name,
     status: given.test(input.transcript) ? "administered_today" : "mentioned_history",
     confidence: "low",
@@ -79,7 +93,7 @@ export function scribeDraftFromLocal(input: LocalDraftInput): ScribeSoapDraft {
     patient_detection: { weight_kg: parsed.weightKg, is_possible_first_visit: false },
     soap: {
       subjective: input.sections?.subjective ?? "",
-      objective: input.sections?.objective_text ?? "",
+      objective: statedOnly(input.sections?.objective_text ?? ""),
       assessment: input.sections?.assessment ?? "",
       plan: input.sections?.plan ?? "",
     },
@@ -88,7 +102,7 @@ export function scribeDraftFromLocal(input: LocalDraftInput): ScribeSoapDraft {
       follow_up: fu ? { requested: true, raw_phrase: fu.phrase, in_days: fu.days, confidence: "low" } : null,
       vaccinations,
       tests_ordered: [],
-      allergies_or_alerts: [],
+      allergies_or_alerts: allergy ? [`Allergy said in the consultation: ${allergy[1].trim()}`] : [],
     },
     missing_or_unclear_fields: missing,
   });

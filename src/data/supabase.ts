@@ -3,7 +3,7 @@ import { env } from "@/lib/env";
 import { addDays, localDay } from "@/lib/dates";
 import type { Tables } from "@/lib/database.types";
 import { looksLikePhone, phoneKey, shareTokenFrom } from "@/lib/phone";
-import { dosesForDay, ruleFromDraft } from "@/shared/care-engine";
+import { dosesForDay, hasEnded, ruleFromDraft } from "@/shared/care-engine";
 import {
   HealthEntryDraft,
   NewPatientInput,
@@ -41,7 +41,7 @@ const pet = (r: Tables<"pets">): Pet => ({
   ownerLinked: !!r.owner_linked,
 });
 
-const visit = (r: Tables<"visits">): Visit => ({
+const visit = (r: Tables<"visits"> & { verification?: string | null }): Visit => ({
   id: r.id,
   petId: r.pet_id,
   clinicId: r.clinic_id,
@@ -52,6 +52,7 @@ const visit = (r: Tables<"visits">): Visit => ({
   confirmedFor: orUndef(r.confirmed_for),
   token: orUndef(r.token),
   summary: (r.summary as Visit["summary"] | null) ?? undefined,
+  verification: (r.verification as Visit["verification"] | null) ?? undefined,
   createdAt: r.created_at,
 });
 
@@ -380,18 +381,19 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
         sb.from("visits").select("*").eq("pet_id", petId).in("status", ACTIVE).order("created_at", { ascending: false }).limit(1).maybeSingle(),
       ]);
       const all: HealthEntry[] = ok(entries).map(entry);
-      const summary = await invoke<{ points: { text: string; entryId?: string }[] }>("previsit-summary", { petId }).catch(() => ({ points: [] }));
       const up = ok(upcoming);
       return {
         pet: pet(p),
-        activeCare: items.filter((c) => c.active),
+        activeCare: items.filter((c) => c.active && !hasEnded(c, localDay())),
         vaccines: all.filter((e) => e.kind === "vaccine"),
         documents: all.filter((e) => e.kind === "document"),
         weights: ok(weights).map((w: R) => ({ date: w.date, kg: Number(w.kg) })),
         upcomingVisit: up ? visit(up) : undefined,
-        summary,
+        summary: { points: [] },
       };
     },
+
+    previsitSummary: (petId) => invoke<{ points: { text: string; entryId?: string }[] }>("previsit-summary", { petId }),
 
     saveVisit: async ({ petId, visitId, draft }) => {
       const clinic = await myClinic();
@@ -443,7 +445,7 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
       return { rechecks, vaccinesDue, adherence };
     },
 
-    createScribeSession: async ({ audio, durationSec, petId, visitDate }) => {
+    createScribeSession: async ({ audio, durationSec, petId, visitId, visitDate }) => {
       const clinic = await myClinic();
       // Storage first: never send audio inside a JSON body.
       const path = `${clinic.clinic_id}/scribe/${crypto.randomUUID()}.wav`;
@@ -453,6 +455,7 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
         await sb.from("scribe_sessions").insert({
           clinic_id: clinic.clinic_id,
           pet_id: petId ?? null,
+          visit_id: visitId ?? null,
           audio_path: path,
           mime_type: "audio/wav",
           duration_sec: durationSec,
@@ -486,6 +489,27 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
     retryScribeSession: async (id) => {
       await invoke("scribe-process", { session_id: id });
     },
+
+    saveScribeVisit: async ({ sessionId, visitDate, plan, petId, newPet }) =>
+      visit(
+        ok(
+          await sb.rpc("save_scribe_visit", {
+            p: {
+              session_id: sessionId,
+              day: visitDate,
+              pet_id: petId ?? null,
+              new_pet: newPet ? { name: newPet.name, species: newPet.species, owner_name: newPet.ownerName ?? null, owner_phone: newPet.ownerPhone ?? null } : null,
+              plan,
+            },
+          }),
+        ),
+      ),
+
+    verifyVisit: async (visitId) => visit(ok(await sb.rpc("verify_visit", { p_visit: visitId }))),
+
+    listAwaitingVet: async () =>
+      ok(await sb.from("visits").select("*, pets(*)").eq("verification", "awaiting_vet").order("created_at", { ascending: false }))
+        .map((r: R) => ({ visit: visit(r), pet: pet(r.pets) })),
 
     getScribeAudio: async (id) => {
       const r = ok(await sb.from("scribe_sessions").select("audio_path").eq("id", id).single());

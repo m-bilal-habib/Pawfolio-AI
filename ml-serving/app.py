@@ -408,7 +408,7 @@ def create_app(cfg: Optional[ServingConfig] = None) -> FastAPI:
 
     _origins = [
         o.strip()
-        for o in _os.environ.get("VOXSOAP_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+        for o in _os.environ.get("VOXSOAP_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174").split(",")
         if o.strip()
     ]
     if _origins:

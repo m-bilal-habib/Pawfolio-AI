@@ -8,6 +8,7 @@ import { useRecorder } from "@/hooks/useRecorder";
 import { fileToWav16k } from "@/lib/audio";
 import { formatDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import { AwaitingVet } from "./AwaitingVet";
 import type { ScribeStatus } from "@/shared/scribe";
 
 export const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -32,6 +33,7 @@ export default function Scribe() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const petId = params.get("pet") ?? undefined;
+  const visitId = params.get("visit") ?? undefined;
   const rec = useRecorder();
   const fileRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
@@ -41,7 +43,7 @@ export default function Scribe() {
 
   const send = useMutation({
     mutationFn: async (input: { wav: Blob; seconds: number }) =>
-      data.createScribeSession({ audio: input.wav, durationSec: input.seconds, petId }),
+      data.createScribeSession({ audio: input.wav, durationSec: input.seconds, petId, visitId }),
     onSuccess: (s) => navigate(`/clinic/scribe/${s.id}`),
     onError: (e) => setError((e as Error).message),
   });
@@ -128,6 +130,8 @@ export default function Scribe() {
           </p>
         )}
       </Card>
+
+      <AwaitingVet />
 
       <div className="space-y-2">
         <h2 className="text-sm font-semibold">Recent recordings</h2>
