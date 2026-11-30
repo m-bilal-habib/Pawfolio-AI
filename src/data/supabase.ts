@@ -110,6 +110,7 @@ const scribe = (r: R): ScribeSession => {
     draftEdited: parse(r.draft_edited),
     error: orUndef(r.error),
     createdAt: r.created_at,
+    updatedAt: orUndef(r.updated_at),
   };
 };
 

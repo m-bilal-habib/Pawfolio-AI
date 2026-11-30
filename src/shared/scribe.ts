@@ -18,4 +18,6 @@ export interface ScribeSession {
   draftEdited?: ScribeSoapDraft;
   error?: string;
   createdAt: string;
+  /** Last change. A "processing" session that stops changing was cut off by the server. */
+  updatedAt?: string;
 }

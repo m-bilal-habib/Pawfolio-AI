@@ -3,6 +3,7 @@ import { CalendarCheck, Clock, Share2, Stethoscope, type LucideIcon } from "luci
 import { cn } from "@/lib/utils";
 import { PetProvider, usePet } from "@/app/pet-context";
 import { useAuth } from "@/app/auth";
+import { useLiveSync } from "@/hooks/useLiveSync";
 
 const tabs: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/app/today", label: "Today", icon: CalendarCheck },
@@ -46,6 +47,7 @@ function Header() {
 }
 
 export function OwnerLayout() {
+  useLiveSync();
   return (
     <div data-mode="owner" className="mx-auto flex h-full max-w-md flex-col bg-background">
       <PetProvider>

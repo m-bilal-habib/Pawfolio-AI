@@ -6,7 +6,7 @@ import { CalendarPlus, ChevronRight } from "lucide-react";
 import { useData } from "@/app/providers";
 import { usePet } from "@/app/pet-context";
 import { Button, Card, ClinicContact, Field, fieldClass, Pill, Sheet } from "@/components/kit";
-import { formatDay, formatTime } from "@/lib/dates";
+import { formatDay, formatTime, localDay } from "@/lib/dates";
 import { livePoll, useVisitsRealtime } from "@/hooks/useVisitsRealtime";
 import { cn } from "@/lib/utils";
 import type { VisitStatus } from "@/shared/schemas";
@@ -87,7 +87,7 @@ export default function Visits() {
             <Card className="mb-2 flex items-center justify-between">
               <div>
                 <div className="font-medium">{v.reason ?? "Visit"}</div>
-                <div className="text-sm text-muted-foreground">{formatDay(v.createdAt.slice(0, 10))}</div>
+                <div className="text-sm text-muted-foreground">{formatDay(localDay(new Date(v.summary?.savedAt ?? v.createdAt)))}</div>
               </div>
               <ChevronRight className="size-4 text-muted-foreground" />
             </Card>

@@ -26,12 +26,13 @@ export default function ScribeReview() {
   const qc = useQueryClient();
   const { role } = useClinic();
 
-  const { data: session, isLoading } = useQuery({
+  const { data: fetched, isLoading } = useQuery({
     queryKey: ["scribe", sessionId],
     queryFn: () => data.getScribeSession(sessionId),
     refetchInterval: (q) => (q.state.data && ["uploaded", "processing"].includes(q.state.data.status) ? 3000 : false),
   });
 
+  let session = fetched;
   const [draft, setDraft] = useState<ScribeSoapDraft | null>(null);
   const [petId, setPetId] = useState<string | null | undefined>(undefined);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -102,6 +103,13 @@ export default function ScribeReview() {
 
   if (isLoading) return <PawLoader label="Opening the recording" />;
   if (!session) return <p className="p-6 text-sm text-muted-foreground">Recording not found.</p>;
+
+  // The server may stop a long AI job without writing a result. No change for 6 minutes means it is gone.
+  const stale =
+    session.status === "processing" && !!session.updatedAt && Date.now() - Date.parse(session.updatedAt) > 6 * 60_000;
+  if (stale) {
+    session = { ...session, status: "failed", error: "The AI took too long and was stopped by the server. Your recording is safe." };
+  }
 
   const back = (
     <Link to="/clinic/scribe" className="inline-flex items-center gap-1 text-sm text-muted-foreground">

@@ -3,6 +3,7 @@ import { AudioLines, ClipboardList, Mic, Repeat, Users, type LucideIcon } from "
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/app/auth";
 import { useClinic } from "@/app/clinic-context";
+import { useLiveSync } from "@/hooks/useLiveSync";
 
 const items: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/clinic/queue", label: "Queue", icon: ClipboardList },
@@ -15,6 +16,7 @@ const items: { to: string; label: string; icon: LucideIcon }[] = [
 export function ClinicLayout() {
   const { enabled, signOut } = useAuth();
   const clinic = useClinic();
+  useLiveSync();
   return (
     <div data-mode="clinic" className="flex h-full bg-background">
       <aside className="hidden w-56 shrink-0 flex-col bg-sidebar p-3 text-sidebar-foreground md:flex">

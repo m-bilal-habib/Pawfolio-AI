@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, CalendarClock, ListChecks } from "lucide-react";
 import { useData } from "@/app/providers";
 import { Button, Card, ClinicContact, Segmented } from "@/components/kit";
-import { daysUntil, formatDay } from "@/lib/dates";
+import { daysUntil, formatDay, localDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
 const remindKey = (id: string) => `pawfolio.nextVisitReminder.${id}`;
@@ -61,7 +61,7 @@ export default function VisitSummary() {
       <BackLink />
       <div>
         <h1 className="text-xl font-semibold">{visit.reason ?? "Visit"}</h1>
-        <p className="text-sm text-muted-foreground">{formatDay(visit.createdAt.slice(0, 10))}</p>
+        <p className="text-sm text-muted-foreground">{formatDay(localDay(new Date(summary.savedAt ?? visit.createdAt)))}</p>
       </div>
 
       <Card className="space-y-3">

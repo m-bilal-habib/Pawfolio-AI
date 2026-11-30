@@ -118,8 +118,16 @@ async function generate(opts: { fileUri: string; mime: string; key: string; mode
   return JSON.parse(out);
 }
 
+/** The platform cuts long background jobs without warning, so the function stops itself first with a clear, retryable message. */
+const BUDGET_MS = 170_000;
+function checkDeadline(deadline: number) {
+  if (Date.now() > deadline) {
+    throw new Error("Google's AI is busy right now (this attempt ran out of time). This is temporary. Press Try again in a minute.");
+  }
+}
+
 /** One full attempt with ONE key: upload once, try each model in turn, clean up. */
-async function attempt(key: string, bytes: Uint8Array, mime: string, models: string[], visitDate: string) {
+async function attempt(key: string, bytes: Uint8Array, mime: string, models: string[], visitDate: string, deadline: number) {
   let fileName: string | undefined;
   try {
     const file = await uploadToGemini(bytes, mime, key);
@@ -137,6 +145,7 @@ async function attempt(key: string, bytes: Uint8Array, mime: string, models: str
       queue.push(...extra);
     };
     for (let qi = 0; qi < queue.length; qi++) {
+      checkDeadline(deadline);
       const model = queue[qi];
       if (!tried.includes(model)) tried.push(model);
       try {
@@ -162,6 +171,7 @@ async function attempt(key: string, bytes: Uint8Array, mime: string, models: str
           if (!retried.has(model)) {
             retried.add(model);
             console.error("scribe-process", `model ${model} busy, retrying in 5 s`);
+            checkDeadline(deadline + 0);
             await sleep(5000);
             qi--;
             continue;
@@ -192,7 +202,8 @@ handle(async (req) => {
   // RLS: only a member of the session's clinic can read it.
   const { data: s } = await client.from("scribe_sessions").select("*").eq("id", session_id).maybeSingle();
   if (!s) throw new HttpError(404, "Session not found");
-  if (s.status === "processing") return json({ status: "processing" }, 202);
+  // A job that has not changed for 5 minutes was cut off by the platform; allow a new run.
+  if (s.status === "processing" && Date.now() - Date.parse(s.updated_at) < 5 * 60_000) return json({ status: "processing" }, 202);
 
   const keys = geminiKeys();
   if (!keys.length) throw new HttpError(503, "AI is not configured");
@@ -216,9 +227,11 @@ handle(async (req) => {
       let used = -1;
       // One short reason per key (never the key itself), so a bad key in the pool is easy to spot.
       const reasons: string[] = [];
+      const deadline = started + BUDGET_MS;
       for (let i = 0; i < keys.length; i++) {
         try {
-          const out = await attempt(keys[i], bytes, mime, models, s.visit_date);
+          checkDeadline(deadline);
+          const out = await attempt(keys[i], bytes, mime, models, s.visit_date, deadline);
           raw = out.raw;
           usedModel = out.model;
           used = i;
