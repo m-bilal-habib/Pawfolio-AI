@@ -1,9 +1,13 @@
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
+import { useClinic } from "@/app/clinic-context";
 import { useData } from "@/app/providers";
 import { Button, Card, Pill } from "@/components/kit";
 import { PawLoader } from "@/components/PawLoader";
+import { VisitDocActions } from "@/components/VisitDocActions";
+import type { VisitDocInput } from "@/shared/visit-document";
 import { formatDay } from "@/lib/dates";
 import { env } from "@/lib/env";
 import { toInternational } from "@/lib/phone";
@@ -19,6 +23,14 @@ export function ScribeSaved({ session }: { session: ScribeSession }) {
     queryFn: () => data.createHandoff(session.visitId!).catch(() => null),
     enabled: !!session.visitId,
   });
+
+  const { clinicName } = useClinic();
+  // Same read the patient hub uses, so the care plan and vaccines of this visit are on the printed summary.
+  const { data: profile } = useQuery({ queryKey: ["snapshot", session.petId, "hub"], queryFn: () => data.patientProfile(session.petId!), enabled: !!session.petId });
+  const docInput = useMemo<VisitDocInput | null>(
+    () => (visit && pet && profile ? { audience: "clinic", clinic: { name: clinicName, phone: env.clinicPhone || undefined }, pet: profile.pet, visit, care: profile.care, vaccines: profile.vaccines } : null),
+    [visit, pet, profile, clinicName],
+  );
 
   if (!visit || !pet) return <PawLoader label="Opening the saved visit" />;
 
@@ -43,6 +55,13 @@ export function ScribeSaved({ session }: { session: ScribeSession }) {
           </a>
         )}
       </Card>
+      {docInput && (
+        <Card className="space-y-2">
+          <div className="font-semibold">Visit summary document</div>
+          <p className="text-sm text-muted-foreground">A clean, printable summary with the care plan, medicines and next visit.</p>
+          <VisitDocActions input={docInput} allowPrint />
+        </Card>
+      )}
       <div className="flex gap-2">
         <Link to="/clinic/scribe" className="flex-1"><Button variant="soft" className="w-full">New recording</Button></Link>
         <Link to={`/clinic/patients/${pet.id}`} className="flex-1"><Button variant="soft" className="w-full">Patient record</Button></Link>

@@ -68,7 +68,7 @@ function AddFirstPet() {
   return (
     <form onSubmit={submit} className="m-4 space-y-3 rounded-2xl border bg-card p-4">
       <h1 className="text-lg font-semibold">Add your pet</h1>
-      <input aria-label="Pet name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} className={fieldClass} />
+      <input aria-label="Pet name" placeholder="e.g. Bruno" value={name} onChange={(e) => setName(e.target.value)} className={fieldClass} />
       <select aria-label="Species" value={species} onChange={(e) => setSpecies(e.target.value as typeof species)} className={fieldClass}>
         <option value="dog">Dog</option>
         <option value="cat">Cat</option>

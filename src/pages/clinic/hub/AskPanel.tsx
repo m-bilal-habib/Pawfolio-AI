@@ -19,7 +19,7 @@ export function AskPanel({ pet, onCite }: { pet: Pet; onCite: (entryId: string) 
     <Card className="space-y-3">
       <div className="flex items-center gap-2 font-semibold"><Sparkles className="size-4 text-info" aria-hidden /> Ask Pawfolio about {pet.name}</div>
       <form onSubmit={(e) => { e.preventDefault(); run(q); }} className="flex gap-2">
-        <input className={fieldClass} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask about this record" aria-label="Question" />
+        <input className={fieldClass} value={q} onChange={(e) => setQ(e.target.value)} placeholder={`e.g. When is ${pet.name}'s next vaccine due?`} aria-label="Question" />
         <Button type="submit" aria-label="Ask" loading={ask.isPending}><Send className="size-4" /></Button>
       </form>
       {!ask.data && !ask.isPending && (

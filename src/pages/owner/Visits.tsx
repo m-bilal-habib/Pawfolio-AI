@@ -131,13 +131,13 @@ function BookSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
     <Sheet open={open} onClose={onClose} title={`Book a visit for ${pet.name}`}>
       <form onSubmit={handleSubmit((v) => book.mutate(v))} className="space-y-3">
         <Field label="Reason">
-          <input className={fieldClass} placeholder="Checkup, vaccine, limping…" {...register("reason")} />
+          <input className={fieldClass} placeholder="e.g. Checkup, vaccine, limping" {...register("reason")} />
         </Field>
         <Field label="Preferred time (optional)">
           <input type="datetime-local" className={fieldClass} {...register("when")} />
         </Field>
         <Field label="Notes for the doctor (optional)">
-          <textarea rows={3} className={fieldClass} {...register("notes")} />
+          <textarea placeholder="e.g. He has been scratching his ear since yesterday." rows={3} className={fieldClass} {...register("notes")} />
         </Field>
         <Button type="submit" className="w-full" disabled={book.isPending}>
           Send request

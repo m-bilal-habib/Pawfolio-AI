@@ -106,7 +106,7 @@ function AskTab() {
         }}
         className="flex gap-2"
       >
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Ask about ${pet.name}'s records`} className={fieldClass} />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`e.g. What medicine is ${pet.name} on now?`} className={fieldClass} />
         <Button type="submit" aria-label="Ask" disabled={ask.isPending}>
           <Send className="size-4" />
         </Button>

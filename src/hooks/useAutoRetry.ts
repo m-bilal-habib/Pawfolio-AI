@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 /** Errors that fix themselves: Google overloaded, rate-limited or briefly unreachable. */
 export const isTransientError = (msg?: string) =>
-  !!msg && /\b(503|500|502|504|429)\b|high demand|overload|busy right now|try again later|temporar|timed? ?out|unavailable/i.test(msg) && !/key was rejected|api key/i.test(msg);
+  !!msg && /\b(503|500|502|504|429)\b|high demand|overload|busy right now|try again later|temporar|timed? ?out|unavailable/i.test(msg) && !/key was rejected|api key|quota/i.test(msg);
 
 const DELAYS = [30, 60, 120]; // seconds before attempt 1, 2, 3
 

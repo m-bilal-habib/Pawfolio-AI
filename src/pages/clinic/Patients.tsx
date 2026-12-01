@@ -43,7 +43,7 @@ export default function Patients() {
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Owner phone or pet name"
+          placeholder="e.g. 0300 1234567 or Bruno"
           className={`${fieldClass} pl-9`}
           aria-busy={isFetching}
         />
@@ -104,7 +104,7 @@ function LinkSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
     <Sheet open={open} onClose={onClose} title="Add from share link">
       <div className="space-y-3">
         <Field label="Owner's Pawfolio link">
-          <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="Paste the link" className={fieldClass} />
+          <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="Paste the link, e.g. https://…/share/AbC123xyz" className={fieldClass} />
         </Field>
         {add.error && <p className="text-xs text-destructive">{(add.error as Error).message}</p>}
         <Button className="w-full" disabled={!value.trim() || add.isPending} onClick={() => add.mutate()}>

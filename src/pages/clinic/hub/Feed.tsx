@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { FileText, Pill as PillIcon, Stethoscope, Syringe } from "lucide-react";
+import { useClinic } from "@/app/clinic-context";
 import { useData } from "@/app/providers";
 import { Pill, ProvenanceBadge, Segmented } from "@/components/kit";
+import { VisitDocActions } from "@/components/VisitDocActions";
 import type { PatientProfile } from "@/data/client";
 import { daysUntil, formatDay, localDay } from "@/lib/dates";
+import { env } from "@/lib/env";
 import { hasEnded } from "@/shared/care-engine";
 import type { HealthEntry } from "@/shared/schemas";
+import type { VisitDocInput } from "@/shared/visit-document";
 
 type Tab = "timeline" | "soap" | "meds" | "vaccines" | "docs";
 
@@ -54,9 +58,19 @@ function Timeline({ entries, highlight }: { entries: HealthEntry[]; highlight?: 
 
 const SOAP_LABEL = { subjective: "S", objective: "O", assessment: "A", plan: "P" } as const;
 
-function Soap({ visits }: { visits: PatientProfile["visits"] }) {
-  const withNotes = visits.filter((v) => v.soap);
+function Soap({ profile }: { profile: PatientProfile }) {
+  const { clinicName } = useClinic();
+  const visits = profile.visits;
+  const withNotes = visits.filter((v) => v.soap || v.summary);
   if (withNotes.length === 0) return <Empty>No SOAP notes yet. Record a visit with the scribe.</Empty>;
+  const docFor = (v: (typeof visits)[number]): VisitDocInput => ({
+    audience: "clinic",
+    clinic: { name: clinicName, phone: env.clinicPhone || undefined },
+    pet: profile.pet,
+    visit: v,
+    care: profile.care,
+    vaccines: profile.vaccines,
+  });
   return (
     <div className="space-y-4">
       {withNotes.map((v) => (
@@ -66,14 +80,19 @@ function Soap({ visits }: { visits: PatientProfile["visits"] }) {
             <span className="font-normal text-muted-foreground">{v.reason}</span>
             {v.verification === "awaiting_vet" && <Pill tone="tan">Awaiting vet</Pill>}
           </summary>
-          <dl className="mt-3 space-y-2 text-sm">
-            {(Object.keys(SOAP_LABEL) as (keyof typeof SOAP_LABEL)[]).map((k) => (
-              <div key={k} className="grid grid-cols-[1.5rem_1fr] gap-2">
-                <dt className="font-semibold text-muted-foreground">{SOAP_LABEL[k]}</dt>
-                <dd className="whitespace-pre-line">{v.soap![k] || "—"}</dd>
-              </div>
-            ))}
-          </dl>
+          {v.soap ? (
+            <dl className="mt-3 space-y-2 text-sm">
+              {(Object.keys(SOAP_LABEL) as (keyof typeof SOAP_LABEL)[]).map((k) => (
+                <div key={k} className="grid grid-cols-[1.5rem_1fr] gap-2">
+                  <dt className="font-semibold text-muted-foreground">{SOAP_LABEL[k]}</dt>
+                  <dd className="whitespace-pre-line">{v.soap![k] || "—"}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="mt-3 text-sm text-muted-foreground">{v.summary?.whatHappened.en}</p>
+          )}
+          <VisitDocActions className="mt-3" input={docFor(v)} allowPrint />
         </details>
       ))}
     </div>
@@ -171,7 +190,7 @@ export function Feed({ profile, highlight }: { profile: PatientProfile; highligh
       />
       <div role="tabpanel">
         {tab === "timeline" && <Timeline entries={profile.timeline} highlight={highlight} />}
-        {tab === "soap" && <Soap visits={profile.visits} />}
+        {tab === "soap" && <Soap profile={profile} />}
         {tab === "meds" && <Meds care={profile.care} />}
         {tab === "vaccines" && <Vaccines vaccines={profile.vaccines} />}
         {tab === "docs" && <Docs entries={profile.timeline} tests={profile.tests} />}

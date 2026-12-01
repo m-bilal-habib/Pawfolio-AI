@@ -74,12 +74,12 @@ export default function Login({ role }: { role: keyof typeof roles }) {
           <form onSubmit={submit} className="space-y-3">
             <label className="block space-y-1">
               <span className="text-xs font-medium text-muted-foreground">Email</span>
-              <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={fieldClass} />
+              <input placeholder="e.g. you@example.com" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={fieldClass} />
             </label>
             {mode === "password" && (
               <label className="block space-y-1">
                 <span className="text-xs font-medium text-muted-foreground">Password</span>
-                <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={fieldClass} />
+                <input placeholder="Your password" type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={fieldClass} />
               </label>
             )}
             {error && (

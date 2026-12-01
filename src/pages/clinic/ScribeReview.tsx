@@ -21,6 +21,13 @@ import { mmss } from "./Scribe";
 
 const Please = () => <Pill tone="warn">Please check</Pill>;
 const num = (v: string) => (v === "" ? undefined : Number(v));
+/** Example text inside each empty SOAP box, so the vet sees what belongs there. */
+const SOAP_EXAMPLE = {
+  subjective: "e.g. Owner reports limping on the right front leg for 3 days.",
+  objective: "e.g. Temp 38.6 °C, weight 24.5 kg, pain on elbow flexion.",
+  assessment: "e.g. Suspected elbow sprain.",
+  plan: "e.g. Meloxicam for 5 days, rest, X-ray, recheck in a week.",
+} as const;
 
 export default function ScribeReview() {
   const { sessionId = "" } = useParams();
@@ -31,7 +38,14 @@ export default function ScribeReview() {
   const { data: fetched, isLoading } = useQuery({
     queryKey: ["scribe", sessionId],
     queryFn: () => data.getScribeSession(sessionId),
-    refetchInterval: (q) => (q.state.data && ["uploaded", "processing"].includes(q.state.data.status) ? 3000 : false),
+    refetchInterval: (q) => {
+      const d = q.state.data;
+      if (!d) return false;
+      if (["uploaded", "processing"].includes(d.status)) return 3000;
+      // The note is ready first; the transcript is written a little later. Keep looking for it for a few minutes.
+      if (d.status === "ready" && d.draft && d.draft.transcript.length === 0 && d.updatedAt && Date.now() - Date.parse(d.updatedAt) < 4 * 60_000) return 5000;
+      return false;
+    },
   });
 
   let session = fetched;
@@ -55,6 +69,12 @@ export default function ScribeReview() {
       setPetId(session.petId ?? null);
       if (d) setOpen0(attention(d));
     }
+  }, [session, draft]);
+
+  // The transcript can arrive after the note. Add it to the working copy without counting it as an edit.
+  useEffect(() => {
+    const late = session?.draft?.transcript;
+    if (draft && late?.length && draft.transcript.length === 0) setDraft({ ...draft, transcript: late });
   }, [session, draft]);
 
   // Autosave: every edit is kept a second after you stop typing. No Save edits button.
@@ -112,9 +132,9 @@ export default function ScribeReview() {
   if (isLoading) return <PawLoader label="Opening the recording" />;
   if (!session) return <p className="p-6 text-sm text-muted-foreground">Recording not found.</p>;
 
-  // The server may stop a long AI job without writing a result. No change for 6 minutes means it is gone.
+  // A job has a 135 s budget on the server and always writes a result before it. Nothing for 3 minutes means the platform cut it off.
   const stale =
-    session.status === "processing" && !!session.updatedAt && Date.now() - Date.parse(session.updatedAt) > 6 * 60_000;
+    session.status === "processing" && !!session.updatedAt && Date.now() - Date.parse(session.updatedAt) > 3 * 60_000;
   if (stale) {
     session = { ...session, status: "failed", error: "The AI took too long and was stopped by the server. Your recording is safe." };
   }
@@ -231,7 +251,7 @@ export default function ScribeReview() {
       <Block title="SOAP note" summary={draft.soap.subjective.slice(0, 70) || "Empty"}>
         {(["subjective", "objective", "assessment", "plan"] as const).map((k) => (
           <Field key={k} label={k[0].toUpperCase() + k.slice(1)}>
-            <textarea rows={k === "assessment" ? 2 : 3} className={fieldClass} value={draft.soap[k]} onChange={(e) => upd((d) => ({ ...d, soap: { ...d.soap, [k]: e.target.value } }))} />
+            <textarea placeholder={SOAP_EXAMPLE[k]} rows={k === "assessment" ? 2 : 3} className={fieldClass} value={draft.soap[k]} onChange={(e) => upd((d) => ({ ...d, soap: { ...d.soap, [k]: e.target.value } }))} />
           </Field>
         ))}
         {!draft.soap.assessment.trim() && <p className="text-xs text-muted-foreground">The vet did not state an assessment. It stays empty; the AI does not diagnose.</p>}
@@ -239,20 +259,20 @@ export default function ScribeReview() {
 
       <Block title="Owner summary" summary={draft.visit_summary.what_happened_en.trim() ? "Written" : "Empty, please write one"} defaultOpen={open0?.summary}>
         <Field label="Purpose">
-          <input className={fieldClass} value={draft.visit_summary.purpose_one_liner} onChange={(e) => upd((d) => ({ ...d, visit_summary: { ...d.visit_summary, purpose_one_liner: e.target.value } }))} />
+          <input placeholder="e.g. Ear recheck and leg limping" className={fieldClass} value={draft.visit_summary.purpose_one_liner} onChange={(e) => upd((d) => ({ ...d, visit_summary: { ...d.visit_summary, purpose_one_liner: e.target.value } }))} />
         </Field>
         <div className="grid gap-3 md:grid-cols-2">
           <Field label="What happened (English)">
-            <textarea rows={4} className={fieldClass} value={draft.visit_summary.what_happened_en} onChange={(e) => upd((d) => ({ ...d, visit_summary: { ...d.visit_summary, what_happened_en: e.target.value } }))} />
+            <textarea placeholder={"e.g. Bruno's ear was clean. We started pain relief for his leg."} rows={4} className={fieldClass} value={draft.visit_summary.what_happened_en} onChange={(e) => upd((d) => ({ ...d, visit_summary: { ...d.visit_summary, what_happened_en: e.target.value } }))} />
           </Field>
           <Field label="What happened (اردو)">
-            <textarea dir="rtl" rows={4} className={fieldClass} value={draft.visit_summary.what_happened_ur} onChange={(e) => upd((d) => ({ ...d, visit_summary: { ...d.visit_summary, what_happened_ur: e.target.value } }))} />
+            <textarea placeholder="مثال: برونو کے کان کا معائنہ کیا گیا اور وہ صاف تھا۔" dir="rtl" rows={4} className={fieldClass} value={draft.visit_summary.what_happened_ur} onChange={(e) => upd((d) => ({ ...d, visit_summary: { ...d.visit_summary, what_happened_ur: e.target.value } }))} />
           </Field>
           <Field label="Care at home (English)">
-            <textarea rows={3} className={fieldClass} value={draft.visit_summary.home_care_en} onChange={(e) => upd((d) => ({ ...d, visit_summary: { ...d.visit_summary, home_care_en: e.target.value } }))} />
+            <textarea placeholder="e.g. Rest for 3 days. Give the tablet after food." rows={3} className={fieldClass} value={draft.visit_summary.home_care_en} onChange={(e) => upd((d) => ({ ...d, visit_summary: { ...d.visit_summary, home_care_en: e.target.value } }))} />
           </Field>
           <Field label="Care at home (اردو)">
-            <textarea dir="rtl" rows={3} className={fieldClass} value={draft.visit_summary.home_care_ur} onChange={(e) => upd((d) => ({ ...d, visit_summary: { ...d.visit_summary, home_care_ur: e.target.value } }))} />
+            <textarea placeholder="مثال: تین دن آرام کروائیں۔ دوا کھانے کے بعد دیں۔" dir="rtl" rows={3} className={fieldClass} value={draft.visit_summary.home_care_ur} onChange={(e) => upd((d) => ({ ...d, visit_summary: { ...d.visit_summary, home_care_ur: e.target.value } }))} />
           </Field>
         </div>
       </Block>
@@ -290,17 +310,17 @@ export default function ScribeReview() {
           <div className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="As said">
-                <input className={fieldClass} value={a.follow_up.raw_phrase ?? ""} onChange={(e) => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, follow_up: { ...d.extracted_actions.follow_up!, raw_phrase: e.target.value || undefined } } }))} />
+                <input placeholder="e.g. recheck in a week" className={fieldClass} value={a.follow_up.raw_phrase ?? ""} onChange={(e) => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, follow_up: { ...d.extracted_actions.follow_up!, raw_phrase: e.target.value || undefined } } }))} />
               </Field>
               <Field label="In days">
-                <input type="number" min={1} className={fieldClass} value={a.follow_up.in_days ?? ""} onChange={(e) => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, follow_up: { ...d.extracted_actions.follow_up!, in_days: num(e.target.value) } } }))} />
+                <input placeholder="e.g. 7" type="number" min={1} className={fieldClass} value={a.follow_up.in_days ?? ""} onChange={(e) => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, follow_up: { ...d.extracted_actions.follow_up!, in_days: num(e.target.value) } } }))} />
               </Field>
               <Field label="Exact date">
                 <input type="date" className={fieldClass} value={a.follow_up.explicit_date ?? ""} onChange={(e) => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, follow_up: { ...d.extracted_actions.follow_up!, explicit_date: e.target.value || undefined } } }))} />
               </Field>
             </div>
             <Field label="Reason">
-              <input className={fieldClass} value={a.follow_up.reason ?? ""} onChange={(e) => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, follow_up: { ...d.extracted_actions.follow_up!, reason: e.target.value || undefined } } }))} />
+              <input placeholder="e.g. Ear recheck" className={fieldClass} value={a.follow_up.reason ?? ""} onChange={(e) => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, follow_up: { ...d.extracted_actions.follow_up!, reason: e.target.value || undefined } } }))} />
             </Field>
             {!a.follow_up.in_days && !a.follow_up.explicit_date && <Please />}
             <button type="button" className="text-xs text-muted-foreground underline" onClick={() => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, follow_up: null } }))}>
@@ -334,18 +354,26 @@ export default function ScribeReview() {
       <Block title="Tests and alerts" summary={`${a.tests_ordered.length} tests · ${a.allergies_or_alerts.length} alerts`}>
         <ListEditor
           label="Tests ordered"
+          example="e.g. X-ray, right front leg"
           items={a.tests_ordered.map((t) => t.name)}
           onChange={(items) => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, tests_ordered: items.map((name) => ({ name })) } }))}
         />
         <ListEditor
           label="Allergies and alerts"
+          example="e.g. Allergic to penicillin"
           items={a.allergies_or_alerts}
           onChange={(items) => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, allergies_or_alerts: items } }))}
         />
       </Block>
 
       <details className="rounded-2xl border bg-card p-4">
-        <summary className="cursor-pointer font-semibold">Transcript ({draft.transcript.length} turns)</summary>
+        <summary className="cursor-pointer font-semibold">
+          {draft.transcript.length > 0
+            ? `Transcript (${draft.transcript.length} turns)`
+            : session.updatedAt && Date.now() - Date.parse(session.updatedAt) < 4 * 60_000
+              ? "Transcript (still being written…)"
+              : "Transcript (not available)"}
+        </summary>
         <div className="mt-3 space-y-2 text-sm">
           {draft.transcript.map((t, i) => (
             <div key={i} className="flex gap-3">
@@ -537,10 +565,10 @@ function MedicineRow({ m, onChange, onRemove }: { m: ScribeMedication; onChange:
   return (
     <div className="space-y-2 rounded-xl border p-3">
       <div className="grid gap-2 sm:grid-cols-[1.4fr_1fr_6rem_6rem]">
-        <input aria-label="Medicine" placeholder="Name" className={fieldClass} value={m.name} onChange={(e) => onChange({ ...m, name: e.target.value })} />
-        <input aria-label="Dose" placeholder="Dose" className={fieldClass} value={m.dose_text ?? ""} onChange={(e) => onChange({ ...m, dose_text: e.target.value || undefined })} />
-        <input aria-label="Times per day" type="number" min={1} placeholder="Per day" className={fieldClass} value={m.times_per_day ?? ""} onChange={(e) => onChange({ ...m, times_per_day: num(e.target.value) })} />
-        <input aria-label="Days" type="number" min={1} placeholder="Days" className={fieldClass} value={m.duration_days ?? ""} onChange={(e) => onChange({ ...m, duration_days: num(e.target.value) })} />
+        <input aria-label="Medicine" placeholder="e.g. Amoxicillin" className={fieldClass} value={m.name} onChange={(e) => onChange({ ...m, name: e.target.value })} />
+        <input aria-label="Dose" placeholder="e.g. 1 tablet" className={fieldClass} value={m.dose_text ?? ""} onChange={(e) => onChange({ ...m, dose_text: e.target.value || undefined })} />
+        <input aria-label="Times per day" type="number" min={1} placeholder="e.g. 2" className={fieldClass} value={m.times_per_day ?? ""} onChange={(e) => onChange({ ...m, times_per_day: num(e.target.value) })} />
+        <input aria-label="Days" type="number" min={1} placeholder="e.g. 7" className={fieldClass} value={m.duration_days ?? ""} onChange={(e) => onChange({ ...m, duration_days: num(e.target.value) })} />
       </div>
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <label className="flex items-center gap-1.5">
@@ -561,13 +589,13 @@ function MedicineRow({ m, onChange, onRemove }: { m: ScribeMedication; onChange:
 function VaccineRow({ v, onChange, onRemove }: { v: ScribeVaccination; onChange: (v: ScribeVaccination) => void; onRemove: () => void }) {
   return (
     <div className="grid items-center gap-2 sm:grid-cols-[1.4fr_1.2fr_7rem_auto]">
-      <input aria-label="Vaccine" placeholder="Name" className={fieldClass} value={v.vaccine_name} onChange={(e) => onChange({ ...v, vaccine_name: e.target.value })} />
+      <input aria-label="Vaccine" placeholder="e.g. Rabies" className={fieldClass} value={v.vaccine_name} onChange={(e) => onChange({ ...v, vaccine_name: e.target.value })} />
       <select aria-label="Status" className={fieldClass} value={v.status} onChange={(e) => onChange({ ...v, status: e.target.value as ScribeVaccination["status"] })}>
         <option value="administered_today">Given today</option>
         <option value="mentioned_history">Past history</option>
         <option value="due_soon">Due soon</option>
       </select>
-      <input aria-label="Next due in days" type="number" min={1} placeholder="Due in days" className={fieldClass} value={v.next_due_in_days ?? ""} onChange={(e) => onChange({ ...v, next_due_in_days: num(e.target.value) })} />
+      <input aria-label="Next due in days" type="number" min={1} placeholder="e.g. 365" className={fieldClass} value={v.next_due_in_days ?? ""} onChange={(e) => onChange({ ...v, next_due_in_days: num(e.target.value) })} />
       <div className="flex items-center gap-2">
         {v.status === "administered_today" && !v.next_due_in_days && !v.next_due_date && <Please />}
         <button type="button" aria-label="Remove vaccine" onClick={onRemove} className="p-1.5 text-muted-foreground hover:text-foreground">
@@ -578,7 +606,7 @@ function VaccineRow({ v, onChange, onRemove }: { v: ScribeVaccination; onChange:
   );
 }
 
-function ListEditor({ label, items, onChange }: { label: string; items: string[]; onChange: (items: string[]) => void }) {
+function ListEditor({ label, items, onChange, example }: { label: string; items: string[]; onChange: (items: string[]) => void; example: string }) {
   const [value, setValue] = useState("");
   return (
     <div className="space-y-2">
@@ -604,7 +632,7 @@ function ListEditor({ label, items, onChange }: { label: string; items: string[]
           }
         }}
       >
-        <input className={fieldClass} placeholder="Add" value={value} onChange={(e) => setValue(e.target.value)} />
+        <input className={fieldClass} placeholder={example} aria-label={label} value={value} onChange={(e) => setValue(e.target.value)} />
         <Button type="submit" variant="soft">Add</Button>
       </form>
     </div>

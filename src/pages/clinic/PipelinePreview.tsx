@@ -82,7 +82,7 @@ function PatientPicker({
         <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" aria-hidden />
         <input
           className={cn(fieldClass, "pl-9")}
-          placeholder="Search owner phone or pet name"
+          placeholder="e.g. 0300 1234567 or Bruno"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           inputMode={looksLikePhone(q) ? "tel" : "text"}
@@ -109,7 +109,7 @@ function PatientPicker({
 
       <div className="space-y-3 rounded-xl bg-secondary p-3">
         <div className="text-xs font-medium text-muted-foreground">New patient</div>
-        <input className={fieldClass} placeholder="Pet name" aria-label="Pet name" value={np.name} onChange={(e) => setNp({ ...np, name: e.target.value })} />
+        <input className={fieldClass} placeholder="e.g. Bruno" aria-label="Pet name" value={np.name} onChange={(e) => setNp({ ...np, name: e.target.value })} />
         <div className="flex flex-wrap gap-2" role="group" aria-label="Species">
           {species.map((s) => (
             <button
@@ -123,9 +123,9 @@ function PatientPicker({
             </button>
           ))}
         </div>
-        <input className={fieldClass} placeholder="Owner phone" aria-label="Owner phone" inputMode="tel" autoComplete="tel" value={np.ownerPhone} onChange={(e) => setNp({ ...np, ownerPhone: e.target.value })} />
+        <input className={fieldClass} placeholder="e.g. 0300 1234567" aria-label="Owner phone" inputMode="tel" autoComplete="tel" value={np.ownerPhone} onChange={(e) => setNp({ ...np, ownerPhone: e.target.value })} />
         {showOwner ? (
-          <input className={fieldClass} placeholder="Owner name" aria-label="Owner name" value={np.ownerName} onChange={(e) => setNp({ ...np, ownerName: e.target.value })} />
+          <input className={fieldClass} placeholder="e.g. Ayesha Khan" aria-label="Owner name" value={np.ownerName} onChange={(e) => setNp({ ...np, ownerName: e.target.value })} />
         ) : (
           <button type="button" onClick={() => setShowOwner(true)} className="text-xs font-medium underline">+ Add owner name</button>
         )}

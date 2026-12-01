@@ -203,7 +203,7 @@ function AddEntrySheet({ open, onClose }: { open: boolean; onClose: () => void }
           </select>
         </Field>
         <Field label="Name" error={form.formState.errors.title?.message}>
-          <input className={fieldClass} {...form.register("title")} />
+          <input placeholder={kind === "vaccine" ? "e.g. Rabies" : kind === "medicine" ? "e.g. Amoxicillin" : kind === "visit" ? "e.g. Ear checkup" : "e.g. Blood test report"} className={fieldClass} {...form.register("title")} />
         </Field>
         <Field label="Date" error={form.formState.errors.occurredOn?.message}>
           <input type="date" className={fieldClass} {...form.register("occurredOn")} />
@@ -214,7 +214,7 @@ function AddEntrySheet({ open, onClose }: { open: boolean; onClose: () => void }
           </Field>
         )}
         <Field label="Note (optional)">
-          <input className={fieldClass} {...form.register("detail")} />
+          <input placeholder="e.g. Given at City Vet, booster in 1 year" className={fieldClass} {...form.register("detail")} />
         </Field>
         <Field label="Photo or PDF (optional)">
           <input type="file" accept="image/*,application/pdf" className={fieldClass} onChange={(e) => void onFile(e.target.files?.[0])} />

@@ -56,7 +56,7 @@ function FindPatient({ onPick }: { onPick: (p: Pet) => void }) {
     <section className="max-w-xl space-y-4 p-6">
       <h1 className="text-lg font-semibold">Quick Visit</h1>
       <Field label="Owner phone or pet name">
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} className={fieldClass} placeholder="0300…" />
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} className={fieldClass} placeholder="e.g. 0300 1234567" />
       </Field>
       <div className="space-y-2">
         {results.map((p) => (
@@ -228,7 +228,7 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
           {draft && (
             <>
               <Field label="Summary for the owner">
-                <textarea rows={3} className={fieldClass} value={draft.whatHappened} onChange={(e) => patch({ whatHappened: e.target.value })} />
+                <textarea placeholder="e.g. Ear infection cleaned, started antibiotic drops" rows={3} className={fieldClass} value={draft.whatHappened} onChange={(e) => patch({ whatHappened: e.target.value })} />
               </Field>
 
               <div className="space-y-2">
@@ -250,7 +250,7 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
                 <div className="text-xs font-medium text-muted-foreground">Vaccines</div>
                 {draft.vaccines.map((v, i) => (
                   <div key={i} className="flex gap-2">
-                    <input aria-label="Vaccine" className={fieldClass} value={v.name} onChange={(e) => patch({ vaccines: draft.vaccines.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
+                    <input placeholder="e.g. Rabies" aria-label="Vaccine" className={fieldClass} value={v.name} onChange={(e) => patch({ vaccines: draft.vaccines.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
                     <input aria-label="Next due" type="date" className={`${fieldClass} w-40`} value={v.dueOn ?? ""} onChange={(e) => patch({ vaccines: draft.vaccines.map((x, j) => (j === i ? { ...x, dueOn: e.target.value || undefined } : x)) })} />
                     <button aria-label="Remove vaccine" onClick={() => patch({ vaccines: draft.vaccines.filter((_, j) => j !== i) })} className="p-2"><Trash2 className="size-4" /></button>
                   </div>
@@ -262,14 +262,14 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
 
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Weight (kg)">
-                  <input type="number" step="0.1" className={fieldClass} value={draft.weightKg ?? ""} onChange={(e) => patch({ weightKg: e.target.value ? Number(e.target.value) : undefined })} />
+                  <input placeholder="e.g. 24.5" type="number" step="0.1" className={fieldClass} value={draft.weightKg ?? ""} onChange={(e) => patch({ weightKg: e.target.value ? Number(e.target.value) : undefined })} />
                 </Field>
                 <Field label="Next visit">
                   <input type="date" className={fieldClass} value={draft.nextVisitOn ?? ""} onChange={(e) => patch({ nextVisitOn: e.target.value || undefined })} />
                 </Field>
               </div>
               <Field label="Care at home (one per line)">
-                <textarea rows={3} className={fieldClass} value={draft.homeCare.join("\n")} onChange={(e) => patch({ homeCare: e.target.value.split("\n").filter((l) => l.trim()) })} />
+                <textarea placeholder={"e.g. Keep the ear dry\nGive the tablet after food (one per line)"} rows={3} className={fieldClass} value={draft.homeCare.join("\n")} onChange={(e) => patch({ homeCare: e.target.value.split("\n").filter((l) => l.trim()) })} />
               </Field>
 
               {warnings.length > 0 && (
@@ -294,15 +294,15 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
 function MedicineRow({ m, onChange, onRemove }: { m: DraftMedicine; onChange: (m: DraftMedicine) => void; onRemove: () => void }) {
   return (
     <div className="grid grid-cols-[1fr_5.5rem_1fr_4.5rem_auto] gap-2">
-      <input aria-label="Medicine" placeholder="Name" className={fieldClass} value={m.name} onChange={(e) => onChange({ ...m, name: e.target.value })} />
-      <input aria-label="Dose" placeholder="Dose" className={fieldClass} value={m.dose ?? ""} onChange={(e) => onChange({ ...m, dose: e.target.value || undefined })} />
+      <input aria-label="Medicine" placeholder="e.g. Amoxicillin" className={fieldClass} value={m.name} onChange={(e) => onChange({ ...m, name: e.target.value })} />
+      <input aria-label="Dose" placeholder="e.g. 1 tablet" className={fieldClass} value={m.dose ?? ""} onChange={(e) => onChange({ ...m, dose: e.target.value || undefined })} />
       <select aria-label="How often" className={fieldClass} value={m.frequency ?? ""} onChange={(e) => onChange({ ...m, frequency: (e.target.value || undefined) as Frequency | undefined })}>
         <option value="">How often</option>
         {freqs.map((f) => (
           <option key={f.value} value={f.value}>{f.label}</option>
         ))}
       </select>
-      <input aria-label="Days" type="number" min={1} placeholder="Days" className={fieldClass} value={m.durationDays ?? ""} onChange={(e) => onChange({ ...m, durationDays: e.target.value ? Number(e.target.value) : undefined })} />
+      <input aria-label="Days" type="number" min={1} placeholder="e.g. 7" className={fieldClass} value={m.durationDays ?? ""} onChange={(e) => onChange({ ...m, durationDays: e.target.value ? Number(e.target.value) : undefined })} />
       <button aria-label="Remove medicine" onClick={onRemove} className="p-2"><Trash2 className="size-4" /></button>
     </div>
   );

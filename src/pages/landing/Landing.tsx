@@ -1124,7 +1124,7 @@ function Contact() {
                 <input
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Your name"
+                  placeholder="e.g. Ayesha Khan"
                   className={field}
                 />
                 {errors.name && <p className="mt-1.5 text-xs font-semibold text-lp-error">{errors.name}</p>}
@@ -1134,7 +1134,7 @@ function Contact() {
                   type="email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder="Email address"
+                  placeholder="e.g. ayesha@example.com"
                   className={field}
                 />
                 {errors.email && <p className="mt-1.5 text-xs font-semibold text-lp-error">{errors.email}</p>}
@@ -1144,7 +1144,7 @@ function Contact() {
                   rows={5}
                   value={form.message}
                   onChange={(e) => setForm({ ...form, message: e.target.value })}
-                  placeholder="Tell us about your clinic or your pet"
+                  placeholder="e.g. We run a small clinic in Lahore and want to try the scribe."
                   className={`${field} resize-none`}
                 />
                 {errors.message && (

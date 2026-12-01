@@ -57,7 +57,7 @@ export function PatientForm({
   return (
     <form onSubmit={handleSubmit((v) => create.mutate(v))} className="space-y-3">
       <Field label="Owner phone" error={formState.errors.ownerPhone?.message}>
-        <input inputMode="tel" autoComplete="off" className={fieldClass} {...register("ownerPhone")} />
+        <input placeholder="e.g. 0300 1234567" inputMode="tel" autoComplete="off" className={fieldClass} {...register("ownerPhone")} />
       </Field>
       {dupes.length > 0 && (
         <div className="space-y-1.5 rounded-lg bg-warn/20 p-3 text-xs">
@@ -76,7 +76,7 @@ export function PatientForm({
         </div>
       )}
       <Field label="Pet name" error={formState.errors.name?.message}>
-        <input className={fieldClass} {...register("name")} />
+        <input placeholder="e.g. Bruno" className={fieldClass} {...register("name")} />
       </Field>
       <Field label="Species">
         <select className={fieldClass} {...register("species")}>
@@ -86,7 +86,7 @@ export function PatientForm({
         </select>
       </Field>
       <Field label="Owner name (optional)">
-        <input className={fieldClass} {...register("ownerName")} />
+        <input placeholder="e.g. Ayesha Khan" className={fieldClass} {...register("ownerName")} />
       </Field>
       {create.error && <p className="text-xs text-destructive">{(create.error as Error).message}</p>}
       <Button type="submit" className="w-full" disabled={create.isPending}>

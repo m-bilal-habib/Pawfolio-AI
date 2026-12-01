@@ -12,6 +12,15 @@ import type { Pet } from "@/shared/schemas";
 
 const SPECIES: Pet["species"][] = ["dog", "cat", "bird", "rabbit", "other"];
 
+/** Shown inside the empty field so nobody has to guess what goes there. */
+const NUDGE_EXAMPLE: Partial<Record<MissingField["key"], string>> = {
+  ownerPhone: "e.g. 0300 1234567",
+  ownerName: "e.g. Ayesha Khan",
+  breed: "e.g. Labrador Retriever",
+  birthDate: "e.g. 3 years 4 months",
+  microchip: "e.g. 985112345678901",
+};
+
 function Choice<T extends string | boolean>({ value, options, onChange }: { value: T | undefined | null; options: { v: T; label: string }[]; onChange: (v: T) => void }) {
   return (
     <div className="flex flex-wrap gap-2">
@@ -88,7 +97,7 @@ export function MissingNudges({ pet }: { pet: Pet }) {
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && textSave(open)}
-                placeholder={open === "birthDate" ? "e.g. 3 years 4 months" : missing.find((m) => m.key === open)?.label}
+                placeholder={NUDGE_EXAMPLE[open] ?? "e.g. Bruno"}
                 inputMode={open === "ownerPhone" ? "tel" : "text"}
                 aria-label={missing.find((m) => m.key === open)?.label}
               />
@@ -102,7 +111,7 @@ export function MissingNudges({ pet }: { pet: Pet }) {
   );
 }
 
-function ListField({ label, items, onChange, disabled }: { label: string; items: string[]; onChange: (v: string[]) => void; disabled?: boolean }) {
+function ListField({ label, items, onChange, disabled, example }: { label: string; items: string[]; onChange: (v: string[]) => void; disabled?: boolean; example: string }) {
   const [v, setV] = useState("");
   const add = () => {
     if (v.trim()) {
@@ -124,7 +133,7 @@ function ListField({ label, items, onChange, disabled }: { label: string; items:
       </div>
       {!disabled && (
         <div className="flex gap-2">
-          <input className={fieldClass} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} placeholder="Add" aria-label={`Add to ${label}`} />
+          <input className={fieldClass} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} placeholder={example} aria-label={`Add to ${label}`} />
           <Button type="button" variant="soft" onClick={add}>Add</Button>
         </div>
       )}
@@ -184,10 +193,10 @@ export function EditPetSheet({ pet, open, onClose }: { pet: Pet; open: boolean; 
   return (
     <Sheet open={open} onClose={onClose} title={`Edit ${pet.name}`}>
       <div className="space-y-4">
-        <Field label="Name"><input className={fieldClass} value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
+        <Field label="Name"><input placeholder="e.g. Bruno" className={fieldClass} value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
         <div className="space-y-1"><div className="text-xs font-medium text-muted-foreground">Species</div>
           <Choice value={f.species} options={SPECIES.map((s) => ({ v: s, label: s[0].toUpperCase() + s.slice(1) }))} onChange={(v) => set("species", v)} /></div>
-        <Field label="Breed"><input className={fieldClass} value={f.breed} onChange={(e) => set("breed", e.target.value)} /></Field>
+        <Field label="Breed"><input placeholder="e.g. Labrador Retriever" className={fieldClass} value={f.breed} onChange={(e) => set("breed", e.target.value)} /></Field>
         <div className="space-y-1"><div className="text-xs font-medium text-muted-foreground">Sex</div>
           <Choice value={f.sex} options={[{ v: "male", label: "Male" }, { v: "female", label: "Female" }]} onChange={(v) => set("sex", v)} /></div>
         <div className="space-y-1"><div className="text-xs font-medium text-muted-foreground">Neutered / spayed</div>
@@ -196,22 +205,22 @@ export function EditPetSheet({ pet, open, onClose }: { pet: Pet; open: boolean; 
           <input className={fieldClass} placeholder="e.g. 3 years 4 months" value={f.ageText} onChange={(e) => set("ageText", e.target.value)} />
           {f.ageText.trim() && <span className="block text-xs text-muted-foreground">{age ? `Born about ${age.birthDate}` : "Could not read that age."}</span>}
         </Field>
-        <Field label="Colour or markings"><input className={fieldClass} value={f.colorMarkings} onChange={(e) => set("colorMarkings", e.target.value)} /></Field>
-        <Field label="Microchip"><input className={fieldClass} value={f.microchip} onChange={(e) => set("microchip", e.target.value)} /></Field>
+        <Field label="Colour or markings"><input placeholder="e.g. Golden with a white chest" className={fieldClass} value={f.colorMarkings} onChange={(e) => set("colorMarkings", e.target.value)} /></Field>
+        <Field label="Microchip"><input placeholder="e.g. 985112345678901" className={fieldClass} value={f.microchip} onChange={(e) => set("microchip", e.target.value)} /></Field>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Owner name"><input className={fieldClass} value={f.ownerName} onChange={(e) => set("ownerName", e.target.value)} /></Field>
-          <Field label="Owner phone"><input className={fieldClass} inputMode="tel" value={f.ownerPhone} onChange={(e) => set("ownerPhone", e.target.value)} /></Field>
+          <Field label="Owner name"><input placeholder="e.g. Ayesha Khan" className={fieldClass} value={f.ownerName} onChange={(e) => set("ownerName", e.target.value)} /></Field>
+          <Field label="Owner phone"><input placeholder="e.g. 0300 1234567" className={fieldClass} inputMode="tel" value={f.ownerPhone} onChange={(e) => set("ownerPhone", e.target.value)} /></Field>
         </div>
-        <Field label="WhatsApp (if different from the phone)"><input className={fieldClass} inputMode="tel" value={f.ownerWhatsapp} onChange={(e) => set("ownerWhatsapp", e.target.value)} /></Field>
+        <Field label="WhatsApp (if different from the phone)"><input placeholder="e.g. 0300 1234567" className={fieldClass} inputMode="tel" value={f.ownerWhatsapp} onChange={(e) => set("ownerWhatsapp", e.target.value)} /></Field>
 
         <div className="space-y-3 rounded-xl border p-3">
           <div className="text-sm font-semibold">Safety</div>
           {!isVet && <p className="text-xs text-muted-foreground">Only a vet can change allergies and conditions.</p>}
-          <ListField label="Allergies" items={f.allergies} disabled={!isVet} onChange={(v) => set("allergies", v)} />
+          <ListField label="Allergies" example="e.g. Penicillin" items={f.allergies} disabled={!isVet} onChange={(v) => set("allergies", v)} />
           {isVet && f.allergies.length === 0 && (
             <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={f.reviewed} onChange={(e) => set("reviewed", e.target.checked)} /> No known allergies (checked with the owner)</label>
           )}
-          <ListField label="Chronic conditions" items={f.conditions} disabled={!isVet} onChange={(v) => set("conditions", v)} />
+          <ListField label="Chronic conditions" example="e.g. Diabetes" items={f.conditions} disabled={!isVet} onChange={(v) => set("conditions", v)} />
         </div>
 
         {save.error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{(save.error as Error).message}</p>}

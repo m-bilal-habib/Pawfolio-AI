@@ -23,14 +23,20 @@ export class GeminiError extends Error {
   }
 }
 
-/** Model pool: GEMINI_MODEL (or GEMINI_MODELS, comma separated) first, then known defaults. Google retires names, so we fall through. */
+/**
+ * Model priority, in this order: 3.8 Flash first; when its quota is used up, 3.6 Flash; then 4 Hydrogen as the last resort.
+ * GEMINI_MODEL / GEMINI_MODELS (comma separated) only ADD models after these, so an old secret can never change the order.
+ * Google retires names, so a name that stops working falls through to the next one (and finally to model discovery).
+ */
+export const MODEL_PRIORITY = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-4-hydrogen"];
+
 export function geminiModels(): string[] {
-  const configured = [Deno.env.get("GEMINI_MODELS") ?? "", Deno.env.get("GEMINI_MODEL") ?? ""]
+  const extra = [Deno.env.get("GEMINI_MODELS") ?? "", Deno.env.get("GEMINI_MODEL") ?? ""]
     .join(",")
     .split(/[,\n\r;]+/)
     .map((m) => m.trim().replace(/^models\//, ""))
     .filter(Boolean);
-  return [...new Set([...configured, "gemini-3.8-flash", "gemini-2.5-flash"])];
+  return [...new Set([...MODEL_PRIORITY, ...extra])];
 }
 
 /** The model name itself is the problem (retired, unknown, or not available to this account). */

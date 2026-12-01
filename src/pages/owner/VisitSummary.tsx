@@ -1,11 +1,15 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, CalendarClock, ListChecks } from "lucide-react";
 import { useData } from "@/app/providers";
+import { usePet } from "@/app/pet-context";
 import { Button, Card, ClinicContact, Segmented } from "@/components/kit";
+import { VisitDocActions } from "@/components/VisitDocActions";
 import { daysUntil, formatDay, localDay } from "@/lib/dates";
+import { env } from "@/lib/env";
 import { cn } from "@/lib/utils";
+import type { VisitDocInput } from "@/shared/visit-document";
 
 const remindKey = (id: string) => `pawfolio.nextVisitReminder.${id}`;
 function readRemind(id: string): boolean {
@@ -24,11 +28,21 @@ export default function VisitSummary() {
 
   const { data: visit, isLoading } = useQuery({ queryKey: ["visit", visitId], queryFn: () => data.getVisit(visitId) });
   const petId = visit?.petId;
+  const { pet } = usePet();
   const { data: care = [] } = useQuery({
     queryKey: ["care", petId],
     queryFn: () => data.listCareItems(petId!),
     enabled: !!petId,
   });
+  const { data: vaccines = [] } = useQuery({
+    queryKey: ["timeline", petId, "vaccine"],
+    queryFn: () => data.timeline(petId!, ["vaccine"]),
+    enabled: !!petId,
+  });
+  const docInput = useMemo<VisitDocInput | null>(
+    () => (visit && visit.summary && pet.id === visit.petId ? { audience: "owner", clinic: { name: env.clinicName, phone: env.clinicPhone || undefined }, pet, visit, care, vaccines } : null),
+    [visit, pet, care, vaccines],
+  );
 
   if (isLoading) return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
   const summary = visit?.summary;
@@ -63,6 +77,7 @@ export default function VisitSummary() {
         <h1 className="text-xl font-semibold">{visit.reason ?? "Visit"}</h1>
         <p className="text-sm text-muted-foreground">{formatDay(localDay(new Date(summary.savedAt ?? visit.createdAt)))}</p>
       </div>
+      {docInput && <VisitDocActions input={docInput} />}
 
       <Card className="space-y-3">
         <div className="flex items-center justify-between">
