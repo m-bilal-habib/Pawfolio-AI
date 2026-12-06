@@ -1,0 +1,47 @@
+import { useRouter } from 'expo-router';
+import { StyleSheet, Text, View } from 'react-native';
+import { Avatar, Btn, Card, EmptyState, Pill, Screen, ScreenHeader } from '../../components/ui';
+import { ageText, fmtShort, fromISO } from '../../dates';
+import { fmtWeight, useData } from '../../store';
+import { Palette, useStyles } from '../../theme';
+
+export default function PetsScreen() {
+  const styles = useStyles(makeStyles);
+  const router = useRouter();
+  const { pets, activePetId, setActivePetId, nextVisitFor, settings } = useData();
+  return (
+    <Screen header={<ScreenHeader title="My pets" subtitle="Tap a pet to see the full profile" back right={<Btn label="Add" icon="add" small onPress={() => router.push('/more/pet-edit')} />} />}>
+      {pets.length === 0 && <Card tone="sand"><EmptyState emoji="🐾" title="No pets yet" text="Add your first pet to start tracking medicines, visits and records." action={{ label: 'Add a pet', onPress: () => router.push('/more/pet-edit') }} /></Card>}
+      {pets.map((p, i) => {
+        const nv = nextVisitFor(p.id);
+        return (
+          <Card key={p.id} delay={i * 80} onPress={() => router.push(`/more/pet/${p.id}`)} style={{ gap: 14 }}>
+            <View style={styles.row}>
+              <Avatar pet={p} size={64} />
+              <View style={styles.flex}>
+                <Text style={styles.name}>{p.name}</Text>
+                <Text style={styles.sub}>{p.breed} · {ageText(p.birthISO)}</Text>
+                <Text style={styles.sub}>{p.sex} · {fmtWeight(p.weightKg, settings.units)}</Text>
+              </View>
+              {p.id === activePetId ? <Pill tone="sage" label="Showing now" /> : <Btn label="Switch" small variant="secondary" onPress={() => setActivePetId(p.id)} />}
+            </View>
+            <View style={styles.pillRow}>
+              <Pill icon="medkit-outline" label={`${p.doses.length} ${p.doses.length === 1 ? 'medicine' : 'medicines'}`} />
+              <Pill icon="calendar-outline" label={nv ? `Visit ${fmtShort(fromISO(nv.dateISO))}` : 'No visit booked'} />
+            </View>
+          </Card>
+        );
+      })}
+      <Btn label="Add another pet" icon="add-circle-outline" variant="secondary" onPress={() => router.push('/more/pet-edit')} />
+    </Screen>
+  );
+}
+
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    flex: { flex: 1 },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+    name: { fontSize: 20, fontWeight: '800', color: colors.text },
+    sub: { fontSize: 13.5, fontWeight: '600', color: colors.muted, marginTop: 2 },
+    pillRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  });

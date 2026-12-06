@@ -1,0 +1,338 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { FadeIn } from '../components/FadeIn';
+import { PawAssistant } from '../components/PawAssistant';
+import { PawPrints } from '../components/PawPrints';
+import { callClinic, QuickNoteSheet } from '../components/PreVisit';
+import { getActivityType } from '../components/ScheduleModals';
+import { ProgressBar } from '../components/ui';
+import { diffDays, fmtShort, fromISO, relativeDay, startOfToday, timeToMinutes } from '../dates';
+import { useToast } from '../feedback';
+import { shadow, TrustLabel } from '../pawfolio';
+import { useProfile } from '../profile';
+import { Pet, useData } from '../store';
+import { Palette, useStyles, useTheme } from '../theme';
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export default function TodayScreen() {
+  const styles = useStyles(makeStyles);
+  const { colors } = useTheme();
+  const router = useRouter();
+  const toast = useToast();
+  const { profile } = useProfile();
+  const data = useData();
+  const { pets, activePetId, setActivePetId, dosesFor, doseLog, doseKey, logDose, tasksOn, completedMap, toggleTask, nextVisitFor, vaccines, streakFor, unreadCount, settings, todayISO, checkIn } = data;
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [interactionTick, setInteractionTick] = useState(0);
+  const [isScrolling, setIsScrolling] = useState(false);
+  const markInteraction = () => setInteractionTick((n) => n + 1);
+
+  const simple = settings.simpleMode;
+  const pet = pets.find((p) => p.id === activePetId) ?? pets[0];
+  const today = startOfToday();
+
+  if (!pet) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={{ padding: 30, alignItems: 'center', gap: 14 }}>
+          <Text style={{ fontSize: 60 }}>🐾</Text>
+          <Text style={styles.nextTitle}>Add your first pet</Text>
+          <Pressable style={[styles.btn, styles.btnGiven, { alignSelf: 'stretch' }]} onPress={() => router.push('/more/pet-edit')}>
+            <Text style={styles.btnGivenText}>Add a pet</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const allDoses = dosesFor(pet.id).filter((d) => !d.startISO || d.startISO <= todayISO);
+  const logged = (id: string) => doseLog[doseKey(id)];
+  const pending = allDoses.filter((d) => !logged(d.id));
+  const nextDose = pending[0];
+  const later = pending.slice(1);
+  const done = allDoses.filter((d) => logged(d.id));
+  const hasPending = (p: Pet) => dosesFor(p.id).some((d) => (!d.startISO || d.startISO <= todayISO) && !doseLog[doseKey(d.id)]);
+
+  const tasks = tasksOn(pet.id, today).sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
+  const taskDone = (id: string) => !!completedMap[`${todayISO}-${id}`];
+  const tasksLeft = tasks.filter((t) => !taskDone(t.id));
+  const nextTask = tasksLeft[0];
+  const nv = nextVisitFor(pet.id);
+  const visitToday = nv && nv.dateISO === todayISO ? nv : undefined;
+  const dueVax = vaccines.filter((v) => v.petId === pet.id && v.nextDueISO && diffDays(fromISO(v.nextDueISO), today) <= 14);
+  const streak = streakFor(pet.id);
+
+  const log = (id: string, value: 'given' | 'skipped') => {
+    const ok = logDose(id, value);
+    if (ok) toast(value === 'given' ? 'Logged ✓ Given' : 'Logged: skipped');
+    else toast('Already logged. Each dose is logged once.');
+  };
+
+  const subtitle =
+    allDoses.length === 0 && tasks.length === 0
+      ? `Nothing planned today for ${pet.name}`
+      : pending.length === 0 && tasksLeft.length === 0
+        ? `${pet.name} is all done for today ✓`
+        : [pending.length ? `${pending.length} ${pending.length === 1 ? 'dose' : 'doses'}` : '', tasksLeft.length ? `${tasksLeft.length} ${tasksLeft.length === 1 ? 'task' : 'tasks'}` : ''].filter(Boolean).join(' and ') + ` left for ${pet.name}`;
+
+  // Which big card to show: a dose first, then a visit today, then the next routine task
+  const hero = nextDose ? 'dose' : visitToday ? 'visit' : nextTask ? 'task' : 'done';
+  const big = simple ? styles.bigText : null;
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <PawPrints />
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        onTouchStart={markInteraction}
+        onScrollBeginDrag={() => { setIsScrolling(true); markInteraction(); }}
+        onScrollEndDrag={() => setIsScrolling(false)}
+        onMomentumScrollEnd={() => setIsScrolling(false)}
+      >
+        {/* ---------- Header ---------- */}
+        <FadeIn>
+          <View style={styles.header}>
+            <Pressable style={styles.avatar} onPress={() => router.push('/profile')} accessibilityRole="button" accessibilityLabel="Open profile and settings">
+              {profile.photoUri ? <Image source={{ uri: profile.photoUri }} style={styles.avatarPhoto} /> : <Text style={styles.avatarEmoji}>{profile.avatarEmoji}</Text>}
+            </Pressable>
+            <View style={styles.headerText}>
+              <Text style={styles.hello}>Hello {profile.name}! 👋</Text>
+              <Text style={styles.subtitle}>{subtitle}</Text>
+            </View>
+            <Pressable style={styles.bell} onPress={() => router.push('/more/notifications')} accessibilityRole="button" accessibilityLabel="Notifications">
+              <Ionicons name="notifications-outline" size={22} color={colors.text} />
+              {unreadCount > 0 && <View style={styles.bellDot} />}
+            </Pressable>
+          </View>
+        </FadeIn>
+
+        {/* ---------- Pet chips ---------- */}
+        <FadeIn delay={80}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+            {pets.map((p) => {
+              const active = p.id === pet.id;
+              const showDot = !active && hasPending(p);
+              return (
+                <Pressable key={p.id} onPress={() => (active ? router.push(`/more/pet/${p.id}`) : setActivePetId(p.id))} style={[styles.chip, active && styles.chipActive]} accessibilityRole="button" accessibilityLabel={active ? `${p.name} profile` : `Show ${p.name}`}>
+                  {p.photoUri ? <Image source={{ uri: p.photoUri }} style={styles.chipPhoto} /> : <Text style={styles.chipEmoji}>{p.emoji}</Text>}
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{p.name}</Text>
+                  {active && <Ionicons name="chevron-forward" size={14} color={colors.onPrimary} />}
+                  {showDot && <View style={styles.dot} />}
+                </Pressable>
+              );
+            })}
+            <Pressable style={styles.chipAdd} onPress={() => router.push('/more/pet-edit')} accessibilityRole="button" accessibilityLabel="Add a pet">
+              <Ionicons name="add" size={22} color={colors.text} />
+            </Pressable>
+          </ScrollView>
+        </FadeIn>
+
+        {/* ---------- Main card ---------- */}
+        <FadeIn key={`${pet.id}-${hero}-${nextDose?.id ?? nextTask?.id ?? ''}`} delay={140}>
+          {hero === 'dose' && nextDose ? (
+            <View style={[styles.card, styles.nextCard]}>
+              <View style={styles.timePill}><Text style={styles.timePillText}>⏰ Next action · {nextDose.time}</Text></View>
+              <Text style={[styles.nextTitle, big]}>{pet.name}'s {nextDose.label}</Text>
+              <Text style={[styles.medicine, big]}>💊 {nextDose.medicine}</Text>
+              <Text style={[styles.detail, simple && { fontSize: 17 }]}>{nextDose.detail}</Text>
+              <TrustLabel verified={nextDose.source === 'vet'} ownerText="Set by you · not verified" />
+              <View style={styles.btnRow}>
+                <Pressable style={({ pressed }) => [styles.btn, styles.btnGiven, simple && styles.btnBig, pressed && styles.pressed]} onPress={() => log(nextDose.id, 'given')} accessibilityRole="button">
+                  <Text style={[styles.btnGivenText, simple && { fontSize: 20 }]}>✓ Given</Text>
+                </Pressable>
+                <Pressable style={({ pressed }) => [styles.btn, styles.btnSkip, simple && styles.btnBig, pressed && styles.pressed]} onPress={() => log(nextDose.id, 'skipped')} accessibilityRole="button">
+                  <Text style={[styles.btnSkipText, simple && { fontSize: 20 }]}>✗ Skipped</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : hero === 'visit' && visitToday ? (
+            <Pressable onPress={() => router.push('/visits')} style={[styles.card, styles.nextCard]} accessibilityRole="button">
+              <View style={styles.timePill}><Text style={styles.timePillText}>🩺 Visit today · {visitToday.time}</Text></View>
+              <Text style={[styles.nextTitle, big]}>{visitToday.reason}</Text>
+              <Text style={styles.detail}>{visitToday.vet} · Token {visitToday.token}</Text>
+              <Text style={styles.detail}>{visitToday.status === 'checked_in' ? `Checked in · ${visitToday.queueAhead} ahead of you` : visitToday.status === 'in_room' ? "It's your turn" : `About ${visitToday.queueAhead ?? 0} ahead of you`}</Text>
+              <View style={[styles.btn, styles.btnGiven, { marginTop: 16 }, simple && styles.btnBig]}><Text style={styles.btnGivenText}>Open visit & check in</Text></View>
+            </Pressable>
+          ) : hero === 'task' && nextTask ? (
+            <View style={[styles.card, styles.nextCard]}>
+              <View style={styles.timePill}><Text style={styles.timePillText}>⏰ Next · {nextTask.time}</Text></View>
+              <Text style={[styles.nextTitle, big]}>{getActivityType(nextTask.type).emoji} {pet.name}: {nextTask.title}</Text>
+              <Text style={styles.detail}>Medicines are all done. Here is the next routine task.</Text>
+              <Pressable style={({ pressed }) => [styles.btn, styles.btnGiven, { marginTop: 16 }, simple && styles.btnBig, pressed && styles.pressed]} onPress={() => { toggleTask(nextTask.id); toast('Done ✓'); }} accessibilityRole="button">
+                <Text style={[styles.btnGivenText, simple && { fontSize: 20 }]}>✓ Done</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={[styles.card, styles.doneCard]}>
+              <Text style={styles.doneEmoji}>{allDoses.length === 0 && tasks.length === 0 ? '🌿' : '🎉'}</Text>
+              <Text style={[styles.nextTitle, big]}>{allDoses.length === 0 && tasks.length === 0 ? 'Nothing planned today' : 'All done for today!'}</Text>
+              <Text style={styles.detail}>{allDoses.length === 0 && tasks.length === 0 ? `${pet.name} has no medicines or tasks today.` : `All of ${pet.name}'s doses and tasks are done. 🐾`}</Text>
+            </View>
+          )}
+        </FadeIn>
+
+        {/* ---------- Message / Call / Note ---------- */}
+        <FadeIn delay={200}>
+          <View style={styles.quickRow}>
+            <Pressable style={({ pressed }) => [styles.quick, simple && styles.quickBig, pressed && styles.pressed]} onPress={() => router.push('/more/chat')} accessibilityRole="button">
+              <Ionicons name="chatbubble-ellipses-outline" size={20} color={colors.text} />
+              <Text style={styles.quickText}>Message</Text>
+            </Pressable>
+            <Pressable style={({ pressed }) => [styles.quick, simple && styles.quickBig, pressed && styles.pressed]} onPress={callClinic} accessibilityRole="button">
+              <Ionicons name="call-outline" size={20} color={colors.text} />
+              <Text style={styles.quickText}>Call clinic</Text>
+            </Pressable>
+            {!simple && (
+              <Pressable style={({ pressed }) => [styles.quick, pressed && styles.pressed]} onPress={() => setNoteOpen(true)} accessibilityRole="button">
+                <Ionicons name="create-outline" size={20} color={colors.text} />
+                <Text style={styles.quickText}>Note</Text>
+              </Pressable>
+            )}
+          </View>
+        </FadeIn>
+
+        {/* ---------- Routine ---------- */}
+        {tasks.length > 0 && (
+          <FadeIn delay={230}>
+            <View style={[styles.card, styles.laterCard]}>
+              <View style={styles.titleRow}>
+                <Text style={styles.sectionTitle}>Today's routine</Text>
+                <Pressable onPress={() => router.push('/more/badges')} style={styles.streakPill} accessibilityRole="button" accessibilityLabel="Streaks and badges">
+                  <Text style={styles.streakText}>{streak >= 7 ? '🏆' : '🔥'} {streak}-day streak</Text>
+                </Pressable>
+              </View>
+              <ProgressBar ratio={(tasks.length - tasksLeft.length) / tasks.length} />
+              <Text style={styles.small}>{tasks.length - tasksLeft.length} of {tasks.length} done</Text>
+              {(simple ? tasks.slice(0, 4) : tasks).map((t) => {
+                const d = taskDone(t.id);
+                return (
+                  <Pressable key={t.id} onPress={() => toggleTask(t.id)} style={styles.taskRow} accessibilityRole="checkbox" accessibilityState={{ checked: d }}>
+                    <View style={[styles.box, d && styles.boxOn]}>{d && <Ionicons name="checkmark" size={15} color="#fff" />}</View>
+                    <Text style={[styles.taskText, simple && { fontSize: 17 }, d && { textDecorationLine: 'line-through', color: colors.doneMuted }]}>{getActivityType(t.type).emoji} {t.time} · {t.title}</Text>
+                  </Pressable>
+                );
+              })}
+              {simple && tasks.length > 4 && <Text style={styles.small}>+ {tasks.length - 4} more in Schedule</Text>}
+            </View>
+          </FadeIn>
+        )}
+
+        {/* ---------- Later today ---------- */}
+        {!simple && (
+          <FadeIn delay={260}>
+            <View style={[styles.card, styles.laterCard]}>
+              <Text style={styles.sectionTitle}>Coming up</Text>
+              {later.map((d) => <Text key={d.id} style={styles.row}>🕗  {d.time} · {cap(d.label)}</Text>)}
+              {nv && (
+                <Pressable onPress={() => router.push('/visits')}>
+                  <Text style={styles.row}>📅  {relativeDay(fromISO(nv.dateISO))} · {nv.reason} · {nv.time}</Text>
+                </Pressable>
+              )}
+              {dueVax.map((v) => (
+                <Pressable key={v.id} onPress={() => router.push('/more/vaccines')}>
+                  <Text style={styles.row}>💉  {v.name} · {diffDays(fromISO(v.nextDueISO!), today) < 0 ? 'past due date' : `due ${fmtShort(fromISO(v.nextDueISO!))}`}</Text>
+                </Pressable>
+              ))}
+              {later.length === 0 && !nv && dueVax.length === 0 && <Text style={styles.row}>Nothing else scheduled 🌿</Text>}
+            </View>
+          </FadeIn>
+        )}
+
+        {/* ---------- Logged today ---------- */}
+        {done.length > 0 && !simple && (
+          <FadeIn>
+            <View style={[styles.card, styles.laterCard]}>
+              <Text style={styles.sectionTitle}>Logged today</Text>
+              {done.map((d) => {
+                const entry = logged(d.id)!;
+                const given = entry.value === 'given';
+                return <Text key={d.id} style={[styles.row, { color: given ? colors.sageDark : colors.terracottaDark }]}>{given ? '✓ Given' : '✗ Skipped'} · {cap(d.label)} · {entry.at}</Text>;
+              })}
+            </View>
+          </FadeIn>
+        )}
+
+        {visitToday && hero !== 'visit' && visitToday.status === 'upcoming' && (
+          <Pressable style={[styles.quick, { marginTop: 16 }]} onPress={() => { checkIn(visitToday.id); router.push('/visits'); }}>
+            <Ionicons name="location-outline" size={20} color={colors.text} />
+            <Text style={styles.quickText}>Check in for today's visit</Text>
+          </Pressable>
+        )}
+
+        <Text style={styles.note}>Not sure about a dose? Please call your clinic.</Text>
+      </ScrollView>
+
+      <PawAssistant onPress={() => router.push('/assistant')} interactionTick={interactionTick} isInteracting={isScrolling} />
+      <QuickNoteSheet visible={noteOpen} petId={pet.id} onClose={() => setNoteOpen(false)} />
+    </SafeAreaView>
+  );
+}
+
+const makeStyles = (colors: Palette) => StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.bg },
+  content: { padding: 20, paddingBottom: 120 },
+
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6 },
+  avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.caramel },
+  avatarEmoji: { fontSize: 26 },
+  avatarPhoto: { width: 48, height: 48, borderRadius: 24 },
+  headerText: { flex: 1 },
+  hello: { fontSize: 22, fontWeight: '800', color: colors.text },
+  subtitle: { fontSize: 14, color: colors.muted, marginTop: 2, fontWeight: '600' },
+  bell: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow },
+  bellDot: { position: 'absolute', top: 9, right: 10, width: 11, height: 11, borderRadius: 6, backgroundColor: colors.terracotta, borderWidth: 2, borderColor: colors.card },
+
+  chips: { flexDirection: 'row', gap: 10, marginTop: 20, marginBottom: 18, paddingRight: 10 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.card, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderColor: colors.line },
+  chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  chipEmoji: { fontSize: 18 },
+  chipPhoto: { width: 24, height: 24, borderRadius: 12 },
+  chipText: { fontSize: 15, fontWeight: '700', color: colors.text },
+  chipTextActive: { color: colors.onPrimary },
+  chipAdd: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.bgSoft, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.tan, borderStyle: 'dashed' },
+  dot: { position: 'absolute', top: -2, right: -2, width: 12, height: 12, borderRadius: 6, backgroundColor: colors.terracotta, borderWidth: 2, borderColor: colors.bg },
+
+  card: { backgroundColor: colors.card, borderRadius: 24, padding: 20, ...shadow },
+  nextCard: { borderWidth: 1.5, borderColor: colors.caramel },
+  doneCard: { alignItems: 'center', paddingVertical: 28 },
+  doneEmoji: { fontSize: 42, marginBottom: 6 },
+  timePill: { alignSelf: 'flex-start', backgroundColor: colors.bgSoft, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
+  timePillText: { fontSize: 13, fontWeight: '800', color: colors.text },
+  nextTitle: { fontSize: 24, fontWeight: '800', color: colors.text, marginTop: 14 },
+  bigText: { fontSize: 30 },
+  medicine: { fontSize: 18, fontWeight: '700', color: colors.text, marginTop: 8 },
+  detail: { fontSize: 15, color: colors.muted, marginTop: 4, fontWeight: '500' },
+
+  btnRow: { flexDirection: 'row', gap: 12, marginTop: 20 },
+  btn: { flex: 1, borderRadius: 16, paddingVertical: 15, alignItems: 'center' },
+  btnBig: { paddingVertical: 22 },
+  btnGiven: { backgroundColor: colors.primary, borderBottomWidth: 3, borderBottomColor: colors.primaryEdge },
+  btnGivenText: { color: colors.onPrimary, fontSize: 17, fontWeight: '800' },
+  btnSkip: { backgroundColor: colors.bgSoft, borderWidth: 1.5, borderColor: colors.tan },
+  btnSkipText: { color: colors.text, fontSize: 17, fontWeight: '700' },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.98 }] },
+
+  quickRow: { flexDirection: 'row', gap: 10, marginTop: 16 },
+  quick: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors.card, borderRadius: 16, paddingVertical: 14, borderWidth: 1, borderColor: colors.line },
+  quickBig: { paddingVertical: 22 },
+  quickText: { fontSize: 15, fontWeight: '700', color: colors.text },
+
+  laterCard: { marginTop: 16, padding: 18 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, gap: 8 },
+  sectionTitle: { fontSize: 16, fontWeight: '800', color: colors.text, marginBottom: 8 },
+  streakPill: { backgroundColor: colors.bgSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, marginBottom: 8 },
+  streakText: { fontSize: 12.5, fontWeight: '800', color: colors.text },
+  small: { fontSize: 12.5, fontWeight: '700', color: colors.muted, marginTop: 6, marginBottom: 4 },
+  row: { fontSize: Platform.OS === 'android' ? 14 : 15, color: colors.text, paddingVertical: 5, fontWeight: '600', flexShrink: 1 },
+  taskRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
+  taskText: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.text },
+  box: { width: 24, height: 24, borderRadius: 8, borderWidth: 2, borderColor: colors.tan, alignItems: 'center', justifyContent: 'center' },
+  boxOn: { backgroundColor: colors.sage, borderColor: colors.sage },
+
+  note: { textAlign: 'center', color: colors.muted, fontSize: 13, marginTop: 20, paddingHorizontal: 56 },
+});
