@@ -2,6 +2,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { addDays, diffDays, fromISO, isoFromToday, minutesToTime, nowTimeLabel, startOfToday, timeToMinutes, toISO, fmtShort, fmtWeekday } from './dates';
 import { useToast } from './feedback';
 import type { ActivityTypeId, ScheduleEvent, ScheduleReminder } from './components/ScheduleModals';
+import { ApiError, backendConfigured, freshSession, goToLogin, isUuid, live, loadDoseLog, loadLive, newId, parseDoseId } from './backend';
 
 // =====================================================================
 //  PAWFOLIO DATA STORE (made-up demo data, lives in memory)
@@ -467,6 +468,103 @@ function useBuildData() {
   const todayISO = toISO(startOfToday());
   const uid = (p: string) => `${p}-${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
 
+  // ---- backend sync (Supabase). Off unless EXPO_PUBLIC_SUPABASE_URL / _ANON_KEY are set: then the demo data above is used.
+  // 'live' = signed-in owner with pets. 'live-empty' = signed in but no pets yet (demo shows until the first pet is added).
+  const [ready, setReady] = useState(!backendConfigured);
+  const [liveMode, setLiveMode] = useState<'demo' | 'live' | 'live-empty'>('demo');
+  const liveRef = useRef<{ userId: string; name: string; clinicId: string | null } | null>(null);
+  const [hidden, setHidden] = useState<string[]>([]); // things an owner cannot delete server-side, hidden on this device
+  const [overrides, setOverrides] = useState<Record<string, Partial<Visit>>>({}); // owner-side cancel / reschedule, shown on this device
+  const localKey = (userId: string) => `pawfolio.owner.local.v1.${userId}`;
+
+  const syncFail = useCallback(
+    (e: unknown, what: string) => {
+      if (e instanceof ApiError && e.status === 401) return goToLogin();
+      toast(`Could not save ${what} to your account. It is kept on this device for now.`);
+    },
+    [toast]
+  );
+  const sync = (p: Promise<unknown>, what: string) => {
+    p.catch((e) => syncFail(e, what));
+  };
+
+  const loadBackend = useCallback(
+    async (preferPetId?: string) => {
+      try {
+        const s = await freshSession();
+        if (!s) {
+          if (typeof window !== 'undefined') goToLogin();
+          else setReady(true);
+          return;
+        }
+        const data = await loadLive(todayISO);
+        const log = await loadDoseLog();
+        const name = (s.user.email ?? 'You').split('@')[0];
+        liveRef.current = { userId: data.userId, name, clinicId: data.clinic?.id ?? null };
+        if (data.clinic) {
+          CLINIC.name = data.clinic.name;
+          if (data.clinic.phone) CLINIC.phone = data.clinic.phone;
+          CLINIC.address = '';
+          CLINIC.hours = 'Please call the clinic for opening hours';
+        }
+        if (data.pets.length === 0) {
+          setLiveMode('live-empty');
+          setReady(true);
+          return;
+        }
+        let saved: Record<string, any> = {};
+        try {
+          saved = JSON.parse(localStorage.getItem(localKey(data.userId)) ?? '{}');
+        } catch {}
+        const hid: string[] = saved.hidden ?? [];
+        const ovr: Record<string, Partial<Visit>> = saved.overrides ?? {};
+        setHidden(hid);
+        setOverrides(ovr);
+        setPets(data.pets);
+        setActivePetId((prev) => (preferPetId && data.pets.some((p) => p.id === preferPetId) ? preferPetId : data.pets.some((p) => p.id === prev) ? prev : data.pets[0].id));
+        setVisits(data.visits.map((v) => (ovr[v.id] ? { ...v, ...ovr[v.id] } : v)));
+        setVaccines(data.vaccines.filter((v) => !hid.includes(v.id)));
+        setDocuments(data.documents.filter((d) => !hid.includes(d.id)));
+        setShareLinks(data.shareLinks.filter((l) => !hid.includes(l.id)));
+        setDoseLog(log);
+        setTasks(saved.tasks ?? []);
+        setCompletedMap(saved.completedMap ?? {});
+        setEvents(saved.events ?? []);
+        setReminders(saved.reminders ?? []);
+        setNotes(saved.notes ?? []);
+        setCheckups(saved.checkups ?? []);
+        setChecklist(saved.checklist ?? []);
+        setMembers(saved.members ?? [{ id: 'u1', name: `${name} (you)`, email: s.user.email ?? '', role: 'Primary', status: 'active', emoji: '😊', petIds: data.pets.map((p) => p.id), canLog: true }]);
+        setMessages(saved.messages ?? []);
+        setNotifications(saved.notifications ?? []);
+        setSettings(saved.settings ?? seedSettings());
+        setLiveMode('live');
+        setReady(true);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) return goToLogin();
+        setReady(true);
+        toast('Could not reach the server. Showing sample data.');
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [todayISO]
+  );
+  useEffect(() => {
+    if (backendConfigured) void loadBackend();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Things the database has no table for yet (routine, notes, chat, household, settings) are kept per account on this device.
+  useEffect(() => {
+    if (liveMode !== 'live' || !liveRef.current || typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(
+        localKey(liveRef.current.userId),
+        JSON.stringify({ tasks, completedMap, events, reminders, notes, checkups, checklist, members, messages, notifications, settings, hidden, overrides })
+      );
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveMode, tasks, completedMap, events, reminders, notes, checkups, checklist, members, messages, notifications, settings, hidden, overrides]);
+
   // ---- notifications
   const notify = useCallback((n: Omit<AppNotification, 'id' | 'ts' | 'read'>) => {
     setNotifications((prev) => [{ ...n, id: uid('n'), ts: Date.now(), read: false }, ...prev]);
@@ -479,13 +577,31 @@ function useBuildData() {
   // ---- pets
   const petById = (id: string) => pets.find((p) => p.id === id);
   const addPet = (p: Omit<Pet, 'id' | 'doses'>) => {
+    if (liveMode !== 'demo' && liveRef.current) {
+      const id = newId();
+      const me = liveRef.current;
+      const saving = live.addPet(me.userId, me.name, id, p);
+      if (liveMode === 'live-empty') {
+        // first real pet: save it, then swap the sample data for the account's data
+        saving.then(() => loadBackend(id)).catch((e) => syncFail(e, 'the new pet'));
+        return id;
+      }
+      setPets((prev) => [...prev, { ...p, id, doses: [] }]);
+      setActivePetId(id);
+      sync(saving, 'the new pet');
+      return id;
+    }
     const id = uid('pet');
     setPets((prev) => [...prev, { ...p, id, doses: [] }]);
     setActivePetId(id);
     return id;
   };
-  const updatePet = (id: string, patch: Partial<Pet>) => setPets((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  const updatePet = (id: string, patch: Partial<Pet>) => {
+    setPets((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+    if (liveMode === 'live' && isUuid(id)) sync(live.updatePet(id, patch), 'the pet changes');
+  };
   const removePet = (id: string) => {
+    if (liveMode === 'live' && liveRef.current && isUuid(id)) sync(live.leavePet(liveRef.current.userId, id), 'removing the pet');
     setPets((prev) => {
       const next = prev.filter((p) => p.id !== id);
       if (activePetId === id && next.length > 0) setActivePetId(next[0].id);
@@ -528,6 +644,8 @@ function useBuildData() {
     const key = doseKey(doseId);
     if (doseLog[key]) return false;
     setDoseLog((p) => (p[key] ? p : { ...p, [key]: { value, at: nowTimeLabel(), ts: Date.now() } }));
+    const parsed = liveMode === 'live' ? parseDoseId(doseId) : null;
+    if (parsed) sync(live.logDose(parsed.careItemId, todayISO, parsed.time, value), 'the dose');
     return true;
   };
 
@@ -621,14 +739,20 @@ function useBuildData() {
 
   const bookVisit = (input: { petId: string; dateISO: string; time: string; reason: string; reasonId: string; note?: string; ahead: number }) => {
     const pet = petById(input.petId);
-    const id = uid('v');
-    const token = `A-${String(10 + Math.floor(Math.random() * 80)).padStart(2, '0')}`;
-    const vet = CLINIC.vets[hash(input.dateISO + input.time) % CLINIC.vets.length];
+    const isLive = liveMode === 'live';
+    const id = isLive ? newId() : uid('v');
+    const token = isLive ? undefined : `A-${String(10 + Math.floor(Math.random() * 80)).padStart(2, '0')}`;
+    const vet = isLive ? `${CLINIC.name} team` : CLINIC.vets[hash(input.dateISO + input.time) % CLINIC.vets.length];
     const visit: Visit = {
       id, petId: input.petId, dateISO: input.dateISO, time: input.time, reason: input.reason, reasonId: input.reasonId,
-      vet, status: 'upcoming', token, queueAhead: input.ahead, bookedBy: 'owner', note: input.note,
+      vet, status: 'upcoming', token, queueAhead: isLive ? undefined : input.ahead, bookedBy: 'owner', note: input.note,
     };
     setVisits((p) => [visit, ...p]);
+    if (isLive) {
+      const clinicId = liveRef.current?.clinicId;
+      if (clinicId) sync(live.bookVisit(clinicId, { id, petId: input.petId, dateISO: input.dateISO, time: input.time, reason: input.reason, note: input.note }), 'the visit request');
+      else toast('No clinic is set up for this account yet, so the visit was not sent.');
+    }
     const d = fromISO(input.dateISO);
     setEvents((p) => [{
       id: uid('ev'), type: 'vet_visit', petId: input.petId, dateLabel: fmtWeekday(d), dateKey: input.dateISO, time: input.time,
@@ -638,12 +762,16 @@ function useBuildData() {
       id: uid('rem'), type: 'vet_visit', petId: input.petId, repeat: 'Never', dateLabel: fmtWeekday(d), time: input.time,
       message: `Visit for ${pet?.name ?? 'your pet'} at ${input.time} 🩺`, active: true, visitId: id,
     }, ...p]);
-    notify({ kind: 'visit', title: 'Visit booked ✓', body: `${pet?.name}: ${input.reason}, ${fmtWeekday(d)} at ${input.time}. Token ${token}.`, href: '/visits' });
+    notify({ kind: 'visit', title: 'Visit booked ✓', body: `${pet?.name}: ${input.reason}, ${fmtWeekday(d)} at ${input.time}. ${token ? `Token ${token}.` : 'The clinic will confirm your time.'}`, href: '/visits' });
     notify({ kind: 'visit', title: 'Reminder set', body: 'We will remind you 1 hour before your visit.', href: '/schedule' });
     return visit;
   };
   const cancelVisit = (id: string) => {
     const v = visits.find((x) => x.id === id);
+    if (liveMode === 'live') {
+      setOverrides((o) => ({ ...o, [id]: { ...o[id], status: 'cancelled' } }));
+      toast('Cancelled here. Please also tell the clinic.');
+    }
     setVisits((p) => p.map((x) => (x.id === id ? { ...x, status: 'cancelled' } : x)));
     setEvents((p) => p.filter((e) => e.visitId !== id));
     setReminders((p) => p.filter((r) => r.visitId !== id));
@@ -651,6 +779,10 @@ function useBuildData() {
   };
   const rescheduleVisit = (id: string, dateISO: string, time: string, ahead: number) => {
     const d = fromISO(dateISO);
+    if (liveMode === 'live') {
+      setOverrides((o) => ({ ...o, [id]: { ...o[id], dateISO, time, status: 'upcoming' } }));
+      toast('Moved here. Please also tell the clinic.');
+    }
     setVisits((p) => p.map((x) => (x.id === id ? { ...x, dateISO, time, queueAhead: ahead, status: 'upcoming' } : x)));
     setEvents((p) => p.map((e) => (e.visitId === id ? { ...e, dateKey: dateISO, dateLabel: fmtWeekday(d), time } : e)));
     setReminders((p) => p.map((r) => (r.visitId === id ? { ...r, dateLabel: fmtWeekday(d), time } : r)));
@@ -715,19 +847,27 @@ function useBuildData() {
 
   // ---- vaccines & documents
   const addVaccine = (v: Omit<Vaccine, 'id' | 'source'>) => {
-    const id = uid('vx');
+    const id = liveMode === 'live' ? newId() : uid('vx');
     setVaccines((p) => [...p, { ...v, id, source: 'owner' }]);
+    if (liveMode === 'live') sync(live.addVaccine({ id, petId: v.petId, name: v.name, givenISO: v.givenISO, nextDueISO: v.nextDueISO }), 'the vaccine');
     return id;
   };
-  const removeVaccine = (id: string) => setVaccines((p) => p.filter((v) => v.id !== id || v.source === 'vet'));
+  const removeVaccine = (id: string) => {
+    if (liveMode === 'live') setHidden((h) => (h.includes(id) ? h : [...h, id]));
+    setVaccines((p) => p.filter((v) => v.id !== id || v.source === 'vet'));
+  };
   const addDocument = (d: Omit<DocumentItem, 'id' | 'source'>) => {
-    const id = uid('doc');
+    const id = liveMode === 'live' ? newId() : uid('doc');
+    if (liveMode === 'live') sync(live.addDocument({ id, petId: d.petId, title: d.title, type: d.type, uri: d.uri }), 'the document');
     setDocuments((p) => [{ ...d, id, source: 'owner' }, ...p]);
     setChecklist((p) => p.map((c) => (c.petId === d.petId && !c.done && c.matchDocType === d.type ? { ...c, done: true, auto: true } : c)));
     return id;
   };
   const updateDocument = (id: string, patch: Partial<DocumentItem>) => setDocuments((p) => p.map((d) => (d.id === id ? { ...d, ...patch } : d)));
-  const removeDocument = (id: string) => setDocuments((p) => p.filter((d) => d.id !== id || d.source === 'vet'));
+  const removeDocument = (id: string) => {
+    if (liveMode === 'live') setHidden((h) => (h.includes(id) ? h : [...h, id]));
+    setDocuments((p) => p.filter((d) => d.id !== id || d.source === 'vet'));
+  };
 
   // ---- pre-visit helpers (O8, O9, #13)
   const toggleChecklist = (id: string) => setChecklist((p) => p.map((c) => (c.id === id ? { ...c, done: !c.done, auto: false } : c)));
@@ -748,15 +888,21 @@ function useBuildData() {
   const makePrimary = (id: string) =>
     setMembers((p) => p.map((m) => (m.id === id ? { ...m, role: 'Primary' } : m.role === 'Primary' ? { ...m, role: 'Family' } : m)));
   const createShareLink = (l: { petId: string; label: string; days: number; scope: 'verified' | 'all' }) => {
-    const code = Math.random().toString(36).slice(2, 10);
+    const isLive = liveMode === 'live';
+    const code = isLive ? newId().replace(/-/g, '') : Math.random().toString(36).slice(2, 10);
+    const base = isLive && typeof window !== 'undefined' ? window.location.origin : 'https://pawfolio.app';
     const link: ShareLink = {
-      id: uid('sl'), petId: l.petId, label: l.label, url: `https://pawfolio.app/share/${code}`, createdISO: todayISO,
+      id: isLive ? newId() : uid('sl'), petId: l.petId, label: l.label, url: `${base}/share/${code}`, createdISO: todayISO,
       expiresISO: toISO(addDays(startOfToday(), l.days)), scope: l.scope, revoked: false,
     };
     setShareLinks((p) => [link, ...p]);
+    if (isLive) sync(live.createShareLink({ id: link.id, petId: link.petId, token: code, expiresISO: link.expiresISO }), 'the share link');
     return link;
   };
-  const revokeShareLink = (id: string) => setShareLinks((p) => p.map((l) => (l.id === id ? { ...l, revoked: true } : l)));
+  const revokeShareLink = (id: string) => {
+    if (liveMode === 'live') setHidden((h) => (h.includes(id) ? h : [...h, id]));
+    setShareLinks((p) => p.map((l) => (l.id === id ? { ...l, revoked: true } : l)));
+  };
 
   // ---- chat (O11)
   const sendMessage = (petId: string, m: { text?: string; photoUri?: string | null; voice?: string | null }) => {
@@ -795,6 +941,7 @@ function useBuildData() {
     messages, sendMessage,
     notifications, notify, markRead, markAllRead, clearNotification, unreadCount,
     settings, updateSettings, updateNotif, updatePrivacy,
+    ready, liveMode,
   };
 }
 
@@ -803,6 +950,7 @@ const DataContext = createContext<DataValue | null>(null);
 
 export function DataProvider({ children }: { children: ReactNode }) {
   const value = useBuildData();
+  if (!value.ready) return null;
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }
 

@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "installCommand": "npm install && npm --prefix mobile install",
+  "buildCommand": "node scripts/build-owner-app.mjs && next build"
+}

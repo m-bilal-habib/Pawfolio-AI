@@ -71,14 +71,6 @@ export function RoleBadge({ role }: { role: Role }) {
   );
 }
 
-export function OwnerRoleBadge() {
-  return (
-    <span className="inline-flex rounded-full bg-accent/15 px-2.5 py-0.5 text-xs font-semibold text-accent-dark">
-      Owner
-    </span>
-  );
-}
-
 export function AiDraftLabel() {
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning/15 px-2.5 py-1 text-xs font-semibold text-yellow-300">

@@ -69,3 +69,5 @@ desktop.ini
 *.bak
 
 rea-evidence/
+# Owner app web build (generated from ./mobile by scripts/build-owner-app.mjs)
+/public/owner

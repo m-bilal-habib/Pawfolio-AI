@@ -96,7 +96,7 @@ function Navbar() {
             Clinic Login
           </Link>
           <Link
-            href="/owner/login"
+            href="/owner" prefetch={false}
             className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-canvas transition-colors hover:bg-accent-dark"
           >
             Pet Owner Login
@@ -140,7 +140,7 @@ function Navbar() {
                   Clinic Login
                 </Link>
                 <Link
-                  href="/owner/login"
+                  href="/owner" prefetch={false}
                   className="flex-1 rounded-full bg-accent px-4 py-2 text-center text-sm font-semibold text-canvas"
                 >
                   Pet Owner Login
@@ -1034,7 +1034,7 @@ function Portals() {
             </div>
 
             <Link
-              href="/owner/login"
+              href="/owner" prefetch={false}
               className="mt-6 inline-flex items-center gap-2 rounded-full bg-accent px-6 py-3 text-sm font-bold text-canvas transition-all hover:gap-3 hover:bg-accent-dark"
             >
               Open the pet portal

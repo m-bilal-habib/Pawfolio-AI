@@ -149,7 +149,7 @@ export default function ClinicLogin() {
 
           <p className="mt-5 text-center text-sm text-muted">
             Are you a pet owner?{" "}
-            <Link href="/owner/login" className="font-semibold text-accent-dark hover:underline">
+            <Link href="/owner" prefetch={false} className="font-semibold text-accent-dark hover:underline">
               Go to the Pet Portal
             </Link>
           </p>

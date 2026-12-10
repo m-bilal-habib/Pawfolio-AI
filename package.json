@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node scripts/build-owner-app.mjs && next build",
+    "build:owner": "node scripts/build-owner-app.mjs",
     "start": "next start",
     "lint": "eslint"
   },

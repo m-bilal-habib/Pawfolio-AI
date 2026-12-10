@@ -1,0 +1,395 @@
+// =====================================================================
+//  PAWFOLIO BACKEND (Supabase, owner side). Data layer only: no UI here.
+//  Dependency-free: plain fetch against PostgREST / GoTrue / Storage.
+//  Row Level Security in the database decides what an owner may see or change.
+//  Not configured (no EXPO_PUBLIC_SUPABASE_URL / _ANON_KEY) = the app keeps using its demo data.
+// =====================================================================
+import { minutesToTime, timeToMinutes, toISO } from './dates';
+import type { DocType, DocumentItem, Dose, Pet, ShareLink, Vaccine, Visit, VisitStatus, VisitSummary } from './store';
+
+const URL_BASE = (process.env.EXPO_PUBLIC_SUPABASE_URL ?? '').replace(/\/+$/, '');
+const ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
+const DEFAULT_CLINIC_ID = process.env.EXPO_PUBLIC_DEFAULT_CLINIC_ID ?? '';
+/** Clinic wall-clock offset. Dose times are stored as `<day>T<HH:MM>:00<offset>`, same as the clinic app. */
+export const TZ_OFFSET = process.env.EXPO_PUBLIC_TZ_OFFSET || '+05:00';
+
+export const backendConfigured = Boolean(URL_BASE && ANON_KEY);
+
+// ------------------------------------------------------------- session
+export type Session = { access_token: string; refresh_token: string; expires_at: number; user: { id: string; email?: string } };
+export const SESSION_KEY = 'pawfolio.owner.session';
+export const LOGIN_PATH = '/owner-login';
+
+const hasStorage = () => typeof localStorage !== 'undefined';
+
+export function readSession(): Session | null {
+  if (!hasStorage()) return null;
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null') as Session | null;
+    return s?.access_token && s.user?.id ? s : null;
+  } catch {
+    return null;
+  }
+}
+const writeSession = (s: Session | null) => {
+  if (!hasStorage()) return;
+  if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  else localStorage.removeItem(SESSION_KEY);
+};
+export function goToLogin() {
+  if (typeof window !== 'undefined') window.location.replace(LOGIN_PATH);
+}
+
+let refreshing: Promise<Session | null> | null = null;
+/** A session with a token that is still valid, refreshing it if it is about to expire. */
+export async function freshSession(): Promise<Session | null> {
+  const s = readSession();
+  if (!s) return null;
+  if (s.expires_at - 60 > Date.now() / 1000) return s;
+  if (!refreshing) {
+    refreshing = (async () => {
+      try {
+        const res = await fetch(`${URL_BASE}/auth/v1/token?grant_type=refresh_token`, {
+          method: 'POST',
+          headers: { apikey: ANON_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: s.refresh_token }),
+        });
+        if (!res.ok) {
+          writeSession(null);
+          return null;
+        }
+        const j = await res.json();
+        const next: Session = {
+          access_token: j.access_token,
+          refresh_token: j.refresh_token,
+          expires_at: j.expires_at ?? Math.floor(Date.now() / 1000) + (j.expires_in ?? 3600),
+          user: { id: j.user?.id ?? s.user.id, email: j.user?.email ?? s.user.email },
+        };
+        writeSession(next);
+        return next;
+      } catch {
+        return s; // offline: keep the old token, the call will fail on its own
+      } finally {
+        refreshing = null;
+      }
+    })();
+  }
+  return refreshing;
+}
+
+// ----------------------------------------------------------------- http
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function call(path: string, init: RequestInit & { prefer?: string } = {}) {
+  const s = await freshSession();
+  if (!s) throw new ApiError(401, 'Signed out');
+  const { prefer, headers, ...rest } = init;
+  const res = await fetch(`${URL_BASE}${path}`, {
+    ...rest,
+    headers: {
+      apikey: ANON_KEY,
+      Authorization: `Bearer ${s.access_token}`,
+      'Content-Type': 'application/json',
+      ...(prefer ? { Prefer: prefer } : {}),
+      ...(headers as Record<string, string> | undefined),
+    },
+  });
+  if (!res.ok) {
+    let msg = res.statusText;
+    try {
+      const j = await res.json();
+      msg = j.message ?? j.error_description ?? j.msg ?? msg;
+    } catch {}
+    throw new ApiError(res.status, msg);
+  }
+  if (res.status === 204) return null;
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Row = Record<string, any>;
+export const sb = {
+  select: (table: string, query = ''): Promise<Row[]> => call(`/rest/v1/${table}?${query}`).then((r) => r ?? []),
+  insert: (table: string, row: Row | Row[]) => call(`/rest/v1/${table}`, { method: 'POST', body: JSON.stringify(row), prefer: 'return=minimal' }),
+  update: (table: string, query: string, patch: Row) => call(`/rest/v1/${table}?${query}`, { method: 'PATCH', body: JSON.stringify(patch), prefer: 'return=minimal' }),
+  remove: (table: string, query: string) => call(`/rest/v1/${table}?${query}`, { method: 'DELETE', prefer: 'return=minimal' }),
+  rpc: (fn: string, args: Row) => call(`/rest/v1/rpc/${fn}`, { method: 'POST', body: JSON.stringify(args) }),
+};
+
+export const newId = (): string => {
+  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  if (c?.randomUUID) return c.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+    const r = (Math.random() * 16) | 0;
+    return (ch === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+};
+export const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
+
+// ------------------------------------------------------- time helpers
+const offsetMin = () => {
+  const m = /^([+-])(\d{2}):?(\d{2})$/.exec(TZ_OFFSET);
+  return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 300;
+};
+/** A stored instant as the clinic's local date + minutes since midnight. */
+export function clinicLocal(iso: string): { dateISO: string; minutes: number } {
+  const d = new Date(new Date(iso).getTime() + offsetMin() * 60000);
+  const dateISO = d.toISOString().slice(0, 10);
+  return { dateISO, minutes: d.getUTCHours() * 60 + d.getUTCMinutes() };
+}
+const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+export const toStamp = (dateISO: string, label: string) => `${dateISO}T${hhmm(timeToMinutes(label))}:00${TZ_OFFSET}`;
+
+// ------------------------------------------------------------- doses
+const DOSE_SEP = '~';
+/** Dose id used by the store: `<careItemId>~<HH:MM>`. Anything else is a local-only reminder. */
+export const parseDoseId = (id: string): { careItemId: string; time: string } | null => {
+  const [care, time] = id.split(DOSE_SEP);
+  return care && time && isUuid(care) && /^\d{2}:\d{2}$/.test(time) ? { careItemId: care, time } : null;
+};
+
+const addDaysISO = (day: string, n: number) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+function dosesFromCare(items: Row[], todayISO: string): Dose[] {
+  const out: Dose[] = [];
+  for (const c of items) {
+    const r = c.rule;
+    if (c.type !== 'medicine' || !c.active || !r || r.kind !== 'scheduled' || !Array.isArray(r.times)) continue;
+    if (c.stopped_on && todayISO >= c.stopped_on) continue;
+    if (r.durationDays && todayISO > addDaysISO(r.startDate, r.durationDays - 1)) continue;
+    const many = r.times.length > 1;
+    (r.times as string[]).forEach((t) => {
+      const mins = Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+      out.push({
+        id: `${c.id}${DOSE_SEP}${t}`,
+        label: many ? (mins < 12 * 60 ? 'morning dose' : mins < 17 * 60 ? 'afternoon dose' : 'evening dose') : 'daily dose',
+        medicine: c.title,
+        detail: [c.dose, c.instructions].filter(Boolean).join(' · ') || 'As directed',
+        time: minutesToTime(mins),
+        source: c.provenance === 'owner_added' ? 'owner' : 'vet',
+        orderId: c.id,
+        startISO: r.startDate,
+      });
+    });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------ mappers
+const SPECIES_OUT: Record<string, Pet['species']> = { dog: 'Dog', cat: 'Cat' };
+const EMOJI: Record<string, string> = { dog: '🐶', cat: '🐱', rabbit: '🐰', bird: '🐦' };
+export const speciesToDb = (s: Pet['species']) => s.toLowerCase();
+
+function petFromRow(r: Row, doses: Dose[]): Pet {
+  return {
+    id: r.id,
+    name: r.name,
+    emoji: EMOJI[r.species] ?? '🐾',
+    species: SPECIES_OUT[r.species] ?? 'Other',
+    breed: r.breed ?? 'Mixed',
+    sex: r.sex === 'female' ? 'Female' : 'Male',
+    birthISO: r.birth_date ?? toISO(new Date(new Date().getFullYear() - 1, new Date().getMonth(), 1)),
+    weightKg: Number(r.weight_kg ?? 0),
+    neutered: Boolean(r.neutered),
+    microchip: r.microchip ?? '',
+    photoUri: null,
+    allergies: r.allergies ?? [],
+    notes: '',
+    doses,
+  };
+}
+/** Pet fields that exist in the database, from a (partial) store patch. */
+export function petPatchToDb(p: Partial<Pet>): Row {
+  const o: Row = {};
+  if (p.name !== undefined) o.name = p.name;
+  if (p.species !== undefined) o.species = speciesToDb(p.species);
+  if (p.breed !== undefined) o.breed = p.breed;
+  if (p.sex !== undefined) o.sex = p.sex.toLowerCase();
+  if (p.birthISO !== undefined) o.birth_date = p.birthISO;
+  if (p.weightKg !== undefined) o.weight_kg = p.weightKg;
+  if (p.neutered !== undefined) o.neutered = p.neutered;
+  if (p.microchip !== undefined) o.microchip = p.microchip || null;
+  if (p.allergies !== undefined) o.allergies = p.allergies;
+  return o;
+}
+
+const VISIT_STATUS: Record<string, VisitStatus> = {
+  requested: 'upcoming', confirmed: 'upcoming', checked_in: 'checked_in', in_room: 'in_room',
+  done: 'completed', cancelled: 'cancelled', no_show: 'cancelled',
+};
+
+function visitFromRow(r: Row, clinicName: string, meds: Row[], ahead?: number | null): Visit {
+  const when = r.confirmed_for ?? r.requested_for ?? r.created_at;
+  const l = clinicLocal(when);
+  const status = VISIT_STATUS[r.status] ?? 'upcoming';
+  const s = r.summary as Row | null;
+  let summary: VisitSummary | undefined;
+  if (s && status === 'completed') {
+    const text = typeof s.whatHappened === 'string' ? s.whatHappened : s.whatHappened?.en ?? '';
+    const sentences = String(text).split(/(?<=[.!?])\s+/).filter(Boolean);
+    const medsForVisit = meds.filter((m) => m.visit_id === r.id);
+    summary = {
+      vet: clinicName,
+      signedOff: true,
+      headline: sentences[0] ?? 'Visit completed',
+      whatHappened: sentences.length ? sentences : [String(text)].filter(Boolean),
+      medicines: medsForVisit.map((m) => ({
+        id: m.id, name: m.title, dose: m.dose ?? '', frequency: m.instructions ?? '',
+        duration: m.rule?.durationDays ? `${m.rule.durationDays} days` : '',
+        times: (m.rule?.times ?? []).map((t: string) => minutesToTime(Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)))),
+      })),
+      homeCare: (Array.isArray(s.homeCare) ? s.homeCare : []).map((h: unknown, i: number) => ({
+        id: `h${i + 1}`, text: typeof h === 'string' ? h : String((h as Row)?.text ?? (h as Row)?.title ?? ''),
+      })).filter((h: { text: string }) => h.text),
+      warningSigns: [],
+      nextVisit: s.nextVisitOn ? { dateISO: String(s.nextVisitOn), time: '', reason: 'Follow-up' } : undefined,
+    };
+  }
+  return {
+    id: r.id, petId: r.pet_id, dateISO: l.dateISO, time: minutesToTime(l.minutes), reason: r.reason ?? 'Visit',
+    vet: `${clinicName} team`, status, token: r.token ? `A-${String(r.token).padStart(2, '0')}` : undefined,
+    queueAhead: ahead != null ? Math.max(0, ahead - 1) : undefined, bookedBy: r.created_by ? 'owner' : 'clinic',
+    note: r.notes_for_doctor ?? undefined, summary,
+  };
+}
+
+const DOC_OUT: Record<string, DocType> = { test_report: 'lab', prescription: 'prescription', vaccine_card: 'vaccination', other: 'other' };
+export const docKindToDb = (t: DocType) =>
+  t === 'lab' || t === 'xray' ? 'test_report' : t === 'prescription' ? 'prescription' : t === 'vaccination' ? 'vaccine_card' : 'other';
+
+// ---------------------------------------------------------- load all
+export type LiveData = {
+  userId: string;
+  clinic: { id: string; name: string; phone: string | null } | null;
+  pets: Pet[];
+  visits: Visit[];
+  vaccines: Vaccine[];
+  documents: DocumentItem[];
+  shareLinks: ShareLink[];
+};
+
+async function signedUrls(paths: string[]): Promise<Record<string, string>> {
+  if (!paths.length) return {};
+  try {
+    const r = (await call('/storage/v1/object/sign/documents', { method: 'POST', body: JSON.stringify({ expiresIn: 3600, paths }) })) as Row[];
+    const out: Record<string, string> = {};
+    r.forEach((x) => { if (x.signedURL) out[x.path] = `${URL_BASE}/storage/v1${x.signedURL}`; });
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export async function loadLive(todayISO: string): Promise<LiveData> {
+  const s = await freshSession();
+  if (!s) throw new ApiError(401, 'Signed out');
+  const [petRows, visitRows, careRows, entryRows, docRows, linkRows, clinicRows] = await Promise.all([
+    sb.select('pets', 'select=*&order=created_at'),
+    sb.select('visits', 'select=*&order=created_at.desc'),
+    sb.select('care_items', 'select=*&type=eq.medicine&order=created_at'),
+    sb.select('health_entries', 'select=*&kind=eq.vaccine&order=occurred_on.desc'),
+    sb.select('documents', 'select=*&order=created_at.desc'),
+    sb.select('share_links', 'select=*&kind=eq.share&order=created_at.desc'),
+    DEFAULT_CLINIC_ID ? sb.select('clinics', `select=id,name,phone&id=eq.${DEFAULT_CLINIC_ID}`) : sb.select('clinics', 'select=id,name,phone&order=created_at&limit=1'),
+  ]);
+  const clinic = (clinicRows[0] ?? null) as LiveData['clinic'];
+  const clinicName = clinic?.name ?? 'Your clinic';
+
+  const queued = visitRows.filter((v) => ['confirmed', 'checked_in', 'in_room'].includes(v.status) && v.token);
+  const aheadMap: Record<string, number | null> = {};
+  await Promise.all(queued.map(async (v) => {
+    try { aheadMap[v.id] = (await sb.rpc('queue_position', { p_visit: v.id })) as number | null; } catch { aheadMap[v.id] = null; }
+  }));
+
+  const pets = petRows.map((p) => petFromRow(p, dosesFromCare(careRows.filter((c) => c.pet_id === p.id), todayISO)));
+  const visits = visitRows.map((v) => visitFromRow(v, clinicName, careRows, aheadMap[v.id]));
+  const vaccines: Vaccine[] = entryRows.map((e) => ({
+    id: e.id, petId: e.pet_id, name: e.title, givenISO: e.occurred_on, nextDueISO: e.due_on ?? undefined,
+    source: e.provenance === 'owner_added' ? 'owner' : 'vet',
+  }));
+  const urls = await signedUrls(docRows.map((d) => d.storage_path));
+  const documents: DocumentItem[] = docRows.map((d) => ({
+    id: d.id, petId: d.pet_id, title: d.file_name, type: DOC_OUT[d.kind] ?? 'other', dateISO: clinicLocal(d.created_at).dateISO,
+    source: d.uploaded_by === 'clinic' ? 'vet' : 'owner', uri: urls[d.storage_path] ?? null, pages: 1, fields: [], confirmed: true,
+    searchText: d.file_name,
+  }));
+  const shareLinks: ShareLink[] = linkRows.map((l) => ({
+    id: l.id, petId: l.pet_id, label: 'Shared record', url: `${typeof window !== 'undefined' ? window.location.origin : ''}/share/${l.token}`,
+    createdISO: clinicLocal(l.created_at).dateISO, expiresISO: clinicLocal(l.expires_at).dateISO, scope: 'verified',
+    revoked: new Date(l.expires_at).getTime() < Date.now(),
+  }));
+  return { userId: s.user.id, clinic, pets, visits, vaccines, documents, shareLinks };
+}
+
+/** Dose log entries for the store's `doseLog` map, keyed `<dateISO>:<doseId>`. */
+export async function loadDoseLog(): Promise<Record<string, { value: 'given' | 'skipped'; at: string; ts: number }>> {
+  const since = addDaysISO(toISO(new Date()), -30);
+  const rows = await sb.select('dose_logs', `select=care_item_id,scheduled_for,status,logged_at&scheduled_for=gte.${since}T00:00:00Z`);
+  const log: Record<string, { value: 'given' | 'skipped'; at: string; ts: number }> = {};
+  rows.forEach((r) => {
+    const l = clinicLocal(r.scheduled_for);
+    log[`${l.dateISO}:${r.care_item_id}${DOSE_SEP}${hhmm(l.minutes)}`] = {
+      value: r.status === 'skipped' ? 'skipped' : 'given', at: minutesToTime(l.minutes), ts: new Date(r.logged_at).getTime(),
+    };
+  });
+  return log;
+}
+
+// -------------------------------------------------------------- writes
+export const live = {
+  logDose: (careItemId: string, dateISO: string, time: string, status: 'given' | 'skipped') =>
+    sb.rpc('log_dose', { p_care_item: careItemId, p_scheduled: `${dateISO}T${time}:00${TZ_OFFSET}`, p_status: status }),
+
+  async addPet(userId: string, displayName: string, id: string, p: Omit<Pet, 'id' | 'doses'>) {
+    await sb.insert('pets', { id, created_by: userId, clinic_id: null, ...petPatchToDb(p) });
+    await sb.insert('pet_members', { pet_id: id, user_id: userId, role: 'owner', display_name: displayName });
+  },
+  updatePet: (id: string, patch: Partial<Pet>) => {
+    const body = petPatchToDb(patch);
+    return Object.keys(body).length ? sb.update('pets', `id=eq.${id}`, body) : Promise.resolve(null);
+  },
+  /** Owners cannot delete a pet row; leaving the pet removes their own access. */
+  leavePet: (userId: string, id: string) => sb.remove('pet_members', `pet_id=eq.${id}&user_id=eq.${userId}`),
+
+  bookVisit: (clinicId: string, v: { id: string; petId: string; dateISO: string; time: string; reason: string; note?: string }) =>
+    sb.insert('visits', {
+      id: v.id, pet_id: v.petId, clinic_id: clinicId, status: 'requested', reason: v.reason,
+      notes_for_doctor: v.note ?? null, requested_for: toStamp(v.dateISO, v.time),
+    }),
+
+  addVaccine: (v: { id: string; petId: string; name: string; givenISO: string; nextDueISO?: string }) =>
+    sb.insert('health_entries', {
+      id: v.id, pet_id: v.petId, kind: 'vaccine', title: v.name, occurred_on: v.givenISO,
+      due_on: v.nextDueISO ?? null, provenance: 'owner_added',
+    }),
+
+  /** Upload the file (when there is one) and record it. Resolves to the stored path. */
+  async addDocument(d: { id: string; petId: string; title: string; type: DocType; uri: string | null }) {
+    if (!d.uri) throw new ApiError(400, 'No file to upload');
+    const blob = await (await fetch(d.uri)).blob();
+    const safe = d.title.replace(/[^\w.\-]+/g, '_').slice(0, 80) || 'document';
+    const path = `${d.petId}/${d.id}-${safe}`;
+    const s = await freshSession();
+    if (!s) throw new ApiError(401, 'Signed out');
+    const up = await fetch(`${URL_BASE}/storage/v1/object/documents/${path}`, {
+      method: 'POST',
+      headers: { apikey: ANON_KEY, Authorization: `Bearer ${s.access_token}`, 'Content-Type': blob.type || 'application/octet-stream', 'x-upsert': 'false' },
+      body: blob,
+    });
+    if (!up.ok) throw new ApiError(up.status, 'Upload failed');
+    await sb.insert('documents', { id: d.id, pet_id: d.petId, kind: docKindToDb(d.type), file_name: d.title, storage_path: path, uploaded_by: 'owner' });
+    return path;
+  },
+
+  createShareLink: (l: { id: string; petId: string; token: string; expiresISO: string }) =>
+    sb.insert('share_links', { id: l.id, pet_id: l.petId, kind: 'share', token: l.token, claimable: false, expires_at: `${l.expiresISO}T23:59:59${TZ_OFFSET}` }),
+};
