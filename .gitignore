@@ -79,3 +79,34 @@ rea-evidence/
 
 .env*
 !.env.example
+
+# Deno writes this when type-checking supabase/functions from the repo root
+/deno.lock
+
+# Python environments and caches (local VoxSOAP speech service). Never committed.
+.venv-ml64/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# ML training & inference artifacts: weights, raw audio, datasets, caches,
+# checkpoints and export archives are NEVER committed (GitHub rejects files over 100 MB).
+ml-training/artifacts/
+ml-training/data/
+ml-training/cache/
+ml-training/checkpoints/
+ml-service/models/
+ml-serving/models/
+ml-serving/artifacts/
+*.safetensors
+*.pt
+*.onnx
+*.ckpt
+*.gguf
+*.gguf.part
+# Colab upload zips must live OUTSIDE ml-training
+ML_TRAINING_UPLOAD.zip
+ML_SERVING_UPLOAD.zip
+ml-training/*.zip

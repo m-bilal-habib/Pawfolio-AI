@@ -11,6 +11,8 @@ export interface ClinicInfo {
   /** Only a vet can verify records. Staff prepare drafts. */
   role: "vet" | "staff";
   isAdmin: boolean;
+  /** Owners whose pet has never been here can send this clinic a booking request (0019/0021). */
+  acceptsNewPatients: boolean;
   email?: string;
   /** Every clinic this account belongs to (the switcher). */
   clinics: { clinicId: string; clinicName: string; role: "vet" | "staff" }[];
@@ -19,7 +21,7 @@ export interface ClinicInfo {
 }
 
 const DEMO: ClinicInfo = {
-  clinicId: "clinic-1", clinicName: "Demo Clinic", role: "vet", isAdmin: true,
+  clinicId: "clinic-1", clinicName: "Demo Clinic", role: "vet", isAdmin: true, acceptsNewPatients: false,
   clinics: [{ clinicId: "clinic-1", clinicName: "Demo Clinic", role: "vet" }], isDemo: false,
 };
 
@@ -32,13 +34,14 @@ export function useClinicMembership() {
     enabled: !enabled || (!!session && !!sb),
     queryFn: async (): Promise<ClinicInfo | null> => {
       if (!enabled || !sb) return DEMO;
-      const { data, error } = await sb.from("clinic_members").select("clinic_id, role, is_admin, clinics(name)");
+      const { data, error } = await sb.from("clinic_members").select("clinic_id, role, is_admin, clinics(name, accepts_new_patients)");
       if (error) throw new Error(error.message);
       if (!data?.length) return null;
       const all = data
         .map((m) => ({
           clinicId: m.clinic_id,
           clinicName: (m.clinics as unknown as { name: string } | null)?.name ?? "Clinic",
+          acceptsNewPatients: !!(m.clinics as unknown as { accepts_new_patients?: boolean } | null)?.accepts_new_patients,
           role: (m.role === "vet" ? "vet" : "staff") as "vet" | "staff",
           isAdmin: !!m.is_admin,
         }))

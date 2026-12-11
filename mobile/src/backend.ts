@@ -7,6 +7,7 @@
 import { minutesToTime, timeToMinutes, toISO } from './dates';
 import type { DocType, DocumentItem, Dose, Pet, ShareLink, Vaccine, Visit, VisitStatus, VisitSummary } from './store';
 import { backendConfigured, SUPABASE_ANON_KEY, SUPABASE_URL, supabase } from './supabase';
+import { inList, ownerNotificationFilter, ownPetIds } from './ownerScope';
 
 export { backendConfigured };
 const URL_BASE = SUPABASE_URL;
@@ -272,20 +273,29 @@ async function signedUrls(paths: string[]): Promise<Record<string, string>> {
   }
 }
 
+/** Ids of the pets this account owns or shares (pet_members), not every pet it can read as a clinic member. */
+async function myPetIds(userId: string): Promise<string[]> {
+  return ownPetIds(await sb.select('pet_members', `select=pet_id&user_id=eq.${encodeURIComponent(userId)}`));
+}
+
 export async function loadLive(todayISO: string): Promise<LiveData> {
   const s = await freshSession();
   if (!s) throw new ApiError(401, 'Signed out');
+  // Only this account's own pets. A vet can read every clinic patient, but the owner app is about their own pets.
+  const petIds = await myPetIds(s.user.id);
+  const mine = `pet_id=${inList(petIds)}`;
+  const q = (table: string, query: string) => (petIds.length ? sb.select(table, query) : Promise.resolve([] as Row[]));
   const [petRows, visitRows, careRows, entryRows, docRows, linkRows, accessRows, reminderRows] = await Promise.all([
-    sb.select('pets', 'select=*&order=created_at'),
-    sb.select('visits', 'select=*&order=created_at.desc'),
+    q('pets', `select=*&id=${inList(petIds)}&order=created_at`),
+    q('visits', `select=*&${mine}&order=created_at.desc`),
     // Drafts a clinic assistant wrote stay hidden until a vet verifies them.
-    sb.select('care_items', 'select=*&type=eq.medicine&provenance=neq.clinic_draft&order=created_at'),
-    sb.select('health_entries', 'select=*&kind=eq.vaccine&provenance=neq.clinic_draft&order=occurred_on.desc'),
-    sb.select('documents', 'select=*&order=created_at.desc'),
-    sb.select('share_links', 'select=*&kind=eq.share&order=created_at.desc'),
-    sb.select('pet_clinic_access', 'select=pet_id,clinic_id,granted_at&revoked_at=is.null&order=granted_at'),
+    q('care_items', `select=*&${mine}&type=eq.medicine&provenance=neq.clinic_draft&order=created_at`),
+    q('health_entries', `select=*&${mine}&kind=eq.vaccine&provenance=neq.clinic_draft&order=occurred_on.desc`),
+    q('documents', `select=*&${mine}&order=created_at.desc`),
+    q('share_links', `select=*&${mine}&kind=eq.share&order=created_at.desc`),
+    q('pet_clinic_access', `select=pet_id,clinic_id,granted_at&${mine}&revoked_at=is.null&order=granted_at`),
     // Vaccine-due and follow-up reminders the clinic set (0017). Drafts stay hidden until a vet verifies the visit.
-    sb.select('care_items', 'select=id,pet_id,visit_id,type,title,due_on,source_key&type=in.(vaccine_due,follow_up)&active=eq.true&provenance=neq.clinic_draft&order=due_on')
+    q('care_items', `select=id,pet_id,visit_id,type,title,due_on,source_key&${mine}&type=in.(vaccine_due,follow_up)&active=eq.true&provenance=neq.clinic_draft&order=due_on`)
       .catch(() => [] as Row[]),
   ]);
 
@@ -295,7 +305,10 @@ export async function loadLive(todayISO: string): Promise<LiveData> {
   const ids = new Set<string>([...accessRows.map((a) => a.clinic_id), ...visitRows.map((v) => v.clinic_id)]);
   if (offerDefault) ids.add(DEFAULT_CLINIC_ID);
   let clinicRows = ids.size ? await sb.select('clinics', `select=id,name,phone,accepts_new_patients&id=in.(${[...ids].join(',')})`) : [];
-  if (!clinicRows.length && !s.user.demo) clinicRows = await sb.select('clinics', 'select=id,name,phone,accepts_new_patients&accepts_new_patients=is.true&order=created_at&limit=1');
+  // Clinics that switched on "Accepting new patients" in the clinic app (0021) can be chosen for any pet.
+  // Demo owners only ever see the demo clinics, which never accept new patients.
+  const open = s.user.demo ? [] : await sb.select('clinics', 'select=id,name,phone,accepts_new_patients&accepts_new_patients=is.true&order=name&limit=8').catch(() => [] as Row[]);
+  for (const c of open) if (!clinicRows.some((r) => r.id === c.id)) clinicRows.push(c);
   // The database only takes a request at a clinic the pet is linked to / has visited, or one that accepts new
   // patients (0019), so the default clinic is offered only when it does.
   const defaultOk = offerDefault && clinicRows.some((c) => c.id === DEFAULT_CLINIC_ID && c.accepts_new_patients);
@@ -305,7 +318,7 @@ export async function loadLive(todayISO: string): Promise<LiveData> {
   for (const p of petRows) {
     const recent = visitRows.filter((v) => v.pet_id === p.id).map((v) => v.clinic_id); // newest first
     const linked = accessRows.filter((a) => a.pet_id === p.id).map((a) => a.clinic_id);
-    const order = [...recent, ...linked, ...(defaultOk ? [DEFAULT_CLINIC_ID] : [])];
+    const order = [...recent, ...linked, ...(defaultOk ? [DEFAULT_CLINIC_ID] : []), ...open.map((c) => c.id)];
     petClinics[p.id] = [...new Set(order)].filter((cid) => byId.has(cid));
   }
   const clinic = byId.get(visitRows[0]?.clinic_id) ?? byId.get(accessRows[0]?.clinic_id) ?? byId.get(DEFAULT_CLINIC_ID) ?? clinics[0] ?? null;
@@ -379,7 +392,8 @@ function openReminders(rows: Row[], visitRows: Row[], vaccineRows: Row[], nameOf
 export type ServerNotification = { id: string; ts: number; title: string; body: string; read: boolean };
 export async function loadNotifications(): Promise<ServerNotification[]> {
   try {
-    const rows = await sb.select('notifications', 'select=id,title,body,read_at,created_at&order=created_at.desc&limit=50');
+    // Owner-side notices only: a vet who also owns a pet gets the clinic's "new visit request" notices in the clinic app.
+    const rows = await sb.select('notifications', `select=id,title,body,read_at,created_at&${ownerNotificationFilter}&order=created_at.desc&limit=50`);
     return rows.map((r) => ({ id: `srv-${r.id}`, ts: new Date(r.created_at).getTime(), title: r.title, body: r.body, read: Boolean(r.read_at) }));
   } catch {
     return []; // the notifications table arrives with migration 0014; until then the app simply has none from the clinic
@@ -389,7 +403,10 @@ export async function loadNotifications(): Promise<ServerNotification[]> {
 /** Dose log entries for the store's `doseLog` map, keyed `<dateISO>:<doseId>`. */
 export async function loadDoseLog(): Promise<Record<string, { value: 'given' | 'skipped'; at: string; ts: number }>> {
   const since = addDaysISO(toISO(new Date()), -30);
-  const rows = await sb.select('dose_logs', `select=care_item_id,scheduled_for,status,logged_at&scheduled_for=gte.${since}T00:00:00Z`);
+  const s = await freshSession();
+  const petIds = s ? await myPetIds(s.user.id) : [];
+  if (!petIds.length) return {};
+  const rows = await sb.select('dose_logs', `select=care_item_id,scheduled_for,status,logged_at,care_items!inner(pet_id)&care_items.pet_id=${inList(petIds)}&scheduled_for=gte.${since}T00:00:00Z`);
   const log: Record<string, { value: 'given' | 'skipped'; at: string; ts: number }> = {};
   rows.forEach((r) => {
     const l = clinicLocal(r.scheduled_for);

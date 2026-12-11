@@ -43,6 +43,7 @@ export function useOwnerRealtime(userId: string | null, refresh: () => void, onO
     let connected = false;
     let everConnected = false;
     let ownerTimer: ReturnType<typeof setTimeout> | null = null;
+    let settle: ReturnType<typeof setTimeout> | null = null;
     const soon = () => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => refreshRef.current(), GROUP_MS);
@@ -86,6 +87,9 @@ export function useOwnerRealtime(userId: string | null, refresh: () => void, onO
         if (status === 'SUBSCRIBED') {
           // Back online after a drop: catch up on what was missed while disconnected.
           if (everConnected && !connected) all();
+          // First connect: Realtime says SUBSCRIBED a moment before the server is really listening, so a change
+          // made in that gap would be missed (seen in testing). Refetch once when the listener is surely up.
+          else if (!everConnected) settle = setTimeout(all, 2500);
           connected = everConnected = true;
           setFallback(false);
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
@@ -116,6 +120,7 @@ export function useOwnerRealtime(userId: string | null, refresh: () => void, onO
       cancelled = true;
       if (timer) clearTimeout(timer);
       if (ownerTimer) clearTimeout(ownerTimer);
+      if (settle) clearTimeout(settle);
       setFallback(false);
       auth.data.subscription.unsubscribe();
       appState?.remove();

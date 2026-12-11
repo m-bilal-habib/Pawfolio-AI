@@ -12,7 +12,7 @@ import type { ScribeMedication, ScribeSoapDraft, ScribeVaccination } from "@/sha
 import { isTransientError, useAutoRetry } from "@/hooks/useAutoRetry";
 import { drugAllergyAlerts } from "@/shared/safety";
 import { isConditionalFollowUp } from "@/shared/pipelines";
-import { classifyMatch, nameSimilarity, type GuardResult } from "@/shared/profile";
+import { candidateLabel, classifyMatch, nameSimilarity, type GuardResult } from "@/shared/profile";
 import type { Pet } from "@/shared/schemas";
 import { LocalFallback } from "./LocalFallback";
 import { PipelinePreview } from "./PipelinePreview";
@@ -493,8 +493,8 @@ function GuardPrompt({
       </div>
       <div className="flex flex-wrap gap-2">
         {guard.candidates.map((p) => (
-          <Button key={p.id} variant="soft" onClick={() => onPick(p.id)}>
-            It's {p.name}
+          <Button key={p.id} variant="soft" onClick={() => onPick(p.id)} title={candidateLabel(p)}>
+            It's {candidateLabel(p)}
           </Button>
         ))}
         <Button onClick={onNew}>{detectedName ? `New pet: ${detectedName}` : "New pet"}</Button>

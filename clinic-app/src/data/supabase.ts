@@ -532,8 +532,13 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
       return r ? scribe(r) : null;
     },
 
-    listScribeSessions: async () =>
-      ok(await sb.from("scribe_sessions").select("*").order("created_at", { ascending: false }).limit(20)).map(scribe),
+    // Only the active clinic's sessions (a vet in two clinics must not see the other clinic's recordings here).
+    listScribeSessions: async () => {
+      const cid = await activeClinicId();
+      let q = sb.from("scribe_sessions").select("*");
+      if (cid) q = q.eq("clinic_id", cid);
+      return ok(await q.order("created_at", { ascending: false }).limit(20)).map(scribe);
+    },
 
     saveScribeEdits: async (id, edited, petId) => {
       const patch: Record<string, unknown> = { draft_edited: edited };

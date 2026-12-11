@@ -1,36 +1,50 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Pawfolio AI
 
-## Getting Started
+One health record per pet, shared by the owner and their vet clinic. Clinics write and verify records; owners see
+them live, log doses, book visits and keep their own notes. AI only ever drafts: a person checks and saves.
 
-First, run the development server:
+| Part | Folder | Served at |
+| --- | --- | --- |
+| Website (landing page, owner sign-in link) | `src/` (Next.js) | `/`, `/owner-login` |
+| Owner app (Expo: Expo Go on phones, web build for browsers) | `mobile/` | `/owner` |
+| Clinic app (Vite + React) | `clinic-app/` | `/clinic`, `/share/:token` |
+| Database, security rules, Edge Functions | `supabase/` | Supabase project |
+| Local speech-to-text for the scribe (optional) | `ml-serving/` (FastAPI) | `http://127.0.0.1:8321` on the clinic's computer |
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Everything is one Vercel project: `vercel.json` builds the owner app into `public/owner`, the clinic app into
+`public/clinic-app`, then the Next.js site. `next.config.ts` routes `/owner/*` and `/clinic/*` to those apps.
+
+## Run it locally
+
+```
+npm install
+npm --prefix mobile install
+npm --prefix clinic-app install
+cp .env.example .env.local        # then fill in the Supabase URL, anon key and default clinic id
+npm run dev:all -- --rebuild      # site + both apps on http://localhost:3000, Expo for Expo Go, local ML if present
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Backend
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+See [supabase/README.md](supabase/README.md) for migrations, Edge Functions, secrets and demo data
+(`node scripts/seed-demo.mjs --reset`).
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Checks before a release
 
-## Learn More
+```
+npx tsc --noEmit -p .  &&  npx tsc --noEmit -p clinic-app  &&  npx tsc --noEmit -p mobile
+npm run lint
+npm test                    # unit tests: owner-app scoping (node --test) and clinic matching rules (vitest)
+npm run test:integration    # against the linked Supabase project; creates and removes temporary *.test accounts
+npm run build
+```
 
-To learn more about Next.js, take a look at the following resources:
+Then follow [docs/manual-test-plan.md](docs/manual-test-plan.md).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Rules the code keeps
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Every table is behind Supabase row-level security; the browser only has the anon key.
+- Only a vet can verify a record (`verified_by` is stamped by the database). Staff and the AI produce drafts.
+- Owners can delete only what they added; records the clinic wrote stay with the clinic.
+- No secrets in the code or in `NEXT_PUBLIC_*` / `VITE_*` / `EXPO_PUBLIC_*` variables. Model weights, Python
+  environments and `.env*` files are never committed.

@@ -45,10 +45,25 @@ export function classifyMatch(d: Detected, pool: Pet[]): GuardResult {
     return { kind: "ask", reason: "same_owner_other_pet", candidates: sameOwner };
   }
 
-  // No phone to go on: only a near-identical name of the same species is worth a question.
+  // No phone match: only a near-identical name of the same species is worth a question. A pet whose recorded owner
+  // phone differs from the one just heard belongs to someone else, however alike the names ("Bruno" is common).
   if (d.name?.trim()) {
-    const similar = pool.filter((p) => nameSimilarity(d.name!, p.name) >= SIMILAR_NO_PHONE && speciesOk(p.species, d.species));
+    const otherOwner = (p: Pet) => key.length >= 7 && Boolean(p.ownerPhone) && phoneKey(p.ownerPhone!) !== key;
+    const similar = pool.filter(
+      (p) => !otherOwner(p) && nameSimilarity(d.name!, p.name) >= SIMILAR_NO_PHONE && speciesOk(p.species, d.species),
+    );
     if (similar.length > 0) return { kind: "ask", reason: "similar_name", candidates: similar };
   }
   return { kind: "new" };
+}
+
+/**
+ * How a candidate is shown when the vet must choose. Two patients called "Bruno" must never look the same, so the
+ * owner is always part of the label: their name and the last 4 digits of the phone, or that the owner has the app.
+ */
+export function candidateLabel(p: Pet): string {
+  const tail = p.ownerPhone ? phoneKey(p.ownerPhone).slice(-4) : "";
+  const owner = [p.ownerName?.trim(), tail && `phone …${tail}`].filter(Boolean).join(", ");
+  const who = owner || (p.ownerLinked ? "owner on Pawfolio" : "owner not recorded");
+  return `${p.name} (${p.species}) · ${who}`;
 }

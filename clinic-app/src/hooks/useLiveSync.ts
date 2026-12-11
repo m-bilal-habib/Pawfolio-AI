@@ -48,10 +48,14 @@ export function useLiveSync() {
     }
     let connected = false;
     let everConnected = false;
+    let settle: number | undefined;
     channel.subscribe((status) => {
       if (status === "SUBSCRIBED") {
         // Reconnected after a drop: refetch what may have changed meanwhile.
         if (everConnected && !connected) Object.keys(WATCH).forEach(schedule);
+        // First connect: Realtime says SUBSCRIBED a moment before the server is really listening, so a change made
+        // in that gap would be missed (seen in testing). Refetch once when the listener is surely up.
+        else if (!everConnected) settle = window.setTimeout(() => Object.keys(WATCH).forEach(schedule), 2500);
         connected = everConnected = true;
       } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
         connected = false;
@@ -75,6 +79,7 @@ export function useLiveSync() {
       auth.data.subscription.unsubscribe();
       setRealtimeUp(false);
       if (timer) window.clearTimeout(timer);
+      if (settle) window.clearTimeout(settle);
       void sb.removeChannel(channel);
     };
   }, [qc]);

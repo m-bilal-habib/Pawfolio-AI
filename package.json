@@ -9,7 +9,10 @@
     "build:clinic": "node scripts/build-clinic-app.mjs",
     "start": "next start",
     "lint": "eslint",
-    "dev:all": "node scripts/dev-all.mjs"
+    "dev:all": "node scripts/dev-all.mjs",
+    "test": "npm run test:unit && npm --prefix clinic-app test",
+    "test:unit": "node --test tests/unit/",
+    "test:integration": "node --test --test-concurrency=1 tests/integration/"
   },
   "dependencies": {
     "framer-motion": "^14.3.0",

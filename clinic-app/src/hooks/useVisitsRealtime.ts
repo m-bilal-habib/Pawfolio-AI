@@ -11,13 +11,17 @@ export function useVisitsRealtime(keys: QueryKey[]) {
   useEffect(() => {
     const sb = env.dataMode === "supabase" ? getSupabase() : null;
     if (!sb) return;
+    const refetch = () => (JSON.parse(serialized) as QueryKey[]).forEach((queryKey) => qc.invalidateQueries({ queryKey }));
+    let settle: number | undefined;
     const channel = sb
       .channel(`visits-${Math.random().toString(36).slice(2)}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "visits" }, () => {
-        (JSON.parse(serialized) as QueryKey[]).forEach((queryKey) => qc.invalidateQueries({ queryKey }));
-      })
-      .subscribe();
+      .on("postgres_changes", { event: "*", schema: "public", table: "visits" }, refetch)
+      // SUBSCRIBED arrives a moment before the server is really listening: refetch once so nothing in that gap is missed.
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED" && settle === undefined) settle = window.setTimeout(refetch, 2500);
+      });
     return () => {
+      if (settle) window.clearTimeout(settle);
       void sb.removeChannel(channel);
     };
   }, [qc, serialized]);

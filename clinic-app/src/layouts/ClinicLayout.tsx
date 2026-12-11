@@ -1,4 +1,5 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { setActiveClinicId } from "@/lib/active-clinic";
 import { AudioLines, ClipboardList, Mic, Repeat, Users, type LucideIcon } from "lucide-react";
@@ -6,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/app/auth";
 import { useClinic } from "@/app/clinic-context";
 import { useLiveSync } from "@/hooks/useLiveSync";
+import { getSupabase } from "@/lib/supabase";
 
 const items: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/clinic/queue", label: "Queue", icon: ClipboardList },
@@ -60,6 +62,7 @@ export function ClinicLayout() {
               </span>
             )}
           </div>
+          {enabled && <NewPatientsSwitch />}
         </div>
         <nav className="flex flex-col gap-1">
           {items.map(({ to, label, icon: Icon }) => (
@@ -87,6 +90,54 @@ export function ClinicLayout() {
       <main className="min-w-0 flex-1 overflow-y-auto">
         <Outlet />
       </main>
+    </div>
+  );
+}
+
+/**
+ * "Accepting new patients": when on, owners whose pet has never been to this clinic can send it a booking request
+ * (the clinic still confirms every request). Only a clinic admin can change it; demo clinics stay closed.
+ */
+function NewPatientsSwitch() {
+  const clinic = useClinic();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const on = clinic.acceptsNewPatients;
+  const canChange = clinic.isAdmin && !clinic.isDemo;
+  const toggle = async () => {
+    const sb = getSupabase();
+    if (!sb || busy || !canChange) return;
+    setBusy(true);
+    setError(null);
+    const { error: err } = await sb.rpc("set_clinic_accepts_new_patients", { p_clinic: clinic.clinicId, p_on: !on });
+    if (err) setError(err.message);
+    await qc.invalidateQueries({ queryKey: ["clinic-member"] });
+    setBusy(false);
+  };
+  const hint = clinic.isDemo
+    ? "Demo clinics don't take new patients."
+    : !clinic.isAdmin
+      ? "Only a clinic admin can change this."
+      : on
+        ? "New owners can send you booking requests."
+        : "Only your existing patients can book.";
+  return (
+    <div className="mt-3 rounded-lg bg-white/5 px-2 py-2">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        disabled={!canChange || busy}
+        onClick={toggle}
+        className="flex w-full items-center justify-between gap-2 text-left text-xs disabled:cursor-default"
+      >
+        <span>Accepting new patients</span>
+        <span className={cn("relative h-4 w-7 shrink-0 rounded-full transition-colors", on ? "bg-white/70" : "bg-white/20", busy && "opacity-60")}>
+          <span className={cn("absolute top-0.5 size-3 rounded-full bg-sidebar transition-all", on ? "left-3.5" : "left-0.5")} />
+        </span>
+      </button>
+      <p className="mt-1 text-[11px] leading-snug opacity-70">{error ?? hint}</p>
     </div>
   );
 }

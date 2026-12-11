@@ -46,7 +46,11 @@ export function speciesFromDetection(det: ScribeSoapDraft["patient_detection"]):
   return guessSpecies(det.species) ?? "other";
 }
 
-/** Only what the profile does not have yet. Existing values are never overwritten. */
+/**
+ * Only what the profile does not have yet. Existing values are never overwritten. For a pet linked to an owner's
+ * Pawfolio account the owner's own details are the identity, so owner name, phone and WhatsApp are never filled
+ * from a consultation (the database applies the same rule in apply_pet_identity, migration 0022).
+ */
 export function identityAdds(pet: Pet | null | undefined, id: PetIdentity): PetIdentity {
   if (!pet) return id;
   const adds: PetIdentity = {};
@@ -58,9 +62,11 @@ export function identityAdds(pet: Pet | null | undefined, id: PetIdentity): PetI
   }
   if (pet.neutered === undefined && id.neutered !== undefined) adds.neutered = id.neutered;
   if (!pet.colorMarkings && id.color_markings) adds.color_markings = id.color_markings;
-  if (!pet.ownerName && id.owner_name) adds.owner_name = id.owner_name;
-  if (!pet.ownerPhone && id.owner_phone) adds.owner_phone = id.owner_phone;
-  if (!pet.ownerWhatsapp && id.owner_whatsapp) adds.owner_whatsapp = id.owner_whatsapp;
+  if (!pet.ownerLinked) {
+    if (!pet.ownerName && id.owner_name) adds.owner_name = id.owner_name;
+    if (!pet.ownerPhone && id.owner_phone) adds.owner_phone = id.owner_phone;
+    if (!pet.ownerWhatsapp && id.owner_whatsapp) adds.owner_whatsapp = id.owner_whatsapp;
+  }
   if (!pet.microchip && id.microchip) adds.microchip = id.microchip;
   if (id.source) adds.source = id.source;
   return adds;

@@ -52,7 +52,7 @@ export default function Patients() {
       <div className="space-y-2">
         {pets.length === 0 && !isFetching && (
           <Card className="space-y-2 text-sm text-muted-foreground">
-            <p>No match{dq ? ` for "${dq}"` : ""}.</p>
+            <p>{dq ? `No match for "${dq}".` : "No patients yet. Add one, or add a pet from an owner's share link."}</p>
             <Button variant="soft" className="min-h-9" onClick={() => setAdding(true)}>
               <Plus className="size-4" /> Add as new patient
             </Button>
