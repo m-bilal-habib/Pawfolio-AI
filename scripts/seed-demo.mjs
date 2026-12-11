@@ -164,6 +164,8 @@ insert into public.visits (id, pet_id, clinic_id, status, reason, requested_for,
    null, ${q(U.owner)}, 'verified', now() - interval '5 days')
 on conflict (id) do nothing;
 update public.visits set summary = jsonb_set(summary, '{nextVisitOn}', to_jsonb((current_date + 1)::text)) where id = ${q(V.brunoRecent)} and summary->>'nextVisitOn' = '__RECHECK__';
+-- Mishi's deworming check in 9 days: shows as a clinic reminder (with Book) on the owner's Today screen (0017).
+update public.visits set summary = jsonb_set(summary, '{nextVisitOn}', to_jsonb((current_date + 9)::text)) where id = ${q(V.mishiOld)} and summary->>'nextVisitOn' is null;
 
 insert into public.care_items (id, pet_id, visit_id, type, title, dose, instructions, rule, provenance, active, remind, created_by) values
   (${q(CI.brunoDrops)}, ${q(P.bruno)}, ${q(V.brunoRecent)}, 'medicine', 'Otomax ear drops', '4 drops in the left ear', 'Clean the ear gently first',
@@ -232,6 +234,15 @@ try {
   console.log(`${mode === "remove" ? "Removing" : mode === "reset" ? "Re-creating" : "Creating"} the Pawfolio demo data on the linked Supabase project...`);
   const win = process.platform === "win32"; // shell mode on Windows: quote the path (it may contain spaces)
   const cli = ["supabase", "db", "query", "--remote", "-f", win ? `"${file}"` : file, ...(args.has("--yes") ? ["--yes"] : [])];
+  if (mode !== "seed") {
+    // Files uploaded for the demo pets (reports, photos) live in Storage, not in the tables, so they are removed with
+    // the Storage API (the CLI uses the linked project's credentials). Nothing to remove is fine.
+    for (const pet of Object.values(P)) {
+      const path = `ss:///documents/${pet}`;
+      spawnSync("npx", ["supabase", "storage", "rm", "-r", win ? `"${path}"` : path, "--experimental", "--remote", ...(args.has("--yes") ? ["--yes"] : [])],
+        { cwd: root, stdio: "ignore", shell: win });
+    }
+  }
   const r = spawnSync("npx", cli, { cwd: root, stdio: ["inherit", "pipe", "inherit"], encoding: "utf8", shell: win });
   const out = r.stdout ?? "";
   if (r.status !== 0) {

@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ClinicReminderRows } from '../components/ClinicReminders';
 import { FadeIn } from '../components/FadeIn';
 import { PawPrints } from '../components/PawPrints';
 import {
@@ -155,7 +156,7 @@ export default function ScheduleScreen() {
   const styles = useStyles(makeStyles);
   const { colors, tile } = useTheme();
   const [activeTab, setActiveTab] = useState<TabMode>('calendar');
-  const { pets, activePetId, setActivePetId, tasksOn, completedMap, toggleTask: storeToggleTask, events, setEvents, reminders, setReminders } = useData();
+  const { pets, activePetId, setActivePetId, tasksOn, completedMap, toggleTask: storeToggleTask, events, setEvents, reminders, setReminders, clinicReminders } = useData();
   const [selectedPetId, setSelectedPetIdLocal] = useState<string>(activePetId);
   const setSelectedPetId = (id: string) => {
     setSelectedPetIdLocal(id);
@@ -534,6 +535,14 @@ export default function ScheduleScreen() {
         ) : (
           /* ---------- Reminders Tab ---------- */
           <ScrollView contentContainerStyle={styles.remindersScroll} showsVerticalScrollIndicator={false}>
+            {clinicReminders.some((r) => selectedPetId === 'all' || r.petId === selectedPetId) && (
+              <FadeIn>
+                <View style={[styles.clinicRemCard, { marginBottom: 14 }]}>
+                  <Text style={styles.sectionHeading}>From your clinic</Text>
+                  <ClinicReminderRows petId={selectedPetId} showClinic />
+                </View>
+              </FadeIn>
+            )}
             {visibleReminders.length === 0 ? (
               <FadeIn>
                 <View style={styles.emptyRemindersWrap}>
@@ -862,6 +871,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   },
 
   // Tasks Section
+  clinicRemCard: { backgroundColor: colors.card, borderRadius: 18, padding: 16, gap: 6 },
   sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',

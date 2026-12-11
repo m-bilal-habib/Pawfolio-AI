@@ -228,9 +228,9 @@ export function Pill({
   );
 }
 
-/** Trust label: "Verified by clinic" or "Reported by you, not verified". */
-export function Trust({ verified, owner = 'Reported by you · not verified' }: { verified: boolean; owner?: string }) {
-  return verified ? <Pill tone="sage" label="✓ Verified by clinic" /> : <Pill tone="terracotta" label={owner} />;
+/** Trust label: "Verified by clinic" (or e.g. "From your clinic") or "Reported by you, not verified". */
+export function Trust({ verified, owner = 'Reported by you · not verified', clinic = '✓ Verified by clinic' }: { verified: boolean; owner?: string; clinic?: string }) {
+  return verified ? <Pill tone="sage" label={clinic} /> : <Pill tone="terracotta" label={owner} />;
 }
 
 export function IconTile({ emoji, size = 44, tint }: { emoji: string; size?: number; tint?: string }) {

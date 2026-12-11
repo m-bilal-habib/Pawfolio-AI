@@ -1,13 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Image, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Linking, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SheetModal } from '../components/SheetModal';
 import { Btn, Card, Chip, ChipRow, EmptyState, IconTile, PetSwitcher, Pill, Screen, ScreenHeader, Trust } from '../components/ui';
 import { fmtFull, fmtMonthYear, fmtShort, fromISO } from '../dates';
 import { showAlert, useToast } from '../feedback';
 import { buildTimeline, TimelineItem, TimelineKind, useData } from '../store';
 import { Palette, useStyles, useTheme } from '../theme';
+
+/** Clinic reports can be PDFs (an Image cannot show those). The signed link keeps the file name before the query. */
+const isPdf = (uri: string) => /\.pdf(\?|$)/i.test(uri);
 
 type Filter = 'all' | 'visit' | 'medicine' | 'test' | 'vaccine' | 'document' | 'note';
 const FILTERS: { id: Filter; label: string; emoji: string }[] = [
@@ -108,7 +111,7 @@ export default function TimelineScreen() {
                     <Text style={styles.itemDate}>{fmtShort(fromISO(i.dateISO))}</Text>
                     <Text style={styles.itemTitle} numberOfLines={2}>{i.title}</Text>
                     {!!i.subtitle && <Text style={styles.itemSub} numberOfLines={2}>{i.subtitle}</Text>}
-                    <View style={{ marginTop: 7 }}><Trust verified={i.trust === 'verified'} /></View>
+                    <View style={{ marginTop: 7 }}><Trust verified={i.trust === 'verified'} clinic={i.ref.type === 'document' ? '✓ From your clinic' : undefined} /></View>
                   </View>
                 </Card>
               </View>
@@ -153,8 +156,13 @@ function RecordSheet({ item, onClose }: { item: TimelineItem | null; onClose: ()
       <>
         <Text style={styles.dTitle}>{d.title}</Text>
         <Text style={styles.dSub}>{fmtFull(fromISO(d.dateISO))} · {d.pages} {d.pages === 1 ? 'page' : 'pages'}</Text>
-        <Trust verified={d.source === 'vet'} owner={d.confirmed ? 'Reported by you · not verified' : 'Added by you · needs confirming'} />
-        {d.uri ? (
+        <Trust verified={d.source === 'vet'} clinic="✓ From your clinic" owner={d.confirmed ? 'Reported by you · not verified' : 'Added by you · needs confirming'} />
+        {d.uri && isPdf(d.uri) ? (
+          <View style={styles.originalPlaceholder}>
+            <Ionicons name="document-text-outline" size={46} color={colors.tan} />
+            <Text style={styles.dSub}>PDF report</Text>
+          </View>
+        ) : d.uri ? (
           <Image source={{ uri: d.uri }} style={styles.original} resizeMode="contain" />
         ) : (
           <View style={styles.originalPlaceholder}>
@@ -171,6 +179,10 @@ function RecordSheet({ item, onClose }: { item: TimelineItem | null; onClose: ()
               </View>
             ))}
           </Card>
+        )}
+        {d.uri && (
+          // Secure link that expires after an hour; reopening the app makes a fresh one.
+          <Btn label={isPdf(d.uri) ? 'Open the PDF' : 'Open full size'} variant="secondary" icon="open-outline" onPress={() => void Linking.openURL(d.uri!)} />
         )}
         {d.linkedVisitId && <Btn label="Open the visit" variant="secondary" icon="medkit-outline" onPress={() => go(`/visits/${d.linkedVisitId}`)} />}
         {d.source === 'owner' && (

@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
-import { FileText, Pill as PillIcon, Stethoscope, Syringe } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { FileText, Pill as PillIcon, Stethoscope, Syringe, Upload } from "lucide-react";
 import { useClinic } from "@/app/clinic-context";
 import { useData } from "@/app/providers";
-import { Pill, ProvenanceBadge, Segmented } from "@/components/kit";
+import { Button, Field, Pill, ProvenanceBadge, Segmented, fieldClass } from "@/components/kit";
 import { VisitDocActions } from "@/components/VisitDocActions";
 import type { PatientProfile } from "@/data/client";
 import { daysUntil, formatDay, localDay } from "@/lib/dates";
@@ -151,15 +151,107 @@ function Vaccines({ vaccines }: { vaccines: HealthEntry[] }) {
   );
 }
 
-function Docs({ entries, tests }: { entries: HealthEntry[]; tests: PatientProfile["tests"] }) {
-  const docs = entries.filter((e) => e.kind === "document");
-  if (docs.length === 0 && tests.length === 0) return <Empty>No lab results or documents yet.</Empty>;
+type DocKind = "test_report" | "prescription" | "vaccine_card" | "other";
+
+/** Upload a lab report / file for this patient. It reaches the owner's app (Documents) straight away. */
+function UploadReport({ petId, tests }: { petId: string; tests: PatientProfile["tests"] }) {
+  const data = useData();
+  const qc = useQueryClient();
+  const open = tests.filter((t) => t.status === "ordered");
+  const [file, setFile] = useState<File | null>(null);
+  const [title, setTitle] = useState("");
+  const [kind, setKind] = useState<DocKind>("test_report");
+  const [testId, setTestId] = useState("");
+  const [shown, setShown] = useState(false);
+  const save = useMutation({
+    mutationFn: () => data.uploadClinicReport({ petId, title: title || file!.name, kind, testOrderId: testId || undefined }, file!),
+    onSuccess: () => {
+      setFile(null);
+      setTitle("");
+      setTestId("");
+      setShown(false);
+      void qc.invalidateQueries({ queryKey: ["snapshot", petId] });
+      void qc.invalidateQueries({ queryKey: ["timeline"] });
+    },
+  });
+  if (!shown) {
+    return (
+      <Button type="button" variant="soft" onClick={() => setShown(true)} className="mb-2 w-full">
+        <Upload className="size-4" aria-hidden /> Upload a report
+      </Button>
+    );
+  }
   return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (file) save.mutate();
+      }}
+      className="mb-3 space-y-3 rounded-xl border bg-secondary/40 p-3"
+    >
+      <Field label="File (PDF or photo, up to 15 MB)">
+        <input
+          type="file"
+          accept="application/pdf,image/*"
+          required
+          onChange={(e) => {
+            const f = e.target.files?.[0] ?? null;
+            setFile(f);
+            if (f && !title) setTitle(f.name.replace(/\.[^.]+$/, ""));
+          }}
+          className="block w-full text-sm"
+        />
+      </Field>
+      <Field label="Title the owner will see">
+        <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="e.g. Blood test (CBC)" className={fieldClass} />
+      </Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Type">
+          <select value={kind} onChange={(e) => setKind(e.target.value as DocKind)} className={fieldClass}>
+            <option value="test_report">Test report</option>
+            <option value="prescription">Prescription</option>
+            <option value="vaccine_card">Vaccine card</option>
+            <option value="other">Other</option>
+          </select>
+        </Field>
+        {open.length > 0 && (
+          <Field label="Result for a test order (optional)">
+            <select value={testId} onChange={(e) => setTestId(e.target.value)} className={fieldClass}>
+              <option value="">Not linked</option>
+              {open.map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+          </Field>
+        )}
+      </div>
+      {save.error && (
+        <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          {(save.error as Error).message}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" loading={save.isPending} disabled={!file} className="flex-1">
+          {save.isPending ? "Uploading…" : "Upload and share with owner"}
+        </Button>
+        <Button type="button" variant="ghost" onClick={() => setShown(false)}>Cancel</Button>
+      </div>
+    </form>
+  );
+}
+
+function Docs({ petId, entries, tests }: { petId: string; entries: HealthEntry[]; tests: PatientProfile["tests"] }) {
+  const docs = entries.filter((e) => e.kind === "document");
+  const upload = env.dataMode === "supabase" ? <UploadReport petId={petId} tests={tests} /> : null;
+  if (docs.length === 0 && tests.length === 0) return <>{upload}<Empty>No lab results or documents yet.</Empty></>;
+  return (
+    <>
+    {upload}
     <ul className="divide-y">
       {tests.map((t) => (
-        <li key={t.id} className="flex items-center justify-between py-2.5 text-sm">
-          <span className="font-medium">{t.name}</span>
-          <Pill tone={t.status === "ordered" ? "tan" : "sage"}>{t.status === "ordered" ? "Ordered" : t.status}</Pill>
+        <li key={t.id} className="flex items-center justify-between gap-2 py-2.5 text-sm">
+          {t.resultDocumentId ? <OpenDocument documentId={t.resultDocumentId}>{t.name}</OpenDocument> : <span className="font-medium">{t.name}</span>}
+          <Pill tone={t.status === "ordered" ? "tan" : "sage"}>{t.status === "ordered" ? "Ordered" : t.status === "resulted" ? "Result in" : t.status}</Pill>
         </li>
       ))}
       {docs.map((d) => (
@@ -169,6 +261,7 @@ function Docs({ entries, tests }: { entries: HealthEntry[]; tests: PatientProfil
         </li>
       ))}
     </ul>
+    </>
   );
 }
 
@@ -193,7 +286,7 @@ export function Feed({ profile, highlight }: { profile: PatientProfile; highligh
         {tab === "soap" && <Soap profile={profile} />}
         {tab === "meds" && <Meds care={profile.care} />}
         {tab === "vaccines" && <Vaccines vaccines={profile.vaccines} />}
-        {tab === "docs" && <Docs entries={profile.timeline} tests={profile.tests} />}
+        {tab === "docs" && <Docs petId={profile.pet.id} entries={profile.timeline} tests={profile.tests} />}
       </div>
     </div>
   );

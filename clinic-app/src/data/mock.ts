@@ -201,6 +201,9 @@ export function createMockClient(): DataClient {
       };
     },
     documentUrl: async () => null,
+    uploadClinicReport: async () => {
+      throw new Error("Uploading needs the Pawfolio backend.");
+    },
     updatePet: async (petId, patch) => {
       const p = pets.find((x) => x.id === petId);
       if (!p) throw new Error("Pet not found");

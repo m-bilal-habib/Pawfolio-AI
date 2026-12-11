@@ -25,9 +25,15 @@ export const OWNER_TABLES = [
 const GROUP_MS = 400;
 const FALLBACK_MS = 60_000;
 
-export function useOwnerRealtime(userId: string | null, refresh: () => void) {
+/**
+ * @param refresh   refetch clinic-side data (any change to OWNER_TABLES, reconnects, foreground, fallback)
+ * @param onOwnerData refetch the owner's own synced lists (owner_data, this account's rows only)
+ */
+export function useOwnerRealtime(userId: string | null, refresh: () => void, onOwnerData?: () => void) {
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
+  const ownerRef = useRef(onOwnerData);
+  ownerRef.current = onOwnerData;
 
   useEffect(() => {
     const sb = supabase;
@@ -36,12 +42,22 @@ export function useOwnerRealtime(userId: string | null, refresh: () => void) {
     let fallback: ReturnType<typeof setInterval> | null = null;
     let connected = false;
     let everConnected = false;
+    let ownerTimer: ReturnType<typeof setTimeout> | null = null;
     const soon = () => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => refreshRef.current(), GROUP_MS);
     };
+    const ownerSoon = () => {
+      if (ownerTimer) clearTimeout(ownerTimer);
+      ownerTimer = setTimeout(() => ownerRef.current?.(), GROUP_MS);
+    };
+    /** Everything: clinic data and the owner's own lists. */
+    const all = () => {
+      soon();
+      ownerSoon();
+    };
     const setFallback = (on: boolean) => {
-      if (on && !fallback) fallback = setInterval(() => refreshRef.current(), FALLBACK_MS);
+      if (on && !fallback) fallback = setInterval(all, FALLBACK_MS);
       if (!on && fallback) {
         clearInterval(fallback);
         fallback = null;
@@ -64,10 +80,12 @@ export function useOwnerRealtime(userId: string | null, refresh: () => void) {
       for (const table of OWNER_TABLES) {
         channel.on('postgres_changes', { event: '*', schema: 'public', table }, soon);
       }
+      // Routine, notes, schedule... saved on another device (web <-> Expo Go). Only this account's rows.
+      channel.on('postgres_changes', { event: '*', schema: 'public', table: 'owner_data', filter: `user_id=eq.${userId}` }, ownerSoon);
       channel.subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           // Back online after a drop: catch up on what was missed while disconnected.
-          if (everConnected && !connected) soon();
+          if (everConnected && !connected) all();
           connected = everConnected = true;
           setFallback(false);
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
@@ -81,7 +99,7 @@ export function useOwnerRealtime(userId: string | null, refresh: () => void) {
     const wake = async () => {
       const { data } = await sb.auth.getSession(); // refreshes an expired token
       if (data.session) await sb.realtime.setAuth(data.session.access_token);
-      soon();
+      all();
     };
     const web = Platform.OS === 'web' && typeof document !== 'undefined';
     const appState = web
@@ -97,6 +115,7 @@ export function useOwnerRealtime(userId: string | null, refresh: () => void) {
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
+      if (ownerTimer) clearTimeout(ownerTimer);
       setFallback(false);
       auth.data.subscription.unsubscribe();
       appState?.remove();

@@ -68,7 +68,7 @@ export interface PatientProfile {
   nextVisit?: { on: string; reason?: string };
   /** Completed visits, newest first, with their summaries and SOAP notes. */
   visits: Visit[];
-  tests: { id: string; name: string; status: string; createdAt: string }[];
+  tests: { id: string; name: string; status: string; createdAt: string; resultDocumentId?: string }[];
 }
 
 export interface PreVisitInfo {
@@ -126,6 +126,11 @@ export interface DataClient {
   patientProfile(petId: string): Promise<PatientProfile | null>;
   /** Short-lived (10 minute) signed link to an uploaded document. Never a public URL. */
   documentUrl(documentId: string): Promise<string | null>;
+  /**
+   * Clinic upload of a test report or other file: Storage `<pet_id>/<doc_id>-<file>`, a `documents` row
+   * (uploaded_by 'clinic', shown in the owner app) and a timeline entry. Linking a test order marks it resulted.
+   */
+  uploadClinicReport(input: { petId: string; title: string; kind: "test_report" | "prescription" | "vaccine_card" | "other"; testOrderId?: string }, file: File): Promise<void>;
   /** Fast: database only. The AI summary is separate (previsitSummary) so a slow AI never blocks the record. */
   patientSnapshot(petId: string): Promise<PatientSnapshot | null>;
   /** AI "since last visit" points with sources. May be slow or fail; callers must not wait on it. */

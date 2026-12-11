@@ -7,7 +7,8 @@ import { supabase } from './supabase';
 import { useOwnerRealtime } from './useOwnerRealtime';
 import { useProfile } from './profile';
 import { SignInScreen, WelcomeScreen } from './components/AuthScreens';
-import { ApiError, backendConfigured, type ClinicRef, freshSession, goToLogin, isUuid, live, loadDoseLog, loadLive, loadNotifications, type ServerNotification, newId, parseDoseId } from './backend';
+import { fetchOwnerData, pushOwnerData, readCache, stableJson, SYNC_KEYS, type SyncKey, writeCache } from './ownerData';
+import { ApiError, backendConfigured, type ClinicReminder, type ClinicRef, freshSession, goToLogin, isUuid, live, loadDoseLog, loadLive, loadNotifications, type ServerNotification, newId, parseDoseId } from './backend';
 
 // =====================================================================
 //  PAWFOLIO DATA STORE (made-up demo data, lives in memory)
@@ -482,6 +483,8 @@ function useBuildData() {
   // Real clinics (live mode): all the owner deals with, and per pet the ones it can be booked at (recent first).
   const [clinics, setClinics] = useState<ClinicRef[]>([]);
   const [petClinics, setPetClinics] = useState<Record<string, string[]>>({});
+  // Vaccine-due and follow-up reminders set by the clinic (live mode only).
+  const [clinicReminders, setClinicReminders] = useState<ClinicReminder[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>(() => (backendConfigured ? [] : seedMessages()));
   const [notifications, setNotifications] = useState<AppNotification[]>(() => (backendConfigured ? [] : seedNotifications()));
   const [settings, setSettings] = useState<Settings>(seedSettings);
@@ -498,9 +501,10 @@ function useBuildData() {
   const { profile, setProfile } = useProfile();
   const [liveMode, setLiveMode] = useState<'demo' | 'live' | 'live-empty'>('demo');
   const liveRef = useRef<{ userId: string; name: string; clinicId: string | null } | null>(null);
-  const [hidden, setHidden] = useState<string[]>([]); // things an owner cannot delete server-side, hidden on this device
-  const [overrides, setOverrides] = useState<Record<string, Partial<Visit>>>({}); // owner-side cancel / reschedule, shown on this device
-  const localKey = (userId: string) => `pawfolio.owner.local.v1.${userId}`;
+  const [hidden, setHidden] = useState<string[]>([]); // things an owner cannot delete server-side, hidden for this account
+  const [overrides, setOverrides] = useState<Record<string, Partial<Visit>>>({}); // owner-side cancel / reschedule
+  // What the account (owner_data) holds per key, as stable JSON: tells local edits apart from changes made elsewhere.
+  const syncedRef = useRef<Record<string, string>>({});
 
   const syncFail = useCallback(
     (e: unknown, what: string) => {
@@ -541,10 +545,18 @@ function useBuildData() {
           setReady(true);
           return;
         }
-        let saved: Record<string, any> = {};
-        try {
-          saved = JSON.parse(localStorage.getItem(localKey(data.userId)) ?? '{}');
-        } catch {}
+        // The owner's own lists: the account's copy wins; the device copy fills in (offline, or from before sync).
+        const [cached, remote] = await Promise.all([readCache(data.userId), fetchOwnerData()]);
+        const saved: Record<string, any> = { ...cached, ...(remote ?? {}) };
+        if (remote) {
+          const upload: Partial<Record<SyncKey, unknown>> = {};
+          SYNC_KEYS.forEach((k) => {
+            if (remote[k] === undefined && cached[k] !== undefined) upload[k] = cached[k];
+          });
+          // Kept only on this device until now: saved to the account once, so other devices get it too.
+          void pushOwnerData(data.userId, upload).catch(() => {});
+        }
+        syncedRef.current = Object.fromEntries(SYNC_KEYS.map((k) => [k, stableJson(saved[k])]));
         const hid: string[] = saved.hidden ?? [];
         const ovr: Record<string, Partial<Visit>> = saved.overrides ?? {};
         setHidden(hid);
@@ -557,6 +569,7 @@ function useBuildData() {
         setShareLinks(data.shareLinks.filter((l) => !hid.includes(l.id)));
         setClinics(data.clinics);
         setPetClinics(data.petClinics);
+        setClinicReminders(data.reminders);
         setDoseLog(log);
         setTasks(saved.tasks ?? []);
         setCompletedMap(saved.completedMap ?? {});
@@ -606,6 +619,7 @@ function useBuildData() {
       setShareLinks(data.shareLinks.filter((l) => !hid.includes(l.id)));
       setClinics(data.clinics);
       setPetClinics(data.petClinics);
+      setClinicReminders(data.reminders);
       setDoseLog(log);
       setNotifications((prev) => mergeServerNotifications(prev, serverNotes, hid));
     } catch {
@@ -616,7 +630,7 @@ function useBuildData() {
   // While the owner has no pet yet (Welcome screen) a change reloads the account, so a pet added or claimed on
   // another device opens the app here too.
   const liveUserId = (liveMode === 'live' || auth === 'needs-pet') && liveRef.current ? liveRef.current.userId : null;
-  useOwnerRealtime(liveUserId, () => void (auth === 'needs-pet' ? loadBackend() : refreshLive()));
+  useOwnerRealtime(liveUserId, () => void (auth === 'needs-pet' ? loadBackend() : refreshLive()), () => pullAndPush());
   // Sign-in state drives everything: signed in -> load this account's data; signed out -> clear it and show sign-in.
   const loadedFor = useRef<string | null>(null);
   useEffect(() => {
@@ -630,6 +644,8 @@ function useBuildData() {
         setVaccines([]);
         setDocuments([]);
         setShareLinks([]);
+        setClinicReminders([]);
+        syncedRef.current = {};
         setNotifications([]);
         setDoseLog({});
         setLiveMode('demo');
@@ -646,17 +662,71 @@ function useBuildData() {
     return () => data.subscription.unsubscribe();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // Things the database has no table for yet (routine, notes, chat, household, settings) are kept per account on this device.
+  // The owner's own lists (routine, notes, schedule, household, settings, hidden items, visit changes) are saved to the
+  // account (owner_data) so the web app and Expo Go match, and cached on this device for a fast, offline start.
+  // Chat and the notification list stay on the device.
+  const ownerBlob: Record<SyncKey, unknown> = { tasks, completedMap, events, reminders, notes, checkups, checklist, members, settings, hidden, overrides };
+  const ownerBlobRef = useRef(ownerBlob);
+  ownerBlobRef.current = ownerBlob;
+  const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pushOwner = useCallback(() => {
+    const me = liveRef.current;
+    if (!me) return;
+    const changes: Partial<Record<SyncKey, unknown>> = {};
+    const sent: Record<string, string> = {};
+    for (const k of SYNC_KEYS) {
+      const j = stableJson(ownerBlobRef.current[k]);
+      if (j !== syncedRef.current[k]) {
+        changes[k] = ownerBlobRef.current[k];
+        sent[k] = j;
+      }
+    }
+    if (!Object.keys(changes).length) return;
+    pushOwnerData(me.userId, changes)
+      .then(() => {
+        if (liveRef.current?.userId === me.userId) Object.assign(syncedRef.current, sent);
+      })
+      .catch(() => {}); // kept on the device; the next change or app wake-up tries again
+  }, []);
   useEffect(() => {
-    if (liveMode !== 'live' || !liveRef.current || typeof localStorage === 'undefined') return;
-    try {
-      localStorage.setItem(
-        localKey(liveRef.current.userId),
-        JSON.stringify({ tasks, completedMap, events, reminders, notes, checkups, checklist, members, messages, notifications, settings, hidden, overrides })
-      );
-    } catch {}
+    if (liveMode !== 'live' || !liveRef.current) return;
+    void writeCache(liveRef.current.userId, { ...ownerBlob, messages, notifications });
+    if (pushTimer.current) clearTimeout(pushTimer.current);
+    pushTimer.current = setTimeout(pushOwner, 600);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveMode, tasks, completedMap, events, reminders, notes, checkups, checklist, members, messages, notifications, settings, hidden, overrides]);
+  // A change saved on another device (Realtime on owner_data, a reconnect, or the app coming back to the front).
+  // A key with an unsaved edit here keeps the local edit; it is saved next and then reaches the other device.
+  const pullOwnerData = useCallback(async () => {
+    const me = liveRef.current;
+    if (!me) return;
+    const remote = await fetchOwnerData();
+    if (!remote || liveRef.current?.userId !== me.userId) return;
+    const setters: Record<SyncKey, (v: any) => void> = {
+      tasks: setTasks, completedMap: setCompletedMap, events: setEvents, reminders: setReminders, notes: setNotes, checkups: setCheckups,
+      checklist: setChecklist, members: setMembers, settings: setSettings, hidden: setHidden, overrides: setOverrides,
+    };
+    let recheck = false;
+    for (const k of SYNC_KEYS) {
+      if (remote[k] === undefined) continue;
+      const theirs = stableJson(remote[k]);
+      if (theirs === syncedRef.current[k]) continue;
+      const mine = stableJson(ownerBlobRef.current[k]);
+      if (mine !== syncedRef.current[k] && mine !== theirs) continue;
+      syncedRef.current[k] = theirs;
+      if (mine === theirs) continue;
+      setters[k](remote[k]);
+      if (k === 'hidden') hiddenRef.current = remote[k] as string[];
+      if (k === 'overrides') overridesRef.current = remote[k] as Record<string, Partial<Visit>>;
+      if (k === 'hidden' || k === 'overrides') recheck = true;
+    }
+    // Hidden items and visit changes filter the clinic lists: apply them by refetching those.
+    if (recheck) void refreshLive();
+  }, [refreshLive]);
+  // Retry unsaved owner data after a failed save as soon as the app is woken (same moments as the live refresh).
+  const pullAndPush = useCallback(() => {
+    void pullOwnerData().then(pushOwner);
+  }, [pullOwnerData, pushOwner]);
 
   // ---- notifications
   const notify = useCallback((n: Omit<AppNotification, 'id' | 'ts' | 'read'>) => {
@@ -1064,7 +1134,7 @@ function useBuildData() {
     tasks, completedMap, tasksOn, toggleTask, addTask, updateTask, removeTask,
     events, setEvents, addEvent, reminders, setReminders, addReminder, setCompletedMap,
     streakFor, bestStreak, earnedBadges, dayDone,
-    visits, nextVisitFor, bookVisit, clinics, clinicsForPet, cancelVisit, rescheduleVisit, checkIn, advanceQueue, addSummaryToSchedule, summaryInSchedule,
+    visits, nextVisitFor, bookVisit, clinics, clinicsForPet, clinicReminders, cancelVisit, rescheduleVisit, checkIn, advanceQueue, addSummaryToSchedule, summaryInSchedule,
     vaccines, addVaccine, removeVaccine, documents, addDocument, updateDocument, removeDocument,
     notes, addNote, removeNote, checkups, saveCheckup, checklist, toggleChecklist,
     members, addMember, updateMember, removeMember, makePrimary, shareLinks, createShareLink, revokeShareLink,
@@ -1156,7 +1226,7 @@ export function buildTimeline(data: DataValue, petId: string): TimelineItem[] {
     items.push({ id: `vx-${v.id}`, petId, kind: 'vaccine', ts: at(v.givenISO), dateISO: v.givenISO, title: `${v.name} vaccine`, subtitle: v.nextDueISO ? `Next due ${fmtShort(fromISO(v.nextDueISO))}` : 'Given', trust: v.source === 'vet' ? 'verified' : 'owner', ref: { type: 'vaccine', id: v.id } })
   );
   data.documents.filter((d) => d.petId === petId).forEach((d) =>
-    items.push({ id: `dc-${d.id}`, petId, kind: d.type === 'lab' || d.type === 'xray' ? 'test' : 'document', ts: at(d.dateISO, 600), dateISO: d.dateISO, title: d.title, subtitle: `${d.pages} ${d.pages === 1 ? 'page' : 'pages'}${d.confirmed ? '' : ' · to confirm'}`, trust: d.source === 'vet' ? 'verified' : 'owner', ref: { type: 'document', id: d.id } })
+    items.push({ id: `dc-${d.id}`, petId, kind: d.type === 'lab' || d.type === 'xray' ? 'test' : 'document', ts: at(d.dateISO, 600), dateISO: d.dateISO, title: d.title, subtitle: d.source === 'vet' ? 'From your clinic' : `${d.pages} ${d.pages === 1 ? 'page' : 'pages'}${d.confirmed ? '' : ' · to confirm'}`, trust: d.source === 'vet' ? 'verified' : 'owner', ref: { type: 'document', id: d.id } })
   );
   data.notes.filter((n) => n.petId === petId).forEach((n) =>
     items.push({ id: `nt-${n.id}`, petId, kind: 'note', ts: n.ts, dateISO: toISO(new Date(n.ts)), title: n.text || (n.voice ? 'Voice note' : 'Note'), subtitle: [...n.chips, n.voice ? `🎙️ ${n.voice}` : '', n.photoUri ? '📷 photo' : ''].filter(Boolean).join(' · '), trust: 'owner', ref: { type: 'note', id: n.id } })

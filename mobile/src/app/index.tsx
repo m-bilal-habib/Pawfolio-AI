@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { FadeIn } from '../components/FadeIn';
 import { PawAssistant } from '../components/PawAssistant';
 import { PawPrints } from '../components/PawPrints';
+import { ClinicReminderRows } from '../components/ClinicReminders';
 import { callClinic, QuickNoteSheet } from '../components/PreVisit';
 import { getActivityType } from '../components/ScheduleModals';
 import { ProgressBar } from '../components/ui';
@@ -27,7 +28,7 @@ export default function TodayScreen() {
   const { profile } = useProfile();
   const isDemo = useIsDemo();
   const data = useData();
-  const { pets, activePetId, setActivePetId, dosesFor, doseLog, doseKey, logDose, tasksOn, completedMap, toggleTask, nextVisitFor, vaccines, streakFor, unreadCount, settings, todayISO, checkIn } = data;
+  const { pets, activePetId, setActivePetId, dosesFor, doseLog, doseKey, logDose, tasksOn, completedMap, toggleTask, nextVisitFor, vaccines, clinicReminders, streakFor, unreadCount, settings, todayISO, checkIn } = data;
   const [noteOpen, setNoteOpen] = useState(false);
   const [interactionTick, setInteractionTick] = useState(0);
   const [isScrolling, setIsScrolling] = useState(false);
@@ -65,7 +66,12 @@ export default function TodayScreen() {
   const nextTask = tasksLeft[0];
   const nv = nextVisitFor(pet.id);
   const visitToday = nv && nv.dateISO === todayISO ? nv : undefined;
-  const dueVax = vaccines.filter((v) => v.petId === pet.id && v.nextDueISO && diffDays(fromISO(v.nextDueISO), today) <= 14);
+  // Clinic reminders (vaccine due / follow-up) come with a Book button; a vaccine they cover is not listed twice.
+  const soonReminders = clinicReminders.filter((r) => r.petId === pet.id && diffDays(fromISO(r.dueISO), today) <= 30);
+  const dueVax = vaccines.filter(
+    (v) => v.petId === pet.id && v.nextDueISO && diffDays(fromISO(v.nextDueISO), today) <= 14 &&
+      !clinicReminders.some((r) => r.kind === 'vaccine' && r.petId === pet.id && r.title.toLowerCase().startsWith(v.name.trim().toLowerCase()))
+  );
   const streak = streakFor(pet.id);
 
   const log = (id: string, value: 'given' | 'skipped') => {
@@ -241,7 +247,8 @@ export default function TodayScreen() {
                   <Text style={styles.row}>💉  {v.name} · {diffDays(fromISO(v.nextDueISO!), today) < 0 ? 'past due date' : `due ${fmtShort(fromISO(v.nextDueISO!))}`}</Text>
                 </Pressable>
               ))}
-              {later.length === 0 && !nv && dueVax.length === 0 && <Text style={styles.row}>Nothing else scheduled 🌿</Text>}
+              <ClinicReminderRows petId={pet.id} withinDays={30} />
+              {later.length === 0 && !nv && dueVax.length === 0 && soonReminders.length === 0 && <Text style={styles.row}>Nothing else scheduled 🌿</Text>}
             </View>
           </FadeIn>
         )}

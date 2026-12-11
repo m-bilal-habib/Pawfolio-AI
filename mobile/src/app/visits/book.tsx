@@ -24,22 +24,24 @@ export default function BookVisit() {
   const { colors } = useTheme();
   const router = useRouter();
   const toast = useToast();
-  const params = useLocalSearchParams<{ petId?: string; reschedule?: string }>();
+  // reason / clinicId / note: pre-filled from a clinic reminder ("Vaccine due", "Follow-up visit").
+  const params = useLocalSearchParams<{ petId?: string; reschedule?: string; reason?: string; clinicId?: string; note?: string }>();
   const { pets, petById, visits, bookVisit, rescheduleVisit, activePetId, setActivePetId, clinicsForPet } = useData();
 
   const existing = params.reschedule ? visits.find((v) => v.id === params.reschedule) : undefined;
   const [petId, setPetId] = useState(existing?.petId ?? params.petId ?? activePetId);
-  const [reasonId, setReasonId] = useState<string | null>(existing?.reasonId ?? null);
-  const [step, setStep] = useState(existing ? 1 : 0);
+  const presetReason = REASONS.some((r) => r.id === params.reason) ? params.reason! : null;
+  const [reasonId, setReasonId] = useState<string | null>(existing?.reasonId ?? presetReason);
+  const [step, setStep] = useState(existing || presetReason ? 1 : 0);
   const [dateISO, setDateISO] = useState<string | null>(null);
   const [time, setTime] = useState<string | null>(null);
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState(params.note ?? '');
   const [done, setDone] = useState<Visit | null>(null);
 
   const pet = petById(petId) ?? pets[0];
   // Which clinic the request goes to (live mode). Defaults to where this pet was seen most recently.
   const clinicOptions = clinicsForPet(pet.id);
-  const [clinicChoice, setClinicChoice] = useState<string | null>(null);
+  const [clinicChoice, setClinicChoice] = useState<string | null>(params.clinicId ?? null);
   const clinic = clinicOptions.find((c) => c.id === clinicChoice) ?? clinicOptions[0];
   const clinicName = clinic?.name ?? CLINIC.name;
   const reason = REASONS.find((r) => r.id === reasonId);

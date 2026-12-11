@@ -224,6 +224,19 @@ export const docKindToDb = (t: DocType) =>
 
 // ---------------------------------------------------------- load all
 export type ClinicRef = { id: string; name: string; phone: string | null };
+/** A reminder the clinic set (migration 0017): a vaccine due date or a follow-up visit date. */
+export type ClinicReminder = {
+  id: string;
+  petId: string;
+  kind: 'vaccine' | 'follow_up';
+  title: string;
+  dueISO: string;
+  visitId: string | null;
+  /** The clinic that set it (to book the visit there). */
+  clinicId: string | null;
+  clinicName: string;
+};
+
 export type LiveData = {
   userId: string;
   /** The owner's main clinic: where the latest visit was, else the first clinic a pet is linked to, else the default. */
@@ -237,6 +250,8 @@ export type LiveData = {
   vaccines: Vaccine[];
   documents: DocumentItem[];
   shareLinks: ShareLink[];
+  /** Clinic reminders still open: the latest per vaccine, and follow-ups not yet booked. Soonest first. */
+  reminders: ClinicReminder[];
 };
 
 async function signedUrls(paths: string[]): Promise<Record<string, string>> {
@@ -254,7 +269,7 @@ async function signedUrls(paths: string[]): Promise<Record<string, string>> {
 export async function loadLive(todayISO: string): Promise<LiveData> {
   const s = await freshSession();
   if (!s) throw new ApiError(401, 'Signed out');
-  const [petRows, visitRows, careRows, entryRows, docRows, linkRows, accessRows] = await Promise.all([
+  const [petRows, visitRows, careRows, entryRows, docRows, linkRows, accessRows, reminderRows] = await Promise.all([
     sb.select('pets', 'select=*&order=created_at'),
     sb.select('visits', 'select=*&order=created_at.desc'),
     // Drafts a clinic assistant wrote stay hidden until a vet verifies them.
@@ -263,6 +278,9 @@ export async function loadLive(todayISO: string): Promise<LiveData> {
     sb.select('documents', 'select=*&order=created_at.desc'),
     sb.select('share_links', 'select=*&kind=eq.share&order=created_at.desc'),
     sb.select('pet_clinic_access', 'select=pet_id,clinic_id,granted_at&revoked_at=is.null&order=granted_at'),
+    // Vaccine-due and follow-up reminders the clinic set (0017). Drafts stay hidden until a vet verifies the visit.
+    sb.select('care_items', 'select=id,pet_id,visit_id,type,title,due_on,source_key&type=in.(vaccine_due,follow_up)&active=eq.true&provenance=neq.clinic_draft&order=due_on')
+      .catch(() => [] as Row[]),
   ]);
 
   // Clinics: the ones the pets are linked to or have visited, plus the default clinic (not offered to demo accounts,
@@ -307,7 +325,45 @@ export async function loadLive(todayISO: string): Promise<LiveData> {
     createdISO: clinicLocal(l.created_at).dateISO, expiresISO: clinicLocal(l.expires_at).dateISO, scope: 'verified',
     revoked: new Date(l.expires_at).getTime() < Date.now(),
   }));
-  return { userId: s.user.id, clinic, clinics, petClinics, pets, visits, vaccines, documents, shareLinks };
+  const reminders = openReminders(reminderRows, visitRows, entryRows, nameOf);
+  return { userId: s.user.id, clinic, clinics, petClinics, pets, visits, vaccines, documents, shareLinks, reminders };
+}
+
+/**
+ * Which clinic reminders still need the owner:
+ *  - a vaccine reminder is dropped once a newer record of the same vaccine exists (given again, or a newer due date);
+ *  - a follow-up is dropped once the pet has a later visit that is booked, in progress or done.
+ */
+function openReminders(rows: Row[], visitRows: Row[], vaccineRows: Row[], nameOf: (cid: string) => string): ClinicReminder[] {
+  const visitById = new Map(visitRows.map((v) => [v.id, v]));
+  const sourceTime = (r: Row) => new Date(visitById.get(r.visit_id)?.created_at ?? 0).getTime();
+  const latest = new Map<string, Row>();
+  for (const r of rows.filter((x) => x.type === 'vaccine_due')) {
+    const k = `${r.pet_id}:${r.source_key}`;
+    const cur = latest.get(k);
+    if (!cur || sourceTime(r) > sourceTime(cur) || (sourceTime(r) === sourceTime(cur) && r.due_on > cur.due_on)) latest.set(k, r);
+  }
+  const vaccines = [...latest.values()].filter((r) => {
+    const from = visitById.get(r.visit_id);
+    const fromDay = from ? clinicLocal(from.created_at).dateISO : '';
+    // Given again after the visit that set this reminder (by the clinic or recorded by the owner): done.
+    return !vaccineRows.some((e) => e.pet_id === r.pet_id && String(e.title).trim().toLowerCase() === r.source_key && e.visit_id !== r.visit_id && e.occurred_on > fromDay);
+  });
+  const followUps = rows.filter((r) => {
+    if (r.type !== 'follow_up') return false;
+    const from = visitById.get(r.visit_id);
+    if (!from) return true;
+    return !visitRows.some((v) => v.pet_id === r.pet_id && v.id !== from.id && !['cancelled', 'declined', 'no_show'].includes(v.status) && v.created_at > from.created_at);
+  });
+  return [...vaccines, ...followUps]
+    .map((r) => {
+      const cid = visitById.get(r.visit_id)?.clinic_id ?? null;
+      return {
+        id: r.id, petId: r.pet_id, kind: r.type === 'vaccine_due' ? 'vaccine' : 'follow_up', title: r.title, dueISO: r.due_on,
+        visitId: r.visit_id ?? null, clinicId: cid, clinicName: cid ? nameOf(cid) : nameOf(''),
+      } as ClinicReminder;
+    })
+    .sort((a, b) => a.dueISO.localeCompare(b.dueISO));
 }
 
 /** In-app notifications written by database triggers (visit requested, confirmed, another time suggested, declined). */

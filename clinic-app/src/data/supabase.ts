@@ -190,7 +190,10 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
     new Set<string>(
       ok(await sb.from("pet_clinic_access").select("pet_id").eq("clinic_id", clinicId).is("revoked_at", null)).map((r: R) => r.pet_id),
     );
-  const careItems = async (petId: string): Promise<CareItem[]> => ok(await sb.from("care_items").select("*").eq("pet_id", petId)).map(care);
+  // Owner reminders (vaccine due / follow-up, migration 0017) live in care_items too; clinic care lists leave them out.
+  const NOT_REMINDER = "(vaccine_due,follow_up)";
+  const careItems = async (petId: string): Promise<CareItem[]> =>
+    ok(await sb.from("care_items").select("*").eq("pet_id", petId).not("type", "in", NOT_REMINDER)).map(care);
 
   return {
     listPets: async () => ok(await sb.from("pets").select("*").order("name")).map(pet),
@@ -461,7 +464,7 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
         sb.from("pets").select("id, name"),
         sb.from("visits").select("*").not("summary", "is", null),
         sb.from("health_entries").select("*").eq("kind", "vaccine").not("due_on", "is", null).lte("due_on", horizon),
-        sb.from("care_items").select("*").eq("active", true),
+        sb.from("care_items").select("*").eq("active", true).not("type", "in", NOT_REMINDER),
         sb.from("dose_logs").select("care_item_id, scheduled_for, status").gte("scheduled_for", `${addDays(today, -8)}T00:00:00Z`),
       ]);
       // Only the active clinic's patients.
@@ -570,7 +573,7 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
         sb.from("pets").select("*").eq("id", petId).maybeSingle(),
         sb.from("weights").select("date, kg").eq("pet_id", petId).order("date"),
         sb.from("health_entries").select("*").eq("pet_id", petId).order("occurred_on", { ascending: false }),
-        sb.from("care_items").select("*").eq("pet_id", petId),
+        sb.from("care_items").select("*").eq("pet_id", petId).not("type", "in", NOT_REMINDER),
         sb.from("visits").select("*").eq("pet_id", petId).order("created_at", { ascending: false }),
         sb.from("test_orders").select("*").eq("pet_id", petId).order("created_at", { ascending: false }),
       ]);
@@ -618,8 +621,35 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
         adherence,
         nextVisit: candidates[0],
         visits: visits.filter((x) => x.status === "done"),
-        tests: ok(t).map((x: R) => ({ id: x.id, name: x.name, status: x.status, createdAt: x.created_at })),
+        tests: ok(t).map((x: R) => ({ id: x.id, name: x.name, status: x.status, createdAt: x.created_at, resultDocumentId: x.result_document_id ?? undefined })),
       };
+    },
+
+    uploadClinicReport: async (input, file) => {
+      const MAX = 15 * 1024 * 1024;
+      if (file.size > MAX) throw new Error("That file is over 15 MB. Please upload a smaller PDF or photo.");
+      if (!/^(application\/pdf|image\/)/.test(file.type)) throw new Error("Upload a PDF or a photo (JPG, PNG).");
+      const clinic = await myClinic();
+      const docId = crypto.randomUUID();
+      const path = `${input.petId}/${docId}-${file.name.replace(/[^\w.-]+/g, "_").slice(-80)}`;
+      const up = await sb.storage.from("documents").upload(path, file, { contentType: file.type });
+      if (up.error) throw new Error(up.error.message);
+      const ins = await sb.from("documents").insert({
+        id: docId, pet_id: input.petId, kind: input.kind, file_name: input.title.trim() || file.name, storage_path: path, uploaded_by: "clinic",
+      });
+      if (ins.error) {
+        await sb.storage.from("documents").remove([path]); // no orphan file if the record could not be saved
+        throw new Error(ins.error.message);
+      }
+      // Timeline entry: verified when a vet uploads, a draft (shown after a vet checks it) when staff do.
+      ok(await sb.from("health_entries").insert({
+        pet_id: input.petId, kind: "document", title: input.title.trim() || file.name, occurred_on: localDay(),
+        provenance: clinic.role === "vet" ? "clinic_verified" : "clinic_draft", document_id: docId,
+      }).select("id"));
+      if (input.testOrderId) {
+        ok(await sb.from("test_orders").update({ status: "resulted", result_document_id: docId, resulted_at: new Date().toISOString() })
+          .eq("id", input.testOrderId).select("id"));
+      }
     },
 
     documentUrl: async (documentId) => {
