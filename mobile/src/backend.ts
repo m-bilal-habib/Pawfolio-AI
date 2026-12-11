@@ -73,6 +73,12 @@ export const sb = {
   insert: (table: string, row: Row | Row[]) => call(`/rest/v1/${table}`, { method: 'POST', body: JSON.stringify(row), prefer: 'return=minimal' }),
   update: (table: string, query: string, patch: Row) => call(`/rest/v1/${table}?${query}`, { method: 'PATCH', body: JSON.stringify(patch), prefer: 'return=minimal' }),
   remove: (table: string, query: string) => call(`/rest/v1/${table}?${query}`, { method: 'DELETE', prefer: 'return=minimal' }),
+  /** Delete and report how many rows were really removed (Row Level Security skips rows silently). */
+  removeCount: async (table: string, query: string): Promise<number> =>
+    ((await call(`/rest/v1/${table}?${query}&select=id`, { method: 'DELETE', prefer: 'return=representation' })) as Row[] | null)?.length ?? 0,
+  /** Remove files from the private documents bucket (only the uploader may, once no record points at them). */
+  removeFiles: (paths: string[]) =>
+    paths.length ? call('/storage/v1/object/documents', { method: 'DELETE', body: JSON.stringify({ prefixes: paths }) }) : Promise.resolve(null),
   rpc: (fn: string, args: Row) => call(`/rest/v1/rpc/${fn}`, { method: 'POST', body: JSON.stringify(args) }),
 };
 
@@ -288,15 +294,18 @@ export async function loadLive(todayISO: string): Promise<LiveData> {
   const offerDefault = Boolean(DEFAULT_CLINIC_ID) && !s.user.demo;
   const ids = new Set<string>([...accessRows.map((a) => a.clinic_id), ...visitRows.map((v) => v.clinic_id)]);
   if (offerDefault) ids.add(DEFAULT_CLINIC_ID);
-  let clinicRows = ids.size ? await sb.select('clinics', `select=id,name,phone&id=in.(${[...ids].join(',')})`) : [];
-  if (!clinicRows.length && !s.user.demo) clinicRows = await sb.select('clinics', 'select=id,name,phone&order=created_at&limit=1');
+  let clinicRows = ids.size ? await sb.select('clinics', `select=id,name,phone,accepts_new_patients&id=in.(${[...ids].join(',')})`) : [];
+  if (!clinicRows.length && !s.user.demo) clinicRows = await sb.select('clinics', 'select=id,name,phone,accepts_new_patients&accepts_new_patients=is.true&order=created_at&limit=1');
+  // The database only takes a request at a clinic the pet is linked to / has visited, or one that accepts new
+  // patients (0019), so the default clinic is offered only when it does.
+  const defaultOk = offerDefault && clinicRows.some((c) => c.id === DEFAULT_CLINIC_ID && c.accepts_new_patients);
   const clinics = clinicRows.map((c) => ({ id: c.id, name: c.name, phone: c.phone ?? null })) as ClinicRef[];
   const byId = new Map(clinics.map((c) => [c.id, c]));
   const petClinics: Record<string, string[]> = {};
   for (const p of petRows) {
     const recent = visitRows.filter((v) => v.pet_id === p.id).map((v) => v.clinic_id); // newest first
     const linked = accessRows.filter((a) => a.pet_id === p.id).map((a) => a.clinic_id);
-    const order = [...recent, ...linked, ...(offerDefault ? [DEFAULT_CLINIC_ID] : [])];
+    const order = [...recent, ...linked, ...(defaultOk ? [DEFAULT_CLINIC_ID] : [])];
     petClinics[p.id] = [...new Set(order)].filter((cid) => byId.has(cid));
   }
   const clinic = byId.get(visitRows[0]?.clinic_id) ?? byId.get(accessRows[0]?.clinic_id) ?? byId.get(DEFAULT_CLINIC_ID) ?? clinics[0] ?? null;
@@ -404,8 +413,24 @@ export const live = {
     const body = petPatchToDb(patch);
     return Object.keys(body).length ? sb.update('pets', `id=eq.${id}`, body) : Promise.resolve(null);
   },
-  /** Owners cannot delete a pet row; leaving the pet removes their own access. */
-  leavePet: (userId: string, id: string) => sb.remove('pet_members', `pet_id=eq.${id}&user_id=eq.${userId}`),
+  /**
+   * "Remove pet": deleted when the owner may (the clinic holds no records for it), otherwise the owner leaves the pet
+   * and the clinic keeps its medical record. The owner's uploaded files go with a deleted pet.
+   */
+  async removePet(id: string): Promise<'deleted' | 'left'> {
+    const r = (await sb.rpc('owner_remove_pet', { p_pet: id })) as { result: 'deleted' | 'left'; paths: string[] };
+    if (r.result === 'deleted') await sb.removeFiles(r.paths ?? []).catch(() => null);
+    return r.result;
+  },
+  /** Delete a document this account uploaded: the record (and what points at it), then the file. */
+  async deleteDocument(id: string) {
+    const path = (await sb.rpc('delete_document', { p_doc: id })) as string | null;
+    if (path) await sb.removeFiles([path]).catch(() => null);
+  },
+  /** Owner-added vaccine record. Resolves to false when it could not be deleted (e.g. a clinic record). */
+  deleteEntry: async (id: string) => (await sb.removeCount('health_entries', `id=eq.${id}`)) > 0,
+  /** Revoke a share link: the link stops working at once. */
+  revokeShareLink: async (id: string) => (await sb.removeCount('share_links', `id=eq.${id}`)) > 0,
 
   bookVisit: (clinicId: string, v: { id: string; petId: string; dateISO: string; time: string; reason: string; note?: string }) =>
     sb.insert('visits', {

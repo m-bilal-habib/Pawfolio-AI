@@ -780,7 +780,13 @@ function useBuildData() {
     if (liveMode === 'live' && isUuid(id)) sync(live.updatePet(id, patch), 'the pet changes');
   };
   const removePet = (id: string) => {
-    if (liveMode === 'live' && liveRef.current && isUuid(id)) sync(live.leavePet(liveRef.current.userId, id), 'removing the pet');
+    if (liveMode === 'live' && liveRef.current && isUuid(id)) {
+      live.removePet(id)
+        .then((r) => {
+          if (r === 'left') toast('Removed from your account. The clinic keeps its own medical record of this pet.');
+        })
+        .catch((e) => syncFail(e, 'removing the pet'));
+    }
     setPets((prev) => {
       const next = prev.filter((p) => p.id !== id);
       if (activePetId === id && next.length > 0) setActivePetId(next[0].id);
@@ -1052,9 +1058,16 @@ function useBuildData() {
     if (liveMode === 'live') sync(live.addVaccine({ id, petId: v.petId, name: v.name, givenISO: v.givenISO, nextDueISO: v.nextDueISO }), 'the vaccine');
     return id;
   };
+  // Owner records are really deleted; clinic records cannot be, so they are hidden for this account instead.
+  const hide = (id: string) => setHidden((h) => (h.includes(id) ? h : [...h, id]));
   const removeVaccine = (id: string) => {
-    if (liveMode === 'live') setHidden((h) => (h.includes(id) ? h : [...h, id]));
-    setVaccines((p) => p.filter((v) => v.id !== id || v.source === 'vet'));
+    const v = vaccines.find((x) => x.id === id);
+    if (liveMode === 'live') {
+      if (v?.source === 'owner' && isUuid(id)) {
+        live.deleteEntry(id).then((done) => !done && hide(id)).catch((e) => syncFail(e, 'deleting the vaccine record'));
+      } else hide(id);
+    }
+    setVaccines((p) => p.filter((x) => x.id !== id || x.source === 'vet'));
   };
   const addDocument = (d: Omit<DocumentItem, 'id' | 'source'>) => {
     const id = liveMode === 'live' ? newId() : uid('doc');
@@ -1065,8 +1078,17 @@ function useBuildData() {
   };
   const updateDocument = (id: string, patch: Partial<DocumentItem>) => setDocuments((p) => p.map((d) => (d.id === id ? { ...d, ...patch } : d)));
   const removeDocument = (id: string) => {
-    if (liveMode === 'live') setHidden((h) => (h.includes(id) ? h : [...h, id]));
-    setDocuments((p) => p.filter((d) => d.id !== id || d.source === 'vet'));
+    const d = documents.find((x) => x.id === id);
+    if (liveMode === 'live') {
+      if (d?.source === 'owner' && isUuid(id)) {
+        live.deleteDocument(id).catch((e) => {
+          hide(id); // could not delete (e.g. the clinic added it to the record): hide it here instead
+          if (e instanceof ApiError && e.status === 401) return goToLogin();
+          toast(e instanceof Error ? e.message : 'Could not delete the document.');
+        });
+      } else hide(id);
+    }
+    setDocuments((p) => p.filter((x) => x.id !== id || x.source === 'vet'));
   };
 
   // ---- pre-visit helpers (O8, O9, #13)
@@ -1100,7 +1122,11 @@ function useBuildData() {
     return link;
   };
   const revokeShareLink = (id: string) => {
-    if (liveMode === 'live') setHidden((h) => (h.includes(id) ? h : [...h, id]));
+    if (liveMode === 'live') {
+      // Deleting the link makes it stop working at once; if that is not allowed it is at least hidden here.
+      if (isUuid(id)) live.revokeShareLink(id).then((done) => !done && hide(id)).catch((e) => syncFail(e, 'revoking the link'));
+      else hide(id);
+    }
     setShareLinks((p) => p.map((l) => (l.id === id ? { ...l, revoked: true } : l)));
   };
 

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Fraunces, Inter, Nunito } from "next/font/google";
-import { AuthProvider } from "@/lib/auth";
 import "./globals.css";
 
 const inter = Inter({
@@ -36,7 +35,7 @@ export default function RootLayout({
       <body
         className={`${inter.variable} ${nunito.variable} ${fraunces.variable} font-sans antialiased`}
       >
-        <AuthProvider>{children}</AuthProvider>
+        {children}
       </body>
     </html>
   );
