@@ -1,0 +1,19 @@
+# Keep the CLI upload small and free of secrets. Vercel installs dependencies and rebuilds everything itself.
+node_modules
+mobile/node_modules
+mobile/dist
+.next
+dist
+public/owner
+public/clinic-app
+clinic-app/node_modules
+clinic-app/dist
+.venv-ml64
+ml-serving
+ml-training
+.env
+.env.*
+!.env.example
+supabase/.temp
+*.db
+*.log

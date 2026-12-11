@@ -227,13 +227,14 @@ const VISIT_STATUS: Record<string, VisitStatus> = {
   done: 'completed', cancelled: 'cancelled', no_show: 'cancelled',
 };
 
-function visitFromRow(r: Row, clinicName: string, meds: Row[], ahead?: number | null): Visit {
+function visitFromRow(r: Row, clinicName: string, meds: Row[], userId: string, ahead?: number | null): Visit {
   const when = r.confirmed_for ?? r.requested_for ?? r.created_at;
   const l = clinicLocal(when);
   const status = VISIT_STATUS[r.status] ?? 'upcoming';
   const s = r.summary as Row | null;
   let summary: VisitSummary | undefined;
-  if (s && status === 'completed') {
+  // The summary reaches the owner only after a vet has signed it off.
+  if (s && status === 'completed' && r.verification !== 'awaiting_vet') {
     const text = typeof s.whatHappened === 'string' ? s.whatHappened : s.whatHappened?.en ?? '';
     const sentences = String(text).split(/(?<=[.!?])\s+/).filter(Boolean);
     const medsForVisit = meds.filter((m) => m.visit_id === r.id);
@@ -257,8 +258,8 @@ function visitFromRow(r: Row, clinicName: string, meds: Row[], ahead?: number | 
   return {
     id: r.id, petId: r.pet_id, dateISO: l.dateISO, time: minutesToTime(l.minutes), reason: r.reason ?? 'Visit',
     vet: `${clinicName} team`, status, token: r.token ? `A-${String(r.token).padStart(2, '0')}` : undefined,
-    queueAhead: ahead != null ? Math.max(0, ahead - 1) : undefined, bookedBy: r.created_by ? 'owner' : 'clinic',
-    note: r.notes_for_doctor ?? undefined, summary,
+    queueAhead: ahead != null ? Math.max(0, ahead - 1) : undefined, bookedBy: r.created_by === userId ? 'owner' : 'clinic',
+    note: r.notes_for_doctor ?? undefined, summary, pending: r.status === 'requested',
   };
 }
 
@@ -295,8 +296,9 @@ export async function loadLive(todayISO: string): Promise<LiveData> {
   const [petRows, visitRows, careRows, entryRows, docRows, linkRows, clinicRows] = await Promise.all([
     sb.select('pets', 'select=*&order=created_at'),
     sb.select('visits', 'select=*&order=created_at.desc'),
-    sb.select('care_items', 'select=*&type=eq.medicine&order=created_at'),
-    sb.select('health_entries', 'select=*&kind=eq.vaccine&order=occurred_on.desc'),
+    // Drafts a clinic assistant wrote stay hidden until a vet verifies them.
+    sb.select('care_items', 'select=*&type=eq.medicine&provenance=neq.clinic_draft&order=created_at'),
+    sb.select('health_entries', 'select=*&kind=eq.vaccine&provenance=neq.clinic_draft&order=occurred_on.desc'),
     sb.select('documents', 'select=*&order=created_at.desc'),
     sb.select('share_links', 'select=*&kind=eq.share&order=created_at.desc'),
     DEFAULT_CLINIC_ID ? sb.select('clinics', `select=id,name,phone&id=eq.${DEFAULT_CLINIC_ID}`) : sb.select('clinics', 'select=id,name,phone&order=created_at&limit=1'),
@@ -311,7 +313,7 @@ export async function loadLive(todayISO: string): Promise<LiveData> {
   }));
 
   const pets = petRows.map((p) => petFromRow(p, dosesFromCare(careRows.filter((c) => c.pet_id === p.id), todayISO)));
-  const visits = visitRows.map((v) => visitFromRow(v, clinicName, careRows, aheadMap[v.id]));
+  const visits = visitRows.map((v) => visitFromRow(v, clinicName, careRows, s.user.id, aheadMap[v.id]));
   const vaccines: Vaccine[] = entryRows.map((e) => ({
     id: e.id, petId: e.pet_id, name: e.title, givenISO: e.occurred_on, nextDueISO: e.due_on ?? undefined,
     source: e.provenance === 'owner_added' ? 'owner' : 'vet',
@@ -328,6 +330,17 @@ export async function loadLive(todayISO: string): Promise<LiveData> {
     revoked: new Date(l.expires_at).getTime() < Date.now(),
   }));
   return { userId: s.user.id, clinic, pets, visits, vaccines, documents, shareLinks };
+}
+
+/** In-app notifications written by database triggers (visit requested, confirmed, another time suggested, declined). */
+export type ServerNotification = { id: string; ts: number; title: string; body: string; read: boolean };
+export async function loadNotifications(): Promise<ServerNotification[]> {
+  try {
+    const rows = await sb.select('notifications', 'select=id,title,body,read_at,created_at&order=created_at.desc&limit=50');
+    return rows.map((r) => ({ id: `srv-${r.id}`, ts: new Date(r.created_at).getTime(), title: r.title, body: r.body, read: Boolean(r.read_at) }));
+  } catch {
+    return []; // the notifications table arrives with migration 0014; until then the app simply has none from the clinic
+  }
 }
 
 /** Dose log entries for the store's `doseLog` map, keyed `<dateISO>:<doseId>`. */
@@ -365,6 +378,14 @@ export const live = {
       id: v.id, pet_id: v.petId, clinic_id: clinicId, status: 'requested', reason: v.reason,
       notes_for_doctor: v.note ?? null, requested_for: toStamp(v.dateISO, v.time),
     }),
+
+  /** Needs migration 0013. Until it is pushed these fail and the store falls back to this device only. */
+  markNotificationRead: (srvId: string) =>
+    sb.update('notifications', `id=eq.${srvId.replace(/^srv-/, '')}`, { read_at: new Date().toISOString() }),
+
+  cancelVisit: (id: string) => sb.rpc('owner_cancel_visit', { p_visit: id }),
+  rescheduleVisit: (id: string, dateISO: string, time: string) =>
+    sb.rpc('owner_reschedule_visit', { p_visit: id, p_requested_for: toStamp(dateISO, time) }),
 
   addVaccine: (v: { id: string; petId: string; name: string; givenISO: string; nextDueISO?: string }) =>
     sb.insert('health_entries', {

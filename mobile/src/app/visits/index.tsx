@@ -78,7 +78,7 @@ export default function VisitsScreen() {
             <View style={{ alignItems: 'flex-end', gap: 6 }}>
               <Pill
                 tone={inRoom ? 'sage' : next.status === 'checked_in' ? 'sage' : 'sand'}
-                label={inRoom ? "It's your turn" : next.status === 'checked_in' ? 'Checked in' : 'Booked'}
+                label={inRoom ? "It's your turn" : next.status === 'checked_in' ? 'Checked in' : next.pending ? 'Requested' : 'Booked'}
                 icon={inRoom ? 'checkmark-circle' : next.status === 'checked_in' ? 'location' : 'calendar'}
               />
               <Text style={styles.petTag}>{pet.emoji} {pet.name}</Text>
@@ -97,6 +97,10 @@ export default function VisitsScreen() {
           <View style={styles.queueBox}>
             {inRoom ? (
               <Text style={styles.queueBig}>🎉 {next.vet} is ready for {pet.name}. Please go in.</Text>
+            ) : next.pending ? (
+              <Text style={styles.queueNote}>
+                Waiting for the clinic to confirm. You will get a message here with your token and place in the queue, or another suggested time.
+              </Text>
             ) : (
               <>
                 <View style={styles.queueStats}>
@@ -120,9 +124,9 @@ export default function VisitsScreen() {
           </View>
 
           <View style={styles.btnRow}>
-            {next.status === 'upcoming' && <Btn label="Check in" icon="location-outline" onPress={() => doCheckIn(next)} style={styles.flex} />}
+            {next.status === 'upcoming' && !next.pending && <Btn label="Check in" icon="location-outline" onPress={() => doCheckIn(next)} style={styles.flex} />}
             {next.status === 'checked_in' && <Btn label="Refresh" icon="refresh" variant="secondary" onPress={() => { advanceQueue(next.id); toast('Queue updated'); }} style={styles.flex} />}
-            <Btn label="Call" icon="call-outline" variant="secondary" onPress={callClinic} style={next.status === 'upcoming' ? undefined : styles.flex} />
+            <Btn label="Call" icon="call-outline" variant="secondary" onPress={callClinic} style={next.status === 'upcoming' && !next.pending ? undefined : styles.flex} />
           </View>
           {next.status === 'upcoming' && (
             <View style={styles.btnRow}>

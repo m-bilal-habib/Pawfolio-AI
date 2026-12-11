@@ -1,0 +1,36 @@
+/* Landing page palette (Pawfolio AI cream / chocolate / sage). Scoped by the lp- prefix. */
+@theme {
+  --color-lp-canvas: #f7f4ea;
+  --color-lp-abyss: #f3e8da;
+  --color-lp-surface: #fff9f2;
+  --color-lp-sidebar: #f3e8da;
+  --color-lp-line: #e8d5bd;
+  --color-lp-ink: #49372d;
+  --color-lp-muted: #7a6556;
+  --color-lp-primary: #49372d;
+  --color-lp-primary-dark: #536b55;
+  --color-lp-accent: #536b55;
+  --color-lp-accent-dark: #49372d;
+  --color-lp-success: #536b55;
+  --color-lp-warning: #d99578;
+  --color-lp-warn-ink: #8c4f36;
+  --color-lp-error: #b5523b;
+  --color-lp-tan: #b68b65;
+  --color-lp-caramel: #d4a77e;
+  --color-lp-sage-soft: #a8bfa3;
+  --color-lp-sage: #8fa58a;
+
+  --font-lp: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Nunito", ui-sans-serif, system-ui, sans-serif;
+  --font-accent: "Fraunces", ui-serif, Georgia, serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

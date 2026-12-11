@@ -50,6 +50,43 @@ async function claimIfAny(s: StoredSession) {
   if (!r.ok) throw new Error("That pet link has expired or was already used.");
 }
 
+const restHeaders = (s: StoredSession) => ({ ...authHeaders, Authorization: `Bearer ${s.access_token}` });
+
+/** True when the account has at least one pet (its own or one it was invited to). */
+async function hasPets(s: StoredSession): Promise<boolean> {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/pets?select=id&limit=1`, { headers: restHeaders(s) });
+  if (!r.ok) throw new Error("Could not check your pets. Please try again.");
+  return ((await r.json()) as unknown[]).length > 0;
+}
+
+async function createFirstPet(
+  s: StoredSession,
+  p: { name: string; species: string; breed: string; sex: string; birth: string }
+) {
+  const id = crypto.randomUUID();
+  const pet = await fetch(`${SUPABASE_URL}/rest/v1/pets`, {
+    method: "POST",
+    headers: { ...restHeaders(s), Prefer: "return=minimal" },
+    body: JSON.stringify({
+      id,
+      created_by: s.user.id,
+      clinic_id: null,
+      name: p.name.trim(),
+      species: p.species,
+      breed: p.breed.trim() || null,
+      sex: p.sex || null,
+      birth_date: p.birth || null,
+    }),
+  });
+  if (!pet.ok) throw new Error("Could not save your pet. Please try again.");
+  const member = await fetch(`${SUPABASE_URL}/rest/v1/pet_members`, {
+    method: "POST",
+    headers: { ...restHeaders(s), Prefer: "return=minimal" },
+    body: JSON.stringify({ pet_id: id, user_id: s.user.id, role: "owner", display_name: (s.user.email ?? "Owner").split("@")[0] }),
+  });
+  if (!member.ok) throw new Error("Your pet was saved but could not be linked to your account. Please try again.");
+}
+
 export default function OwnerLogin() {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -57,12 +94,25 @@ export default function OwnerLogin() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [signedIn, setSignedIn] = useState<string | null>(null);
+  // Set when the account has no pet yet: a real account never shows sample data, so it adds its first pet here.
+  const [setup, setSetup] = useState<StoredSession | null>(null);
+  const [pet, setPet] = useState({ name: "", species: "dog", breed: "", sex: "", birth: "" });
 
   const finish = useCallback(async (s: StoredSession) => {
     try {
       await claimIfAny(s);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not link the pet.");
+      setSignedIn(s.user.email ?? "your account");
+      return;
+    }
+    try {
+      if (!(await hasPets(s))) {
+        setSetup(s);
+        return;
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not check your pets.");
       setSignedIn(s.user.email ?? "your account");
       return;
     }
@@ -96,7 +146,15 @@ export default function OwnerLogin() {
     }
     try {
       const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null") as StoredSession | null;
-      if (s?.access_token) setSignedIn(s.user?.email ?? "your account");
+      if (s?.access_token) {
+        setSignedIn(s.user?.email ?? "your account");
+        // The app sends signed-in owners with no pet here (?setup=1).
+        if (new URLSearchParams(window.location.search).get("setup")) {
+          hasPets(s)
+            .then((has) => (has ? window.location.replace("/owner/") : setSetup(s)))
+            .catch((e) => setError(e instanceof Error ? e.message : "Could not check your pets."));
+        }
+      }
     } catch {}
   }, [finish]);
 
@@ -148,8 +206,24 @@ export default function OwnerLogin() {
     }
   };
 
+  const savePet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!setup) return;
+    setError("");
+    if (!pet.name.trim()) return setError("Enter your pet's name.");
+    setBusy(true);
+    try {
+      await createFirstPet(setup, pet);
+      window.location.replace("/owner/");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save your pet.");
+      setBusy(false);
+    }
+  };
+
   const signOut = () => {
     localStorage.removeItem(SESSION_KEY);
+    setSetup(null);
     setSignedIn(null);
     setSent(false);
     setCode("");
@@ -157,7 +231,37 @@ export default function OwnerLogin() {
 
   return (
     <Shell>
-      {signedIn ? (
+      {setup ? (
+        <form onSubmit={savePet} className="space-y-3">
+          <p className="text-sm text-muted">Welcome. Add your pet to get started. It is saved to your account, so the clinic and you always see the same record.</p>
+          <input value={pet.name} onChange={(e) => setPet({ ...pet, name: e.target.value })} placeholder="Pet's name" className="w-full rounded-xl border border-line bg-canvas px-4 py-3 text-sm" />
+          <div className="grid grid-cols-2 gap-3">
+            <select value={pet.species} onChange={(e) => setPet({ ...pet, species: e.target.value })} className="rounded-xl border border-line bg-canvas px-3 py-3 text-sm">
+              <option value="dog">Dog</option>
+              <option value="cat">Cat</option>
+              <option value="rabbit">Rabbit</option>
+              <option value="bird">Bird</option>
+              <option value="other">Other</option>
+            </select>
+            <select value={pet.sex} onChange={(e) => setPet({ ...pet, sex: e.target.value })} className="rounded-xl border border-line bg-canvas px-3 py-3 text-sm">
+              <option value="">Sex (optional)</option>
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+            </select>
+          </div>
+          <input value={pet.breed} onChange={(e) => setPet({ ...pet, breed: e.target.value })} placeholder="Breed (optional)" className="w-full rounded-xl border border-line bg-canvas px-4 py-3 text-sm" />
+          <label className="block text-xs font-semibold text-muted">
+            Date of birth (optional)
+            <input type="date" value={pet.birth} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setPet({ ...pet, birth: e.target.value })} className="mt-1 w-full rounded-xl border border-line bg-canvas px-4 py-3 text-sm" />
+          </label>
+          <button disabled={busy} className="w-full rounded-xl bg-primary py-3 text-sm font-bold text-canvas disabled:opacity-50">
+            {busy ? "Saving…" : "Save and open Pawfolio"}
+          </button>
+          <button type="button" onClick={signOut} className="w-full text-xs font-semibold text-muted">
+            Sign out
+          </button>
+        </form>
+      ) : signedIn ? (
         <div className="space-y-3">
           <p className="text-sm text-muted">Signed in as {signedIn}.</p>
           <a href="/owner/" className="block rounded-xl bg-primary py-3 text-center text-sm font-bold text-canvas">

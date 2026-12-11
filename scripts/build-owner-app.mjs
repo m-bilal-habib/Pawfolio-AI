@@ -1,15 +1,13 @@
 // Builds the pet-owner app (the Expo project in ./mobile) as a web app and places it in public/owner,
 // so ONE Vercel project serves the website, the clinic portal and the owner app at /owner.
 //
-// The mobile folder is never edited. Expo needs `baseUrl: "/owner"` in app.json to build for a sub-path, so this
-// script sets it for the duration of the build and restores the original file straight afterwards (even on failure).
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// Expo needs `experiments.baseUrl: "/owner"` to build for a sub-path; mobile/app.config.js supplies it from EXPO_BASE_URL.
+import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 const mobile = join(root, "mobile");
-const appJson = join(mobile, "app.json");
 const dist = join(mobile, "dist");
 const target = join(root, "public", "owner");
 const BASE = "/owner";
@@ -33,24 +31,15 @@ if (!existsSync(join(mobile, "node_modules"))) {
   process.exit(1);
 }
 
-const original = readFileSync(appJson, "utf8");
-const config = JSON.parse(original);
-config.expo.experiments = { ...config.expo.experiments, baseUrl: BASE };
-
-let status = 1;
-try {
-  writeFileSync(appJson, JSON.stringify(config, null, 2));
-  rmSync(dist, { recursive: true, force: true });
-  const run = spawnSync("npx", ["expo", "export", "--platform", "web", "--output-dir", "dist"], {
-    cwd: mobile,
-    stdio: "inherit",
-    shell: true,
-    env: { ...process.env, CI: "1", EXPO_NO_TELEMETRY: "1", ...backendEnv },
-  });
-  status = run.status ?? 1;
-} finally {
-  writeFileSync(appJson, original); // always put the mobile config back exactly as it was
-}
+// The base path reaches Expo through mobile/app.config.js (EXPO_BASE_URL), so app.json is never edited or restored.
+rmSync(dist, { recursive: true, force: true });
+const run = spawnSync("npx", ["expo", "export", "--platform", "web", "--output-dir", "dist"], {
+  cwd: mobile,
+  stdio: "inherit",
+  shell: true,
+  env: { ...process.env, CI: "1", EXPO_NO_TELEMETRY: "1", EXPO_BASE_URL: BASE, ...backendEnv },
+});
+const status = run.status ?? 1;
 
 if (status !== 0) {
   console.error("Owner app build failed.");

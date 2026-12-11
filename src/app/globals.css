@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./landing-lp.css";
 
 @theme {
   --color-canvas: #191411;

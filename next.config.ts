@@ -7,6 +7,10 @@ const nextConfig: NextConfig = {
     return [
       { source: "/owner", destination: "/owner/index.html" },
       { source: "/owner/:path*", destination: "/owner/index.html" },
+      // The clinic app (built from ./clinic-app into public/clinic-app) is also a single-page app: /clinic/... and shared links.
+      { source: "/clinic", destination: "/clinic-app/index.html" },
+      { source: "/clinic/:path*", destination: "/clinic-app/index.html" },
+      { source: "/share/:token", destination: "/clinic-app/index.html" },
     ];
   },
 };

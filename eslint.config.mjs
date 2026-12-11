@@ -19,6 +19,8 @@ const eslintConfig = [
       "build/**",
       "mobile/**",
       "public/owner/**",
+      "public/clinic-app/**",
+      "clinic-app/**",
       "next-env.d.ts",
     ],
   },

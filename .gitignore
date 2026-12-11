@@ -71,3 +71,11 @@ desktop.ini
 rea-evidence/
 # Owner app web build (generated from ./mobile by scripts/build-owner-app.mjs)
 /public/owner
+
+# Clinic app web build (generated from ./clinic-app by scripts/build-clinic-app.mjs)
+/public/clinic-app
+/clinic-app/dist
+/clinic-app/node_modules
+
+.env*
+!.env.example

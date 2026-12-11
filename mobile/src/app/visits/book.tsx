@@ -85,24 +85,32 @@ export default function BookVisit() {
   // ---------------------------------------------------------------- success
   if (done) {
     return (
-      <Screen header={<ScreenHeader title="Booked!" back onBack={() => router.replace('/visits')} fallback="/visits" />}>
+      <Screen header={<ScreenHeader title={done.pending ? 'Request sent' : 'Booked!'} back onBack={() => router.replace('/visits')} fallback="/visits" />}>
         <Card tone="sage" delay={0} style={{ alignItems: 'center', gap: 10, paddingVertical: 26 }}>
-          <Text style={{ fontSize: 54 }}>🎉</Text>
-          <Text style={styles.bigTitle}>See you soon, {pet.name}!</Text>
+          <Text style={{ fontSize: 54 }}>{done.pending ? '📨' : '🎉'}</Text>
+          <Text style={styles.bigTitle}>{done.pending ? `Request sent for ${pet.name}` : `See you soon, ${pet.name}!`}</Text>
           <Text style={styles.centerText}>{done.reason} with {done.vet}</Text>
           <Text style={styles.bigWhen}>{fmtWeekday(fromISO(done.dateISO))} · {done.time}</Text>
         </Card>
-        <Card tone="accent" delay={120} style={{ alignItems: 'center', gap: 4 }}>
+        {done.pending ? (
+          <Card tone="accent" delay={120} style={{ alignItems: 'center', gap: 6 }}>
+            <Text style={styles.small}>NOT CONFIRMED YET</Text>
+            <Text style={styles.centerText}>
+              The clinic will confirm this time, suggest another one, or tell you if it cannot be done. You will get a message here, and your token once it is confirmed.
+            </Text>
+          </Card>
+        ) : null}
+        {done.pending ? null : <Card tone="accent" delay={120} style={{ alignItems: 'center', gap: 4 }}>
           <Text style={styles.small}>YOUR TOKEN</Text>
           <Text style={styles.token}>{done.token}</Text>
           <Text style={styles.centerText}>
             About {done.queueAhead} {done.queueAhead === 1 ? 'person' : 'people'} before you · ~{(done.queueAhead ?? 0) * MIN_PER_PERSON} min wait
           </Text>
-        </Card>
+        </Card>}
         <Card delay={240} style={{ gap: 12 }}>
           <Text style={styles.sectionBold}>What happens next</Text>
-          <Step icon="calendar" text="Added to your Schedule." />
-          <Step icon="notifications" text="We will remind you 1 hour before." />
+          <Step icon="calendar" text={done.pending ? 'Shown in your Schedule as requested.' : 'Added to your Schedule.'} />
+          <Step icon="notifications" text={done.pending ? 'We will tell you as soon as the clinic replies.' : 'We will remind you 1 hour before.'} />
           <Step icon="document-text" text="Add a quick note or answer 4 questions before you go." />
         </Card>
         <Btn label="View my visit" icon="medkit" onPress={() => router.replace('/visits')} />

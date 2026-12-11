@@ -1,0 +1,33 @@
+@import "tailwindcss";
+@import "./tokens.css";
+@import "./landing.css";
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.paw-step {
+  opacity: 0;
+  animation: paw-step 1.6s ease-in-out infinite;
+}
+@keyframes paw-step {
+  0% { opacity: 0; transform: translateY(8px) scale(0.85); }
+  25%, 55% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-4px) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .paw-step { animation: none; opacity: 0.8; }
+}

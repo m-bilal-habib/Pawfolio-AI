@@ -1,8 +1,9 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, diffDays, fromISO, isoFromToday, minutesToTime, nowTimeLabel, startOfToday, timeToMinutes, toISO, fmtShort, fmtWeekday } from './dates';
+import { Pressable, Text, View } from 'react-native';
 import { useToast } from './feedback';
 import type { ActivityTypeId, ScheduleEvent, ScheduleReminder } from './components/ScheduleModals';
-import { ApiError, backendConfigured, freshSession, goToLogin, isUuid, live, loadDoseLog, loadLive, newId, parseDoseId } from './backend';
+import { ApiError, backendConfigured, freshSession, goToLogin, isUuid, live, loadDoseLog, loadLive, loadNotifications, type ServerNotification, newId, parseDoseId } from './backend';
 
 // =====================================================================
 //  PAWFOLIO DATA STORE (made-up demo data, lives in memory)
@@ -88,6 +89,8 @@ export type Visit = {
   bookedBy: 'owner' | 'clinic';
   note?: string;
   summary?: VisitSummary;
+  /** Sent to the clinic but not confirmed yet (live mode only). */
+  pending?: boolean;
 };
 
 export type Vaccine = {
@@ -183,6 +186,14 @@ export type AppNotification = {
   body: string;
   read: boolean;
   href?: string;
+};
+
+/** Clinic messages come from the database; local ones stay as they are. Server rows replace the older copies. */
+const mergeServerNotifications = (local: AppNotification[], server: ServerNotification[], hidden: string[]): AppNotification[] => {
+  const fromServer: AppNotification[] = server
+    .filter((n) => !hidden.includes(n.id))
+    .map((n) => ({ id: n.id, ts: n.ts, kind: 'visit', title: n.title, body: n.body, read: n.read, href: '/visits' }));
+  return [...fromServer, ...local.filter((n) => !n.id.startsWith('srv-'))].sort((a, b) => b.ts - a.ts);
 };
 
 export type Settings = {
@@ -471,6 +482,7 @@ function useBuildData() {
   // ---- backend sync (Supabase). Off unless EXPO_PUBLIC_SUPABASE_URL / _ANON_KEY are set: then the demo data above is used.
   // 'live' = signed-in owner with pets. 'live-empty' = signed in but no pets yet (demo shows until the first pet is added).
   const [ready, setReady] = useState(!backendConfigured);
+  const [loadError, setLoadError] = useState(false);
   const [liveMode, setLiveMode] = useState<'demo' | 'live' | 'live-empty'>('demo');
   const liveRef = useRef<{ userId: string; name: string; clinicId: string | null } | null>(null);
   const [hidden, setHidden] = useState<string[]>([]); // things an owner cannot delete server-side, hidden on this device
@@ -491,6 +503,7 @@ function useBuildData() {
   const loadBackend = useCallback(
     async (preferPetId?: string) => {
       try {
+        setLoadError(false);
         const s = await freshSession();
         if (!s) {
           if (typeof window !== 'undefined') goToLogin();
@@ -499,6 +512,7 @@ function useBuildData() {
         }
         const data = await loadLive(todayISO);
         const log = await loadDoseLog();
+        const serverNotes = await loadNotifications();
         const name = (s.user.email ?? 'You').split('@')[0];
         liveRef.current = { userId: data.userId, name, clinicId: data.clinic?.id ?? null };
         if (data.clinic) {
@@ -508,8 +522,9 @@ function useBuildData() {
           CLINIC.hours = 'Please call the clinic for opening hours';
         }
         if (data.pets.length === 0) {
-          setLiveMode('live-empty');
-          setReady(true);
+          // A real account never shows sample data. The sign-in page lets the owner add their first pet.
+          if (typeof window !== 'undefined') window.location.replace('/owner-login?setup=1');
+          else setReady(true);
           return;
         }
         let saved: Record<string, any> = {};
@@ -536,19 +551,60 @@ function useBuildData() {
         setChecklist(saved.checklist ?? []);
         setMembers(saved.members ?? [{ id: 'u1', name: `${name} (you)`, email: s.user.email ?? '', role: 'Primary', status: 'active', emoji: '😊', petIds: data.pets.map((p) => p.id), canLog: true }]);
         setMessages(saved.messages ?? []);
-        setNotifications(saved.notifications ?? []);
+        setNotifications(mergeServerNotifications(saved.notifications ?? [], serverNotes, hid));
         setSettings(saved.settings ?? seedSettings());
         setLiveMode('live');
         setReady(true);
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) return goToLogin();
-        setReady(true);
-        toast('Could not reach the server. Showing sample data.');
+        // With a backend configured the app never falls back to sample data: that would hide the problem and
+        // anything the owner did would not be saved. It says so and lets them retry.
+        setLoadError(true);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [todayISO]
   );
+  // Keep the owner's screens in step with the clinic: confirmations, queue position, finished visits, new records.
+  // Only data the clinic can change is refreshed; local-only things (photos, notes, chat, settings) are left alone.
+  const hiddenRef = useRef<string[]>([]);
+  const overridesRef = useRef<Record<string, Partial<Visit>>>({});
+  hiddenRef.current = hidden;
+  overridesRef.current = overrides;
+  const refreshLive = useCallback(async () => {
+    if (!liveRef.current) return;
+    try {
+      const [data, log, serverNotes] = await Promise.all([loadLive(todayISO), loadDoseLog(), loadNotifications()]);
+      const hid = hiddenRef.current;
+      const ovr = overridesRef.current;
+      setPets((prev) =>
+        data.pets.map((np) => {
+          const old = prev.find((p) => p.id === np.id);
+          return old ? { ...old, doses: np.doses, weightKg: np.weightKg, allergies: np.allergies } : np;
+        })
+      );
+      setVisits(data.visits.map((v) => (ovr[v.id] ? { ...v, ...ovr[v.id] } : v)));
+      setVaccines(data.vaccines.filter((v) => !hid.includes(v.id)));
+      setDocuments(data.documents.filter((d) => !hid.includes(d.id)));
+      setShareLinks(data.shareLinks.filter((l) => !hid.includes(l.id)));
+      setDoseLog(log);
+      setNotifications((prev) => mergeServerNotifications(prev, serverNotes, hid));
+    } catch {
+      // A missed refresh is harmless; the next one tries again.
+    }
+  }, [todayISO]);
+  useEffect(() => {
+    if (liveMode !== 'live' || typeof document === 'undefined') return;
+    const tick = () => {
+      if (document.visibilityState === 'visible') void refreshLive();
+    };
+    const timer = setInterval(tick, 30000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [liveMode, refreshLive]);
   useEffect(() => {
     if (backendConfigured) void loadBackend();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -569,9 +625,25 @@ function useBuildData() {
   const notify = useCallback((n: Omit<AppNotification, 'id' | 'ts' | 'read'>) => {
     setNotifications((prev) => [{ ...n, id: uid('n'), ts: Date.now(), read: false }, ...prev]);
   }, []);
-  const markRead = (id: string) => setNotifications((p) => p.map((n) => (n.id === id ? { ...n, read: true } : n)));
-  const markAllRead = () => setNotifications((p) => p.map((n) => ({ ...n, read: true })));
-  const clearNotification = (id: string) => setNotifications((p) => p.filter((n) => n.id !== id));
+  const markServerRead = (ids: string[]) => {
+    if (liveMode !== 'live') return;
+    ids.filter((i) => i.startsWith('srv-')).forEach((i) => sync(live.markNotificationRead(i), 'marking the message as read'));
+  };
+  const markRead = (id: string) => {
+    setNotifications((p) => p.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    markServerRead([id]);
+  };
+  const markAllRead = () => {
+    markServerRead(notifications.filter((n) => !n.read).map((n) => n.id));
+    setNotifications((p) => p.map((n) => ({ ...n, read: true })));
+  };
+  const clearNotification = (id: string) => {
+    setNotifications((p) => p.filter((n) => n.id !== id));
+    if (id.startsWith('srv-')) {
+      markServerRead([id]);
+      setHidden((h) => [...h, id]); // the database keeps the message; this device just stops showing it
+    }
+  };
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   // ---- pets
@@ -745,12 +817,12 @@ function useBuildData() {
     const vet = isLive ? `${CLINIC.name} team` : CLINIC.vets[hash(input.dateISO + input.time) % CLINIC.vets.length];
     const visit: Visit = {
       id, petId: input.petId, dateISO: input.dateISO, time: input.time, reason: input.reason, reasonId: input.reasonId,
-      vet, status: 'upcoming', token, queueAhead: isLive ? undefined : input.ahead, bookedBy: 'owner', note: input.note,
+      vet, status: 'upcoming', token, queueAhead: isLive ? undefined : input.ahead, bookedBy: 'owner', note: input.note, pending: isLive || undefined,
     };
     setVisits((p) => [visit, ...p]);
     if (isLive) {
       const clinicId = liveRef.current?.clinicId;
-      if (clinicId) sync(live.bookVisit(clinicId, { id, petId: input.petId, dateISO: input.dateISO, time: input.time, reason: input.reason, note: input.note }), 'the visit request');
+      if (clinicId) sync(live.bookVisit(clinicId, { id, petId: input.petId, dateISO: input.dateISO, time: input.time, reason: input.reason, note: input.note }).then(() => refreshLive()), 'the visit request');
       else toast('No clinic is set up for this account yet, so the visit was not sent.');
     }
     const d = fromISO(input.dateISO);
@@ -762,15 +834,22 @@ function useBuildData() {
       id: uid('rem'), type: 'vet_visit', petId: input.petId, repeat: 'Never', dateLabel: fmtWeekday(d), time: input.time,
       message: `Visit for ${pet?.name ?? 'your pet'} at ${input.time} 🩺`, active: true, visitId: id,
     }, ...p]);
-    notify({ kind: 'visit', title: 'Visit booked ✓', body: `${pet?.name}: ${input.reason}, ${fmtWeekday(d)} at ${input.time}. ${token ? `Token ${token}.` : 'The clinic will confirm your time.'}`, href: '/visits' });
-    notify({ kind: 'visit', title: 'Reminder set', body: 'We will remind you 1 hour before your visit.', href: '/schedule' });
+    // In live mode the database sends the real notification ("Visit request sent"), so none is made up here.
+    if (!isLive) notify({ kind: 'visit', title: 'Visit booked ✓', body: `${pet?.name}: ${input.reason}, ${fmtWeekday(d)} at ${input.time}. ${token ? `Token ${token}.` : 'The clinic will confirm your time.'}`, href: '/visits' });
+    if (!isLive) notify({ kind: 'visit', title: 'Reminder set', body: 'We will remind you 1 hour before your visit.', href: '/schedule' });
     return visit;
   };
   const cancelVisit = (id: string) => {
     const v = visits.find((x) => x.id === id);
     if (liveMode === 'live') {
-      setOverrides((o) => ({ ...o, [id]: { ...o[id], status: 'cancelled' } }));
-      toast('Cancelled here. Please also tell the clinic.');
+      live.cancelVisit(id).then(
+        () => toast('Cancelled. The clinic has been told.'),
+        (e) => {
+          if (e instanceof ApiError && e.status === 401) return goToLogin();
+          setOverrides((o) => ({ ...o, [id]: { ...o[id], status: 'cancelled' } }));
+          toast(e instanceof ApiError && e.status === 400 ? e.message : 'Cancelled here only. Please also tell the clinic.');
+        }
+      );
     }
     setVisits((p) => p.map((x) => (x.id === id ? { ...x, status: 'cancelled' } : x)));
     setEvents((p) => p.filter((e) => e.visitId !== id));
@@ -780,13 +859,22 @@ function useBuildData() {
   const rescheduleVisit = (id: string, dateISO: string, time: string, ahead: number) => {
     const d = fromISO(dateISO);
     if (liveMode === 'live') {
-      setOverrides((o) => ({ ...o, [id]: { ...o[id], dateISO, time, status: 'upcoming' } }));
-      toast('Moved here. Please also tell the clinic.');
+      live.rescheduleVisit(id, dateISO, time).then(
+        (r) => {
+          toast(r && (r as { status?: string }).status === 'confirmed' ? 'Accepted. Your visit is confirmed.' : 'New time sent. The clinic will confirm it.');
+          void refreshLive();
+        },
+        (e) => {
+          if (e instanceof ApiError && e.status === 401) return goToLogin();
+          setOverrides((o) => ({ ...o, [id]: { ...o[id], dateISO, time, status: 'upcoming' } }));
+          toast(e instanceof ApiError && e.status === 400 ? e.message : 'Moved here only. Please also tell the clinic.');
+        }
+      );
     }
     setVisits((p) => p.map((x) => (x.id === id ? { ...x, dateISO, time, queueAhead: ahead, status: 'upcoming' } : x)));
     setEvents((p) => p.map((e) => (e.visitId === id ? { ...e, dateKey: dateISO, dateLabel: fmtWeekday(d), time } : e)));
     setReminders((p) => p.map((r) => (r.visitId === id ? { ...r, dateLabel: fmtWeekday(d), time } : r)));
-    notify({ kind: 'visit', title: 'Visit moved', body: `New time: ${fmtWeekday(d)} at ${time}.`, href: '/visits' });
+    if (liveMode !== 'live') notify({ kind: 'visit', title: 'Visit moved', body: `New time: ${fmtWeekday(d)} at ${time}.`, href: '/visits' });
   };
   const checkIn = (id: string) => {
     setVisits((p) => p.map((x) => (x.id === id ? { ...x, status: 'checked_in' } : x)));
@@ -941,7 +1029,7 @@ function useBuildData() {
     messages, sendMessage,
     notifications, notify, markRead, markAllRead, clearNotification, unreadCount,
     settings, updateSettings, updateNotif, updatePrivacy,
-    ready, liveMode,
+    ready, liveMode, loadError, retryLoad: () => void loadBackend(),
   };
 }
 
@@ -950,7 +1038,20 @@ const DataContext = createContext<DataValue | null>(null);
 
 export function DataProvider({ children }: { children: ReactNode }) {
   const value = useBuildData();
-  if (!value.ready) return null;
+  if (!value.ready) {
+    return value.loadError ? (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 14, backgroundColor: '#FAF7F0' }}>
+        <Text style={{ fontSize: 40 }}>📡</Text>
+        <Text style={{ fontSize: 18, fontWeight: '800', color: '#2B3A2F', textAlign: 'center' }}>Can't reach Pawfolio right now</Text>
+        <Text style={{ fontSize: 14, color: '#5E6B60', textAlign: 'center' }}>
+          Your pets and visits are saved safely. Check your connection and try again.
+        </Text>
+        <Pressable onPress={value.retryLoad} style={{ backgroundColor: '#4E7A55', paddingVertical: 12, paddingHorizontal: 28, borderRadius: 14 }}>
+          <Text style={{ color: '#fff', fontWeight: '800' }}>Try again</Text>
+        </Pressable>
+      </View>
+    ) : null;
+  }
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }
 

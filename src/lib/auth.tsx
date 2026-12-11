@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { clearClinicSession } from "./clinic-session";
 import type { Role } from "./data";
 
 type AuthState = {
@@ -33,7 +34,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       clinicRole,
       signInClinic: (role) => setClinicRole(role),
-      signOutClinic: () => setClinicRole(null),
+      signOutClinic: () => {
+        clearClinicSession(); // also ends the backend sign-in, if there is one
+        setClinicRole(null);
+      },
     }),
     [clinicRole]
   );

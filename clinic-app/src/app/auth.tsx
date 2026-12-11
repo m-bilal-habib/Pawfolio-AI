@@ -1,0 +1,91 @@
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
+import type { Session } from "@supabase/supabase-js";
+import { env } from "@/lib/env";
+import { CONFIG_HELP, getSupabase, supabaseMisconfigured } from "@/lib/supabase";
+import { PawLoader } from "@/components/PawLoader";
+import { ClinicProvider, useClinicMembership } from "./clinic-context";
+
+interface AuthValue {
+  /** False in mock mode: every screen is open. */
+  enabled: boolean;
+  loading: boolean;
+  session: Session | null;
+  signOut: () => Promise<void>;
+}
+
+const Ctx = createContext<AuthValue>({ enabled: false, loading: false, session: null, signOut: async () => {} });
+export const useAuth = () => useContext(Ctx);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const sb = env.dataMode === "supabase" ? getSupabase() : null;
+  const [session, setSession] = useState<Session | null>(null);
+  const [loading, setLoading] = useState(!!sb);
+
+  useEffect(() => {
+    if (!sb) return;
+    sb.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      setLoading(false);
+    });
+    const { data } = sb.auth.onAuthStateChange((_e, s) => setSession(s));
+    return () => data.subscription.unsubscribe();
+  }, [sb]);
+
+  return (
+    <Ctx.Provider value={{ enabled: !!sb, loading, session, signOut: async () => void (await sb?.auth.signOut()) }}>
+      {children}
+    </Ctx.Provider>
+  );
+}
+
+/** Route guard. Clinic routes also need a clinic membership and provide the clinic context. */
+export function RequireAuth({ role }: { role: "owner" | "clinic" }) {
+  const { enabled, loading, session, signOut } = useAuth();
+  const location = useLocation();
+  const membership = useClinicMembership();
+
+  if (supabaseMisconfigured()) {
+    return <Notice title="Backend not configured" body={CONFIG_HELP} onSignOut={signOut} />;
+  }
+  if (!enabled) {
+    if (role === "clinic" && membership.data) return <ClinicProvider value={membership.data}><Outlet /></ClinicProvider>;
+    return <Outlet />;
+  }
+  if (loading || (role === "clinic" && !!session && membership.isLoading)) return <Skeleton />;
+  if (!session) {
+    return <Navigate to={role === "clinic" ? "/clinic/login" : "/owner/login"} state={{ from: location.pathname + location.search }} replace />;
+  }
+  if (role === "clinic") {
+    if (membership.error) return <Notice title="Could not load your clinic" body={(membership.error as Error).message} onSignOut={signOut} />;
+    if (!membership.data) {
+      return (
+        <Notice
+          title="This account is not linked to a clinic"
+          body={`Ask your clinic admin to add ${session.user.email}. Pet owners sign in at the owner login.`}
+          onSignOut={signOut}
+        />
+      );
+    }
+    return <ClinicProvider value={membership.data}><Outlet /></ClinicProvider>;
+  }
+  return <Outlet />;
+}
+
+function Skeleton() {
+  return <PawLoader label="Opening your workspace" fullScreen />;
+}
+
+function Notice({ title, body, onSignOut }: { title: string; body: string; onSignOut: () => Promise<void> }) {
+  return (
+    <main className="grid min-h-full place-items-center p-6">
+      <div className="max-w-sm space-y-3 rounded-2xl border bg-card p-6 text-center text-sm">
+        <p className="font-medium">{title}</p>
+        <p className="text-muted-foreground">{body}</p>
+        <button onClick={onSignOut} className="min-h-10 rounded-lg border bg-secondary px-4 font-medium">
+          Sign out
+        </button>
+      </div>
+    </main>
+  );
+}

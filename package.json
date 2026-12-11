@@ -4,10 +4,12 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/build-owner-app.mjs && next build",
+    "build": "node scripts/build-owner-app.mjs && node scripts/build-clinic-app.mjs && next build",
     "build:owner": "node scripts/build-owner-app.mjs",
+    "build:clinic": "node scripts/build-clinic-app.mjs",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "dev:all": "node scripts/dev-all.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.30.0",
