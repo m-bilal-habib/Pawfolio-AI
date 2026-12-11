@@ -53,7 +53,11 @@ export async function requirePet(client: SupabaseClient, petId: string) {
 // deno-lint-ignore no-explicit-any
 type Schema = Record<string, any>;
 
-/** One Gemini call returning JSON that matches `schema`. The model name is an env var. */
+/** Google is temporarily out of capacity for this model (not a key problem). */
+const isOverloaded = (status: number, detail: string) =>
+  status === 503 || status === 500 || (status === 429 && /demand|overload|try again/i.test(detail));
+
+/** One Gemini call returning JSON that matches `schema`. Tries each model in priority order, then the next key. */
 export async function gemini(opts: {
   system: string;
   parts: unknown[];
@@ -82,7 +86,9 @@ export async function gemini(opts: {
       }
       const detail = await r.text();
       console.error("gemini", `key#${i + 1}/${keys.length}`, model, r.status, detail.slice(0, 300));
-      if (isModelProblem(r.status, detail)) continue; // next model, same key
+      // Next model, same key: the name is retired/unknown, or this model is overloaded right now ("high demand" 503s
+      // hit every key alike, so trying another key on the same model would just fail again).
+      if (isModelProblem(r.status, detail) || isOverloaded(r.status, detail)) continue;
       if (!isKeyProblem(r.status, detail)) throw new HttpError(502, "The AI service could not answer. Try again.");
       break; // key problem: next key
     }
@@ -97,5 +103,14 @@ export async function gemini(opts: {
     throw new HttpError(502, "The AI service returned an unreadable answer.");
   }
 }
+
+/** True when the caller is a member of a clinic the pet is linked to (owners get false). */
+export async function isClinicForPet(client: SupabaseClient, petId: string): Promise<boolean> {
+  const { data } = await client.rpc("clinic_can_see_pet", { p: petId });
+  return data === true;
+}
+
+/** care_items types that are reminders (vaccine due / follow-up visit, migration 0017), not medicines. */
+export const REMINDER_TYPES = "(vaccine_due,follow_up)";
 
 export const CLINICAL = /\b(dose|dosage|how much|how many|diagnos\w*|what (disease|illness)|can i give|should i give|is it safe)\b/i;

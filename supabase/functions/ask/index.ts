@@ -1,5 +1,5 @@
 // Ask Pawfolio: cited Q&A over one pet's own records. Diagnosis and dosing questions are refused in code.
-import { CLINICAL, gemini, handle, HttpError, json, requirePet, requireUser } from "../_shared/mod.ts";
+import { CLINICAL, gemini, handle, HttpError, isClinicForPet, json, REMINDER_TYPES, requirePet, requireUser } from "../_shared/mod.ts";
 
 handle(async (req) => {
   const { client } = await requireUser(req);
@@ -11,16 +11,25 @@ handle(async (req) => {
     return json({ text: "I can't advise on diagnosis or doses. Please ask your clinic.", citations: [], refused: "clinical_advice" });
   }
 
-  const [{ data: entries }, { data: care }] = await Promise.all([
-    client.from("health_entries").select("id, kind, title, detail, occurred_on, due_on, provenance").eq("pet_id", petId)
-      .order("occurred_on", { ascending: false }).limit(300),
-    client.from("care_items").select("id, title, dose, instructions, active").eq("pet_id", petId).eq("active", true),
-  ]);
+  // Owners only get records a vet has checked (unverified clinic drafts are never presented as facts to them);
+  // clinic staff also see drafts, labelled as such. Reminders (vaccine due / follow-up) are not medicines.
+  const clinic = await isClinicForPet(client, petId);
+  let entryQ = client.from("health_entries").select("id, kind, title, detail, occurred_on, due_on, provenance").eq("pet_id", petId)
+    .order("occurred_on", { ascending: false }).limit(300);
+  let careQ = client.from("care_items").select("id, title, dose, instructions, active, provenance").eq("pet_id", petId).eq("active", true)
+    .not("type", "in", REMINDER_TYPES);
+  if (!clinic) {
+    entryQ = entryQ.neq("provenance", "clinic_draft");
+    careQ = careQ.neq("provenance", "clinic_draft");
+  }
+  const [{ data: entries }, { data: care }] = await Promise.all([entryQ, careQ]);
   const rows = entries ?? [];
   const lines = rows.map((e) =>
-    `[${e.id}] ${e.occurred_on} ${e.kind}: ${e.title}${e.detail ? ` (${e.detail})` : ""}${e.due_on ? ` next due ${e.due_on}` : ""}`
+    `[${e.id}] ${e.occurred_on} ${e.kind}${e.provenance === "clinic_draft" ? " (draft, not yet checked by a vet)" : ""}: ${e.title}${e.detail ? ` (${e.detail})` : ""}${e.due_on ? ` next due ${e.due_on}` : ""}`
   );
-  const meds = (care ?? []).map((c) => `Active: ${c.title}${c.dose ? ` ${c.dose}` : ""}${c.instructions ? `, ${c.instructions}` : ""}`);
+  const meds = (care ?? []).map((c) =>
+    `Active${c.provenance === "clinic_draft" ? " (draft)" : ""}: ${c.title}${c.dose ? ` ${c.dose}` : ""}${c.instructions ? `, ${c.instructions}` : ""}`
+  );
 
   const out = await gemini({
     system: `You answer questions about one pet, using only the records provided.

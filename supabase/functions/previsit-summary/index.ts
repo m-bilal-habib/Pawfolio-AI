@@ -1,11 +1,13 @@
 // Pre-visit summary for the vet: what changed since the last visit, each point tied to a record.
-import { gemini, handle, HttpError, json, requirePet, requireUser } from "../_shared/mod.ts";
+import { gemini, handle, HttpError, isClinicForPet, json, REMINDER_TYPES, requirePet, requireUser } from "../_shared/mod.ts";
 
 handle(async (req) => {
   const { client } = await requireUser(req);
   const { petId } = (await req.json().catch(() => ({}))) as { petId?: string };
   if (!petId) throw new HttpError(400, "Bad request");
   const pet = await requirePet(client, petId);
+  // A summary for the vet: only staff of a clinic the pet is linked to may ask (it also spends AI quota).
+  if (!(await isClinicForPet(client, petId))) throw new HttpError(403, "Only the clinic can prepare a pre-visit summary");
 
   const { data: last } = await client.from("visits").select("created_at").eq("pet_id", petId).eq("status", "done")
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
@@ -14,7 +16,7 @@ handle(async (req) => {
   const [{ data: entries }, { data: care }] = await Promise.all([
     client.from("health_entries").select("id, kind, title, detail, occurred_on, due_on, provenance").eq("pet_id", petId)
       .order("occurred_on", { ascending: false }).limit(200),
-    client.from("care_items").select("title, dose, active").eq("pet_id", petId).eq("active", true),
+    client.from("care_items").select("title, dose, active").eq("pet_id", petId).eq("active", true).not("type", "in", REMINDER_TYPES),
   ]);
   const rows = entries ?? [];
   if (!rows.length && !(care ?? []).length && !pet.allergies.length) return json({ points: [] });
