@@ -1,4 +1,4 @@
-import { Navigate, createBrowserRouter } from "react-router-dom";
+import { Navigate, createBrowserRouter, useNavigate } from "react-router-dom";
 import { useEffect } from "react";
 import Login from "@/pages/Login";
 import { RequireAuth } from "@/app/auth";
@@ -9,6 +9,12 @@ import Scribe from "@/pages/clinic/Scribe";
 import ScribeReview from "@/pages/clinic/ScribeReview";
 import QuickVisit from "@/pages/clinic/QuickVisit";
 import FollowUps from "@/pages/clinic/FollowUps";
+import { CreateClinic } from "@/components/CreateClinic";
+
+function AddClinic() {
+  const navigate = useNavigate();
+  return <CreateClinic onCancel={() => navigate("/clinic/queue")} />;
+}
 
 /** Pages that belong to the website or the owner app are separate pages of the same site, so leave this app with a full load. */
 function Leave({ to }: { to: string }) {
@@ -37,6 +43,7 @@ export const router = createBrowserRouter([
           { path: "patients", element: <Patients /> },
           { path: "patients/:petId", lazy: async () => ({ Component: (await import("@/pages/clinic/hub/PatientHub")).default }) },
           { path: "follow-ups", element: <FollowUps /> },
+          { path: "new-clinic", element: <AddClinic /> },
         ],
       },
     ],

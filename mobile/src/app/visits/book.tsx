@@ -25,7 +25,7 @@ export default function BookVisit() {
   const router = useRouter();
   const toast = useToast();
   const params = useLocalSearchParams<{ petId?: string; reschedule?: string }>();
-  const { pets, petById, visits, bookVisit, rescheduleVisit, activePetId, setActivePetId } = useData();
+  const { pets, petById, visits, bookVisit, rescheduleVisit, activePetId, setActivePetId, clinicsForPet } = useData();
 
   const existing = params.reschedule ? visits.find((v) => v.id === params.reschedule) : undefined;
   const [petId, setPetId] = useState(existing?.petId ?? params.petId ?? activePetId);
@@ -37,6 +37,11 @@ export default function BookVisit() {
   const [done, setDone] = useState<Visit | null>(null);
 
   const pet = petById(petId) ?? pets[0];
+  // Which clinic the request goes to (live mode). Defaults to where this pet was seen most recently.
+  const clinicOptions = clinicsForPet(pet.id);
+  const [clinicChoice, setClinicChoice] = useState<string | null>(null);
+  const clinic = clinicOptions.find((c) => c.id === clinicChoice) ?? clinicOptions[0];
+  const clinicName = clinic?.name ?? CLINIC.name;
   const reason = REASONS.find((r) => r.id === reasonId);
   const days = useMemo(() => Array.from({ length: 14 }, (_, i) => addDays(startOfToday(), i)), []);
   const slots = useMemo(() => (dateISO ? slotsFor(dateISO, visits.filter((v) => v.id !== existing?.id)) : []), [dateISO, visits, existing?.id]);
@@ -77,7 +82,7 @@ export default function BookVisit() {
       router.replace('/visits');
       return;
     }
-    const v = bookVisit({ petId, dateISO, time, reason: reason?.title ?? 'Visit', reasonId: reason?.id ?? 'checkup', note: note.trim() || undefined, ahead: chosen.ahead });
+    const v = bookVisit({ petId, dateISO, time, reason: reason?.title ?? 'Visit', reasonId: reason?.id ?? 'checkup', note: note.trim() || undefined, ahead: chosen.ahead, clinicId: clinic?.id });
     setDone(v);
     setStep(3);
   };
@@ -128,7 +133,7 @@ export default function BookVisit() {
 
   return (
     <Screen
-      header={<ScreenHeader title={existing ? 'Reschedule' : 'Book a visit'} subtitle={existing ? `${existing.reason} · ${pet.name}` : CLINIC.name} back onBack={back} fallback="/visits" />}
+      header={<ScreenHeader title={existing ? 'Reschedule' : 'Book a visit'} subtitle={existing ? `${existing.reason} · ${pet.name}` : clinicName} back onBack={back} fallback="/visits" />}
       footer={
         step >= 1 ? (
           <View style={styles.footer}>
@@ -268,10 +273,36 @@ export default function BookVisit() {
             <ReviewRow icon="medkit" label="Reason" value={reason?.title ?? 'Visit'} />
             <ReviewRow icon="calendar" label="Day" value={fmtWeekday(fromISO(dateISO))} />
             <ReviewRow icon="time" label="Time" value={time} />
-            <ReviewRow icon="location" label="Where" value={CLINIC.name} />
+            {clinicOptions.length > 1 && !existing ? (
+              <View style={{ gap: 8 }}>
+                <ReviewRow icon="location" label="Where" value="" />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Choose the clinic">
+                  {clinicOptions.map((c) => {
+                    const on = c.id === clinic?.id;
+                    return (
+                      <Pressable
+                        key={c.id}
+                        onPress={() => setClinicChoice(c.id)}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: on }}
+                        style={[styles.clinicChip, on && styles.clinicChipOn]}
+                      >
+                        <Text style={[styles.clinicChipText, on && styles.clinicChipTextOn]}>{c.name}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : (
+              <ReviewRow icon="location" label="Where" value={existing ? existing.vet.replace(/ team$/, '') : clinicName} />
+            )}
           </Card>
           <Field label="Anything the vet should know? (optional)" value={note} onChangeText={setNote} multiline placeholder="e.g. Scratching the left ear since Monday" />
-          <Text style={styles.small2}>You will get a token, your place in the queue, and a reminder 1 hour before.</Text>
+          <Text style={styles.small2}>
+            {clinicOptions.length > 0
+              ? `${clinicName} will confirm the time. You get your token and a reminder once it is confirmed.`
+              : 'You will get a token, your place in the queue, and a reminder 1 hour before.'}
+          </Text>
         </>
       )}
     </Screen>
@@ -302,6 +333,10 @@ function ReviewRow({ icon, label, value }: { icon: React.ComponentProps<typeof I
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
     flex: { flex: 1 },
+    clinicChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.bgSoft },
+    clinicChipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+    clinicChipText: { fontSize: 13.5, fontWeight: '700', color: colors.text },
+    clinicChipTextOn: { color: colors.onPrimary },
     footer: { padding: 16, paddingBottom: 22, backgroundColor: colors.bg, borderTopWidth: 1, borderTopColor: colors.line },
     question: { fontSize: 24, fontWeight: '800', color: colors.text },
     label: { fontSize: 14.5, fontWeight: '800', color: colors.text },

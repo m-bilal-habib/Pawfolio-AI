@@ -1,80 +1,35 @@
 // =====================================================================
 //  PAWFOLIO BACKEND (Supabase, owner side). Data layer only: no UI here.
-//  Dependency-free: plain fetch against PostgREST / GoTrue / Storage.
+//  The session comes from the shared supabase-js client (./supabase); data calls go to PostgREST / Storage with it.
 //  Row Level Security in the database decides what an owner may see or change.
-//  Not configured (no EXPO_PUBLIC_SUPABASE_URL / _ANON_KEY) = the app keeps using its demo data.
+//  Not configured (no EXPO_PUBLIC_SUPABASE_URL / _ANON_KEY) = the app uses its sample data (development only).
 // =====================================================================
 import { minutesToTime, timeToMinutes, toISO } from './dates';
 import type { DocType, DocumentItem, Dose, Pet, ShareLink, Vaccine, Visit, VisitStatus, VisitSummary } from './store';
+import { backendConfigured, SUPABASE_ANON_KEY, SUPABASE_URL, supabase } from './supabase';
 
-const URL_BASE = (process.env.EXPO_PUBLIC_SUPABASE_URL ?? '').replace(/\/+$/, '');
-const ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
+export { backendConfigured };
+const URL_BASE = SUPABASE_URL;
+const ANON_KEY = SUPABASE_ANON_KEY;
 const DEFAULT_CLINIC_ID = process.env.EXPO_PUBLIC_DEFAULT_CLINIC_ID ?? '';
 /** Clinic wall-clock offset. Dose times are stored as `<day>T<HH:MM>:00<offset>`, same as the clinic app. */
 export const TZ_OFFSET = process.env.EXPO_PUBLIC_TZ_OFFSET || '+05:00';
 
-export const backendConfigured = Boolean(URL_BASE && ANON_KEY);
-
 // ------------------------------------------------------------- session
-export type Session = { access_token: string; refresh_token: string; expires_at: number; user: { id: string; email?: string } };
-export const SESSION_KEY = 'pawfolio.owner.session';
-export const LOGIN_PATH = '/owner-login';
+export type Session = { access_token: string; refresh_token: string; expires_at: number; user: { id: string; email?: string; name?: string; demo?: boolean } };
 
-const hasStorage = () => typeof localStorage !== 'undefined';
-
-export function readSession(): Session | null {
-  if (!hasStorage()) return null;
-  try {
-    const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null') as Session | null;
-    return s?.access_token && s.user?.id ? s : null;
-  } catch {
-    return null;
-  }
-}
-const writeSession = (s: Session | null) => {
-  if (!hasStorage()) return;
-  if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
-  else localStorage.removeItem(SESSION_KEY);
-};
-export function goToLogin() {
-  if (typeof window !== 'undefined') window.location.replace(LOGIN_PATH);
-}
-
-let refreshing: Promise<Session | null> | null = null;
-/** A session with a token that is still valid, refreshing it if it is about to expire. */
+/** The current session, refreshed by supabase-js when it is about to expire. Null when signed out. */
 export async function freshSession(): Promise<Session | null> {
-  const s = readSession();
+  if (!supabase) return null;
+  const { data } = await supabase.auth.getSession();
+  const s = data.session;
   if (!s) return null;
-  if (s.expires_at - 60 > Date.now() / 1000) return s;
-  if (!refreshing) {
-    refreshing = (async () => {
-      try {
-        const res = await fetch(`${URL_BASE}/auth/v1/token?grant_type=refresh_token`, {
-          method: 'POST',
-          headers: { apikey: ANON_KEY, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refresh_token: s.refresh_token }),
-        });
-        if (!res.ok) {
-          writeSession(null);
-          return null;
-        }
-        const j = await res.json();
-        const next: Session = {
-          access_token: j.access_token,
-          refresh_token: j.refresh_token,
-          expires_at: j.expires_at ?? Math.floor(Date.now() / 1000) + (j.expires_in ?? 3600),
-          user: { id: j.user?.id ?? s.user.id, email: j.user?.email ?? s.user.email },
-        };
-        writeSession(next);
-        return next;
-      } catch {
-        return s; // offline: keep the old token, the call will fail on its own
-      } finally {
-        refreshing = null;
-      }
-    })();
-  }
-  return refreshing;
+  return { access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at ?? 0, user: { id: s.user.id, email: s.user.email, name: (s.user.user_metadata?.full_name as string | undefined) || undefined, demo: s.user.app_metadata?.demo === true } };
+}
+
+/** The server rejected the session: forget it here. The app notices (onAuthStateChange) and shows the sign-in screen. */
+export function goToLogin() {
+  void supabase?.auth.signOut({ scope: 'local' });
 }
 
 // ----------------------------------------------------------------- http
@@ -214,8 +169,8 @@ export function petPatchToDb(p: Partial<Pet>): Row {
   if (p.species !== undefined) o.species = speciesToDb(p.species);
   if (p.breed !== undefined) o.breed = p.breed;
   if (p.sex !== undefined) o.sex = p.sex.toLowerCase();
-  if (p.birthISO !== undefined) o.birth_date = p.birthISO;
-  if (p.weightKg !== undefined) o.weight_kg = p.weightKg;
+  if (p.birthISO !== undefined) o.birth_date = p.birthISO || null;
+  if (p.weightKg !== undefined) o.weight_kg = p.weightKg || null;
   if (p.neutered !== undefined) o.neutered = p.neutered;
   if (p.microchip !== undefined) o.microchip = p.microchip || null;
   if (p.allergies !== undefined) o.allergies = p.allergies;
@@ -268,9 +223,15 @@ export const docKindToDb = (t: DocType) =>
   t === 'lab' || t === 'xray' ? 'test_report' : t === 'prescription' ? 'prescription' : t === 'vaccination' ? 'vaccine_card' : 'other';
 
 // ---------------------------------------------------------- load all
+export type ClinicRef = { id: string; name: string; phone: string | null };
 export type LiveData = {
   userId: string;
-  clinic: { id: string; name: string; phone: string | null } | null;
+  /** The owner's main clinic: where the latest visit was, else the first clinic a pet is linked to, else the default. */
+  clinic: ClinicRef | null;
+  /** Every clinic the owner deals with (linked pets, past visits, the default clinic). */
+  clinics: ClinicRef[];
+  /** Per pet, the clinics it can be booked at: recent first, then other linked clinics, then the default clinic. */
+  petClinics: Record<string, string[]>;
   pets: Pet[];
   visits: Visit[];
   vaccines: Vaccine[];
@@ -293,7 +254,7 @@ async function signedUrls(paths: string[]): Promise<Record<string, string>> {
 export async function loadLive(todayISO: string): Promise<LiveData> {
   const s = await freshSession();
   if (!s) throw new ApiError(401, 'Signed out');
-  const [petRows, visitRows, careRows, entryRows, docRows, linkRows, clinicRows] = await Promise.all([
+  const [petRows, visitRows, careRows, entryRows, docRows, linkRows, accessRows] = await Promise.all([
     sb.select('pets', 'select=*&order=created_at'),
     sb.select('visits', 'select=*&order=created_at.desc'),
     // Drafts a clinic assistant wrote stay hidden until a vet verifies them.
@@ -301,10 +262,27 @@ export async function loadLive(todayISO: string): Promise<LiveData> {
     sb.select('health_entries', 'select=*&kind=eq.vaccine&provenance=neq.clinic_draft&order=occurred_on.desc'),
     sb.select('documents', 'select=*&order=created_at.desc'),
     sb.select('share_links', 'select=*&kind=eq.share&order=created_at.desc'),
-    DEFAULT_CLINIC_ID ? sb.select('clinics', `select=id,name,phone&id=eq.${DEFAULT_CLINIC_ID}`) : sb.select('clinics', 'select=id,name,phone&order=created_at&limit=1'),
+    sb.select('pet_clinic_access', 'select=pet_id,clinic_id,granted_at&revoked_at=is.null&order=granted_at'),
   ]);
-  const clinic = (clinicRows[0] ?? null) as LiveData['clinic'];
-  const clinicName = clinic?.name ?? 'Your clinic';
+
+  // Clinics: the ones the pets are linked to or have visited, plus the default clinic (not offered to demo accounts,
+  // so a demo owner can only book with the demo clinics).
+  const offerDefault = Boolean(DEFAULT_CLINIC_ID) && !s.user.demo;
+  const ids = new Set<string>([...accessRows.map((a) => a.clinic_id), ...visitRows.map((v) => v.clinic_id)]);
+  if (offerDefault) ids.add(DEFAULT_CLINIC_ID);
+  let clinicRows = ids.size ? await sb.select('clinics', `select=id,name,phone&id=in.(${[...ids].join(',')})`) : [];
+  if (!clinicRows.length && !s.user.demo) clinicRows = await sb.select('clinics', 'select=id,name,phone&order=created_at&limit=1');
+  const clinics = clinicRows.map((c) => ({ id: c.id, name: c.name, phone: c.phone ?? null })) as ClinicRef[];
+  const byId = new Map(clinics.map((c) => [c.id, c]));
+  const petClinics: Record<string, string[]> = {};
+  for (const p of petRows) {
+    const recent = visitRows.filter((v) => v.pet_id === p.id).map((v) => v.clinic_id); // newest first
+    const linked = accessRows.filter((a) => a.pet_id === p.id).map((a) => a.clinic_id);
+    const order = [...recent, ...linked, ...(offerDefault ? [DEFAULT_CLINIC_ID] : [])];
+    petClinics[p.id] = [...new Set(order)].filter((cid) => byId.has(cid));
+  }
+  const clinic = byId.get(visitRows[0]?.clinic_id) ?? byId.get(accessRows[0]?.clinic_id) ?? byId.get(DEFAULT_CLINIC_ID) ?? clinics[0] ?? null;
+  const nameOf = (cid: string) => byId.get(cid)?.name ?? clinic?.name ?? 'Your clinic';
 
   const queued = visitRows.filter((v) => ['confirmed', 'checked_in', 'in_room'].includes(v.status) && v.token);
   const aheadMap: Record<string, number | null> = {};
@@ -313,7 +291,7 @@ export async function loadLive(todayISO: string): Promise<LiveData> {
   }));
 
   const pets = petRows.map((p) => petFromRow(p, dosesFromCare(careRows.filter((c) => c.pet_id === p.id), todayISO)));
-  const visits = visitRows.map((v) => visitFromRow(v, clinicName, careRows, s.user.id, aheadMap[v.id]));
+  const visits = visitRows.map((v) => visitFromRow(v, nameOf(v.clinic_id), careRows, s.user.id, aheadMap[v.id]));
   const vaccines: Vaccine[] = entryRows.map((e) => ({
     id: e.id, petId: e.pet_id, name: e.title, givenISO: e.occurred_on, nextDueISO: e.due_on ?? undefined,
     source: e.provenance === 'owner_added' ? 'owner' : 'vet',
@@ -329,7 +307,7 @@ export async function loadLive(todayISO: string): Promise<LiveData> {
     createdISO: clinicLocal(l.created_at).dateISO, expiresISO: clinicLocal(l.expires_at).dateISO, scope: 'verified',
     revoked: new Date(l.expires_at).getTime() < Date.now(),
   }));
-  return { userId: s.user.id, clinic, pets, visits, vaccines, documents, shareLinks };
+  return { userId: s.user.id, clinic, clinics, petClinics, pets, visits, vaccines, documents, shareLinks };
 }
 
 /** In-app notifications written by database triggers (visit requested, confirmed, another time suggested, declined). */
@@ -380,6 +358,9 @@ export const live = {
     }),
 
   /** Needs migration 0013. Until it is pushed these fail and the store falls back to this device only. */
+  /** A clinic passport / handoff code: the pet becomes this account's. */
+  claimPet: (token: string) => sb.rpc('claim_pet_by_token', { p_token: token.trim() }),
+
   markNotificationRead: (srvId: string) =>
     sb.update('notifications', `id=eq.${srvId.replace(/^srv-/, '')}`, { read_at: new Date().toISOString() }),
 

@@ -14,6 +14,7 @@ import { useToast } from '../feedback';
 import { shadow, TrustLabel } from '../pawfolio';
 import { useProfile } from '../profile';
 import { Pet, useData } from '../store';
+import { useIsDemo } from '../supabase';
 import { Palette, useStyles, useTheme } from '../theme';
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -24,6 +25,7 @@ export default function TodayScreen() {
   const router = useRouter();
   const toast = useToast();
   const { profile } = useProfile();
+  const isDemo = useIsDemo();
   const data = useData();
   const { pets, activePetId, setActivePetId, dosesFor, doseLog, doseKey, logDose, tasksOn, completedMap, toggleTask, nextVisitFor, vaccines, streakFor, unreadCount, settings, todayISO, checkIn } = data;
   const [noteOpen, setNoteOpen] = useState(false);
@@ -103,6 +105,7 @@ export default function TodayScreen() {
             <View style={styles.headerText}>
               <Text style={styles.hello}>Hello {profile.name}! 👋</Text>
               <Text style={styles.subtitle}>{subtitle}</Text>
+              {isDemo && <Text style={styles.demoTag}>Demo account · sample data</Text>}
             </View>
             <Pressable style={styles.bell} onPress={() => router.push('/more/notifications')} accessibilityRole="button" accessibilityLabel="Notifications">
               <Ionicons name="notifications-outline" size={22} color={colors.text} />
@@ -283,6 +286,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   avatarPhoto: { width: 48, height: 48, borderRadius: 24 },
   headerText: { flex: 1 },
   hello: { fontSize: 22, fontWeight: '800', color: colors.text },
+  demoTag: { alignSelf: 'flex-start', marginTop: 4, fontSize: 11, fontWeight: '700', color: colors.muted, borderWidth: 1, borderColor: colors.line, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
   subtitle: { fontSize: 14, color: colors.muted, marginTop: 2, fontWeight: '600' },
   bell: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow },
   bellDot: { position: 'absolute', top: 9, right: 10, width: 11, height: 11, borderRadius: 6, backgroundColor: colors.terracotta, borderWidth: 2, borderColor: colors.card },

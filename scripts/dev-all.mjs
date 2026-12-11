@@ -33,6 +33,13 @@ const env = { ...fileEnv, ...process.env };
 for (const [to, from] of [["NEXT_PUBLIC_SUPABASE_URL", "VITE_SUPABASE_URL"], ["NEXT_PUBLIC_SUPABASE_ANON_KEY", "VITE_SUPABASE_ANON_KEY"], ["NEXT_PUBLIC_DEFAULT_CLINIC_ID", "VITE_DEFAULT_CLINIC_ID"]]) {
   if (!env[to] && env[from]) env[to] = env[from];
 }
+// Expo Go reads EXPO_PUBLIC_* at bundle time: hand it the same keys so the phone signs in to the same Supabase.
+for (const key of ["SUPABASE_URL", "SUPABASE_ANON_KEY", "DEFAULT_CLINIC_ID", "TZ_OFFSET"]) {
+  if (!env[`EXPO_PUBLIC_${key}`] && env[`NEXT_PUBLIC_${key}`]) env[`EXPO_PUBLIC_${key}`] = env[`NEXT_PUBLIC_${key}`];
+}
+// Demo sign-in (NEXT_PUBLIC_ENABLE_DEMO_LOGIN=true + DEMO_PASSWORD from scripts/seed-demo.mjs): off unless turned on.
+if (!env.EXPO_PUBLIC_ENABLE_DEMO_LOGIN && env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN) env.EXPO_PUBLIC_ENABLE_DEMO_LOGIN = env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN;
+if (env.EXPO_PUBLIC_ENABLE_DEMO_LOGIN === "true" && !env.EXPO_PUBLIC_DEMO_PASSWORD && env.DEMO_PASSWORD) env.EXPO_PUBLIC_DEMO_PASSWORD = env.DEMO_PASSWORD;
 const supabaseOn = Boolean(env.NEXT_PUBLIC_SUPABASE_URL && env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
 
 // ---------------------------------------------------------------- output helpers

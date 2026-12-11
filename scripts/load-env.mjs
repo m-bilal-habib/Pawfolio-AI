@@ -17,4 +17,7 @@ for (const key of ["SUPABASE_URL", "SUPABASE_ANON_KEY", "DEFAULT_CLINIC_ID", "TZ
   const b = `VITE_${key}`;
   if (!process.env[a] && process.env[b]) process.env[a] = process.env[b];
   if (!process.env[b] && process.env[a]) process.env[b] = process.env[a];
+  // The owner app (Expo, web export and Expo Go) reads EXPO_PUBLIC_*.
+  const c = `EXPO_PUBLIC_${key}`;
+  if (!process.env[c] && process.env[a]) process.env[c] = process.env[a];
 }

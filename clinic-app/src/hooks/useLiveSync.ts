@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { env } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase";
+import { setRealtimeUp } from "./useVisitsRealtime";
 
 /**
  * Which cached screens go stale when a table changes. Mounted once per layout, so the vet dashboard and the
@@ -17,6 +18,8 @@ const WATCH: Record<string, string[]> = {
   pets: ["pets", "pet", "snapshot", "patients"],
   test_orders: ["snapshot"],
   scribe_sessions: ["scribe", "scribe-sessions"],
+  documents: ["timeline", "snapshot"],
+  pet_clinic_access: ["patients", "pets", "picker", "snapshot"],
 };
 
 export function useLiveSync() {
@@ -43,7 +46,23 @@ export function useLiveSync() {
     for (const table of Object.keys(WATCH)) {
       channel = channel.on("postgres_changes", { event: "*", schema: "public", table }, () => schedule(table));
     }
-    channel.subscribe();
+    let connected = false;
+    let everConnected = false;
+    channel.subscribe((status) => {
+      if (status === "SUBSCRIBED") {
+        // Reconnected after a drop: refetch what may have changed meanwhile.
+        if (everConnected && !connected) Object.keys(WATCH).forEach(schedule);
+        connected = everConnected = true;
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        connected = false;
+      }
+      setRealtimeUp(connected);
+    });
+
+    // A refreshed login token goes to Realtime straight away, so the channel never runs on an expired JWT.
+    const auth = sb.auth.onAuthStateChange((event, session) => {
+      if (session && (event === "TOKEN_REFRESHED" || event === "SIGNED_IN")) void sb.realtime.setAuth(session.access_token);
+    });
 
     // Safety net if the connection dropped while the tab was in the background.
     const onVisible = () => {
@@ -53,6 +72,8 @@ export function useLiveSync() {
 
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
+      auth.data.subscription.unsubscribe();
+      setRealtimeUp(false);
       if (timer) window.clearTimeout(timer);
       void sb.removeChannel(channel);
     };

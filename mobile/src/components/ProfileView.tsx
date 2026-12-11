@@ -7,6 +7,7 @@ import { shadow } from '../pawfolio';
 import { useProfile } from '../profile';
 import { fmtFull, startOfToday } from '../dates';
 import { useData } from '../store';
+import { backendConfigured } from '../supabase';
 import { Palette, ThemeMode, useStyles, useTheme } from '../theme';
 import { FadeIn } from './FadeIn';
 import { ModalScreen } from './ModalScreen';
@@ -31,7 +32,8 @@ export function ProfileView({ onClose }: { onClose: () => void }) {
   const { profile, setProfile, notificationsOn } = useProfile();
   const { settings, updateSettings, pets, members, unreadCount, vaccines, documents, visits } = useData();
 
-  const [hasAccount, setHasAccount] = useState(false);
+  // With the backend on, this screen is only reachable signed in: the data already lives in the account.
+  const [hasAccount, setHasAccount] = useState(backendConfigured);
   const [syncing, setSyncing] = useState(false);
   const [lastSynced, setLastSynced] = useState('Data synced with Cloud');
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -121,7 +123,7 @@ export function ProfileView({ onClose }: { onClose: () => void }) {
             <Text style={styles.userName}>{profile.name}</Text>
             {!!profile.email && <Text style={styles.lastLogin}>{profile.email}</Text>}
             <View style={[styles.statusPill, hasAccount && styles.statusPillActive]}>
-              <Text style={[styles.statusPillText, hasAccount && styles.statusPillTextActive]}>{hasAccount ? '✓ Cloud account active' : 'No account yet · data stays on this device'}</Text>
+              <Text style={[styles.statusPillText, hasAccount && styles.statusPillTextActive]}>{hasAccount ? '✓ Signed in · synced to your account' : 'No account yet · data stays on this device'}</Text>
             </View>
           </View>
         </FadeIn>

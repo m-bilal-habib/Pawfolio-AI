@@ -3,24 +3,34 @@
 import { PawPrint } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-// Owner sign-in for the mobile app served at /owner. The app itself has no login screen, so this page signs the
+// Owner sign-in by email link for the app served at /owner (the app also has its own sign-in screen). This page signs the
 // owner in with Supabase Auth (email magic link or 6-digit code), stores the session where the app reads it
 // (same origin localStorage), optionally claims a clinic passport link (?claim=<token>), and opens /owner.
 const SUPABASE_URL = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
 const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
-const SESSION_KEY = "pawfolio.owner.session"; // keep in sync with mobile/src/backend.ts
+const SESSION_KEY = "pawfolio.owner.session"; // keep in sync with mobile/src/supabase.ts
 const CLAIM_KEY = "pawfolio.owner.claim";
 
-type StoredSession = { access_token: string; refresh_token: string; expires_at: number; user: { id: string; email?: string } };
+// The exact shape @supabase/supabase-js keeps under its storage key, so the owner app (which uses supabase-js with
+// storageKey "pawfolio.owner.session") picks this session up as its own and keeps refreshing it.
+type StoredSession = {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  expires_in: number;
+  expires_at: number;
+  user: { id: string; email?: string } & Record<string, unknown>;
+};
 
 const authHeaders = { apikey: ANON_KEY, "Content-Type": "application/json" };
 
 async function saveSession(j: {
   access_token: string;
   refresh_token: string;
+  token_type?: string;
   expires_in?: number;
   expires_at?: number;
-  user?: { id: string; email?: string };
+  user?: { id: string; email?: string } & Record<string, unknown>;
 }): Promise<StoredSession> {
   let user = j.user;
   if (!user?.id) {
@@ -28,14 +38,29 @@ async function saveSession(j: {
     if (!r.ok) throw new Error("Could not read your account.");
     user = await r.json();
   }
+  const expiresIn = j.expires_in ?? 3600;
   const s: StoredSession = {
     access_token: j.access_token,
     refresh_token: j.refresh_token,
-    expires_at: j.expires_at ?? Math.floor(Date.now() / 1000) + (j.expires_in ?? 3600),
-    user: { id: user!.id, email: user!.email },
+    token_type: j.token_type ?? "bearer",
+    expires_in: expiresIn,
+    expires_at: j.expires_at ?? Math.floor(Date.now() / 1000) + expiresIn,
+    user: user!,
   };
   localStorage.setItem(SESSION_KEY, JSON.stringify(s));
   return s;
+}
+
+/** The stored session, refreshed (and saved again) when its token is about to expire. Null = it can't be renewed. */
+async function freshStored(s: StoredSession): Promise<StoredSession | null> {
+  if (s.expires_at - 60 > Date.now() / 1000) return s;
+  const r = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({ refresh_token: s.refresh_token }),
+  });
+  if (!r.ok) return null;
+  return saveSession(await r.json());
 }
 
 async function claimIfAny(s: StoredSession) {
@@ -145,13 +170,20 @@ export default function OwnerLogin() {
       return;
     }
     try {
-      const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null") as StoredSession | null;
-      if (s?.access_token) {
-        setSignedIn(s.user?.email ?? "your account");
+      const stored = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null") as StoredSession | null;
+      if (stored?.access_token) {
+        setSignedIn(stored.user?.email ?? "your account");
         // The app sends signed-in owners with no pet here (?setup=1).
         if (new URLSearchParams(window.location.search).get("setup")) {
-          hasPets(s)
-            .then((has) => (has ? window.location.replace("/owner/") : setSetup(s)))
+          freshStored(stored)
+            .then((s) => {
+              if (!s) {
+                localStorage.removeItem(SESSION_KEY);
+                setSignedIn(null);
+                return;
+              }
+              return hasPets(s).then((has) => (has ? window.location.replace("/owner/") : setSetup(s)));
+            })
             .catch((e) => setError(e instanceof Error ? e.message : "Could not check your pets."));
         }
       }

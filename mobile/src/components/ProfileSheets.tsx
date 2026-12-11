@@ -1,4 +1,5 @@
 import { showAlert } from '../feedback';
+import { backendConfigured, signOut } from '../supabase';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
@@ -342,7 +343,14 @@ export function EditProfileSheet({
         </Pressable>
 
         <Pressable
-          onPress={() => comingWithAccounts('Logout')}
+          onPress={() =>
+            backendConfigured
+              ? showAlert('Sign out?', 'You can sign in again any time with your email.', [
+                  { text: 'Cancel', style: 'cancel' },
+                  { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
+                ])
+              : comingWithAccounts('Logout')
+          }
           style={({ pressed }) => [styles.settingCard, pressed && styles.pressedSoft]}
         >
           <View style={[styles.settingIcon, { backgroundColor: tile('#F7E7CE') }]}>

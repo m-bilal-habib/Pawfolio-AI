@@ -24,6 +24,9 @@ pick("EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABA
 pick("EXPO_PUBLIC_SUPABASE_ANON_KEY", "EXPO_PUBLIC_SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY");
 pick("EXPO_PUBLIC_DEFAULT_CLINIC_ID", "EXPO_PUBLIC_DEFAULT_CLINIC_ID", "NEXT_PUBLIC_DEFAULT_CLINIC_ID");
 pick("EXPO_PUBLIC_TZ_OFFSET", "EXPO_PUBLIC_TZ_OFFSET", "NEXT_PUBLIC_TZ_OFFSET");
+// Demo sign-in button: only when explicitly turned on. The demo password is public by design in a demo build.
+pick("EXPO_PUBLIC_ENABLE_DEMO_LOGIN", "EXPO_PUBLIC_ENABLE_DEMO_LOGIN", "NEXT_PUBLIC_ENABLE_DEMO_LOGIN");
+if (backendEnv.EXPO_PUBLIC_ENABLE_DEMO_LOGIN === "true") pick("EXPO_PUBLIC_DEMO_PASSWORD", "EXPO_PUBLIC_DEMO_PASSWORD", "DEMO_PASSWORD");
 console.log(backendEnv.EXPO_PUBLIC_SUPABASE_URL ? "Owner app: Supabase sync ON." : "Owner app: no Supabase settings, using demo data.");
 
 if (!existsSync(join(mobile, "node_modules"))) {

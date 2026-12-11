@@ -23,5 +23,13 @@ export function useVisitsRealtime(keys: QueryKey[]) {
   }, [qc, serialized]);
 }
 
-/** Safety net if the realtime connection drops: poll every 30 s in live mode. */
-export const livePoll = env.dataMode === "supabase" ? 30_000 : false;
+// Live connection state, set by useLiveSync. While it is up, changes arrive by Realtime and polling is only a slow
+// safety net; while it is down, screens poll every 30 s.
+let realtimeUp = false;
+export const setRealtimeUp = (up: boolean) => {
+  realtimeUp = up;
+};
+
+/** react-query refetchInterval for live screens. */
+export const livePoll: number | false | (() => number) =
+  env.dataMode === "supabase" ? () => (realtimeUp ? 5 * 60_000 : 30_000) : false;

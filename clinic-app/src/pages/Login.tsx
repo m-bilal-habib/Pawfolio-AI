@@ -5,6 +5,7 @@ import { useAuth } from "@/app/auth";
 import { Button, fieldClass } from "@/components/kit";
 import { PawLoader } from "@/components/PawLoader";
 import { env } from "@/lib/env";
+import { DEMO_VETS, demoLoginEnabled } from "@/lib/demo";
 import { CONFIG_HELP, getSupabase, supabaseMisconfigured } from "@/lib/supabase";
 
 const roles = {
@@ -27,6 +28,18 @@ export default function Login({ role }: { role: keyof typeof roles }) {
 
   if (enabled && loading) return <PawLoader label="Checking your session" fullScreen />;
   if (enabled && session) return <Navigate to={dest} replace />;
+
+  const tryDemo = async (email: string) => {
+    const sb = getSupabase();
+    if (!sb) return;
+    setBusy(true);
+    setError("");
+    const { error: err } = await sb.auth.signInWithPassword({ email, password: env.demoPassword });
+    if (err) {
+      setError(`Demo sign-in failed: ${err.message}`);
+      setBusy(false);
+    }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -101,6 +114,17 @@ export default function Login({ role }: { role: keyof typeof roles }) {
               {mode === "link" ? "Use a password instead" : "Email me a link instead"}
             </button>
           </form>
+        )}
+
+        {demoLoginEnabled && role === "clinic" && !sent && (
+          <div className="space-y-2 border-t pt-4">
+            <p className="text-xs text-muted-foreground">Just looking? Try Pawfolio with sample patients:</p>
+            {DEMO_VETS.map((d) => (
+              <Button key={d.email} type="button" variant="soft" disabled={busy} onClick={() => void tryDemo(d.email)} className="w-full">
+                Demo vet · {d.clinic}
+              </Button>
+            ))}
+          </div>
         )}
 
         <Link to={r.other.to} className="block text-center text-sm text-muted-foreground hover:underline">

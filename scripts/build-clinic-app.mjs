@@ -26,6 +26,9 @@ pick("VITE_LOCAL_ML_URL", "VITE_LOCAL_ML_URL", "NEXT_PUBLIC_LOCAL_ML_URL");
 pick("VITE_DEFAULT_CLINIC_NAME", "VITE_DEFAULT_CLINIC_NAME", "NEXT_PUBLIC_DEFAULT_CLINIC_NAME");
 pick("VITE_DEFAULT_CLINIC_PHONE", "VITE_DEFAULT_CLINIC_PHONE", "NEXT_PUBLIC_DEFAULT_CLINIC_PHONE");
 pick("VITE_DEFAULT_CLINIC_WHATSAPP", "VITE_DEFAULT_CLINIC_WHATSAPP", "NEXT_PUBLIC_DEFAULT_CLINIC_WHATSAPP");
+// Demo sign-in buttons: only when explicitly turned on. The demo password is public by design in a demo build.
+pick("VITE_ENABLE_DEMO_LOGIN", "VITE_ENABLE_DEMO_LOGIN", "NEXT_PUBLIC_ENABLE_DEMO_LOGIN");
+if (viteEnv.VITE_ENABLE_DEMO_LOGIN === "true") pick("VITE_DEMO_PASSWORD", "VITE_DEMO_PASSWORD", "DEMO_PASSWORD");
 viteEnv.VITE_DATA_MODE = viteEnv.VITE_SUPABASE_URL && viteEnv.VITE_SUPABASE_ANON_KEY ? "supabase" : "mock";
 console.log(viteEnv.VITE_DATA_MODE === "supabase" ? "Clinic app: Supabase sync ON." : "Clinic app: no Supabase settings, using sample data.");
 

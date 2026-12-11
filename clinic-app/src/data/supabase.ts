@@ -3,6 +3,7 @@ import { env } from "@/lib/env";
 import { addDays, localDay } from "@/lib/dates";
 import type { Tables } from "@/lib/database.types";
 import { looksLikePhone, phoneKey, shareTokenFrom } from "@/lib/phone";
+import { getActiveClinicId } from "@/lib/active-clinic";
 import { dosesForDay, hasEnded, ruleFromDraft } from "@/shared/care-engine";
 import {
   HealthEntryDraft,
@@ -169,11 +170,26 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
     if (!data.user) throw new Error("Sign in first");
     return data.user;
   };
+  /** The clinic this vet is working in now (the switcher's choice), else their first clinic. */
   const myClinic = async () => {
-    const { data } = await sb.from("clinic_members").select("clinic_id, role").limit(1).maybeSingle();
-    if (!data) throw new Error("This account is not linked to a clinic.");
-    return data as { clinic_id: string; role: string };
+    const { data, error } = await sb.from("clinic_members").select("clinic_id, role");
+    if (error) throw new Error(error.message);
+    if (!data?.length) throw new Error("This account is not linked to a clinic.");
+    const want = getActiveClinicId();
+    return (data.find((m) => m.clinic_id === want) ?? data[0]) as { clinic_id: string; role: string };
   };
+  /** Clinic-wide lists are limited to the active clinic. Null for accounts without a clinic (no filter). */
+  const activeClinicId = async () => {
+    try {
+      return (await myClinic()).clinic_id;
+    } catch {
+      return null;
+    }
+  };
+  const clinicPetIds = async (clinicId: string) =>
+    new Set<string>(
+      ok(await sb.from("pet_clinic_access").select("pet_id").eq("clinic_id", clinicId).is("revoked_at", null)).map((r: R) => r.pet_id),
+    );
   const careItems = async (petId: string): Promise<CareItem[]> => ok(await sb.from("care_items").select("*").eq("pet_id", petId)).map(care);
 
   return {
@@ -329,9 +345,12 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
     },
 
     clinicQueue: async (): Promise<QueueRow[]> => {
-      // Requests of any date, plus today's tokens.
+      // Requests of any date, plus today's tokens, for the active clinic.
+      const cid = await activeClinicId();
+      let base = sb.from("visits").select("*, pets(*)").in("status", ACTIVE);
+      if (cid) base = base.eq("clinic_id", cid);
       const rows = ok(
-        await sb.from("visits").select("*, pets(*)").in("status", ACTIVE)
+        await base
           .or(`status.eq.requested,token_day.eq.${localDay()},token_day.is.null`)
           .order("token", { ascending: true, nullsFirst: false }),
       );
@@ -367,7 +386,11 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
 
     searchPatients: async (q) => {
       const s = q.trim().replace(/[%,()*]/g, "");
-      let query = sb.from("pets").select("*").order("name").limit(30);
+      const cid = await activeClinicId();
+      let query = cid
+        ? sb.from("pets").select("*, pet_clinic_access!inner(clinic_id)").eq("pet_clinic_access.clinic_id", cid)
+            .is("pet_clinic_access.revoked_at", null).order("name").limit(30)
+        : sb.from("pets").select("*").order("name").limit(30);
       if (looksLikePhone(s)) query = query.ilike("owner_phone_digits", `%${phoneKey(s)}%`);
       else if (s) query = query.or(`name.ilike.%${s}%,owner_name.ilike.%${s}%`);
       return (ok(await query) as Tables<"pets">[]).map(pet);
@@ -441,20 +464,24 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
         sb.from("care_items").select("*").eq("active", true),
         sb.from("dose_logs").select("care_item_id, scheduled_for, status").gte("scheduled_for", `${addDays(today, -8)}T00:00:00Z`),
       ]);
+      // Only the active clinic's patients.
+      const cid = await activeClinicId();
+      const mine = cid ? await clinicPetIds(cid) : null;
+      const inClinic = (r: R) => !mine || mine.has(r.pet_id);
       const names = new Map<string, string>(ok(pets).map((p: R) => [p.id, p.name]));
       const name = (id: string) => names.get(id) ?? "Patient";
       const given = new Set(ok(logs).filter((l: R) => l.status === "given").map((l: R) => `${l.care_item_id}@${Date.parse(l.scheduled_for)}`));
 
-      const rechecks = (ok(visits).map(visit) as Visit[])
+      const rechecks = (ok(visits).filter((v: R) => inClinic(v) && (!cid || v.clinic_id === cid)).map(visit) as Visit[])
         .filter((v) => v.summary?.nextVisitOn && v.summary.nextVisitOn <= horizon)
         .map((v) => ({ petId: v.petId, petName: name(v.petId), date: v.summary!.nextVisitOn!, reason: v.reason ?? "Recheck" }))
         .sort((a, b) => a.date.localeCompare(b.date));
-      const vaccinesDue = (ok(vaccines).map(entry) as HealthEntry[])
+      const vaccinesDue = (ok(vaccines).filter(inClinic).map(entry) as HealthEntry[])
         .map((e) => ({ petId: e.petId, petName: name(e.petId), vaccine: e.title, dueOn: e.dueOn! }))
         .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
 
       const byPet = new Map<string, { expected: number; given: number }>();
-      for (const c of ok(items).map(care)) {
+      for (const c of ok(items).filter(inClinic).map(care)) {
         const row = byPet.get(c.petId) ?? { expected: 0, given: 0 };
         for (let i = 1; i <= 7; i++) {
           for (const s of dosesForDay(c, addDays(today, -i))) {
@@ -621,9 +648,12 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
 
     verifyVisit: async (visitId) => visit(ok(await sb.rpc("verify_visit", { p_visit: visitId }))),
 
-    listAwaitingVet: async () =>
-      ok(await sb.from("visits").select("*, pets(*)").eq("verification", "awaiting_vet").order("created_at", { ascending: false }))
-        .map((r: R) => ({ visit: visit(r), pet: pet(r.pets) })),
+    listAwaitingVet: async () => {
+      const cid = await activeClinicId();
+      let query = sb.from("visits").select("*, pets(*)").eq("verification", "awaiting_vet");
+      if (cid) query = query.eq("clinic_id", cid);
+      return ok(await query.order("created_at", { ascending: false })).map((r: R) => ({ visit: visit(r), pet: pet(r.pets) }));
+    },
 
     getScribeAudio: async (id) => {
       const r = ok(await sb.from("scribe_sessions").select("audio_path").eq("id", id).single());

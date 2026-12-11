@@ -4,6 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import { env } from "@/lib/env";
 import { CONFIG_HELP, getSupabase, supabaseMisconfigured } from "@/lib/supabase";
 import { PawLoader } from "@/components/PawLoader";
+import { CreateClinic } from "@/components/CreateClinic";
 import { ClinicProvider, useClinicMembership } from "./clinic-context";
 
 interface AuthValue {
@@ -58,15 +59,9 @@ export function RequireAuth({ role }: { role: "owner" | "clinic" }) {
   }
   if (role === "clinic") {
     if (membership.error) return <Notice title="Could not load your clinic" body={(membership.error as Error).message} onSignOut={signOut} />;
-    if (!membership.data) {
-      return (
-        <Notice
-          title="This account is not linked to a clinic"
-          body={`Ask your clinic admin to add ${session.user.email}. Pet owners sign in at the owner login.`}
-          onSignOut={signOut}
-        />
-      );
-    }
+    // No clinic yet: start one (or, for a pet owner, go to the owner app). Staff joining an existing clinic
+    // are still added by that clinic's admin.
+    if (!membership.data) return <CreateClinic onSignOut={() => void signOut()} />;
     return <ClinicProvider value={membership.data}><Outlet /></ClinicProvider>;
   }
   return <Outlet />;

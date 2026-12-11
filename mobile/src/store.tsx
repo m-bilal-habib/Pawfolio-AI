@@ -3,7 +3,11 @@ import { addDays, diffDays, fromISO, isoFromToday, minutesToTime, nowTimeLabel, 
 import { Pressable, Text, View } from 'react-native';
 import { useToast } from './feedback';
 import type { ActivityTypeId, ScheduleEvent, ScheduleReminder } from './components/ScheduleModals';
-import { ApiError, backendConfigured, freshSession, goToLogin, isUuid, live, loadDoseLog, loadLive, loadNotifications, type ServerNotification, newId, parseDoseId } from './backend';
+import { supabase } from './supabase';
+import { useOwnerRealtime } from './useOwnerRealtime';
+import { useProfile } from './profile';
+import { SignInScreen, WelcomeScreen } from './components/AuthScreens';
+import { ApiError, backendConfigured, type ClinicRef, freshSession, goToLogin, isUuid, live, loadDoseLog, loadLive, loadNotifications, type ServerNotification, newId, parseDoseId } from './backend';
 
 // =====================================================================
 //  PAWFOLIO DATA STORE (made-up demo data, lives in memory)
@@ -431,10 +435,11 @@ export function slotsFor(dateISO: string, visits: Visit[]): Slot[] {
 // ---------------------------------------------------------- the store hook
 function useBuildData() {
   const toast = useToast();
-  const [pets, setPets] = useState<Pet[]>(seedPets);
-  const [activePetId, setActivePetId] = useState('bruno');
-  const [tasks, setTasks] = useState<RoutineTask[]>(seedTasks);
+  const [pets, setPets] = useState<Pet[]>(() => (backendConfigured ? [] : seedPets()));
+  const [activePetId, setActivePetId] = useState(backendConfigured ? '' : 'bruno');
+  const [tasks, setTasks] = useState<RoutineTask[]>(() => (backendConfigured ? [] : seedTasks()));
   const [completedMap, setCompletedMap] = useState<Record<string, boolean>>(() => {
+    if (backendConfigured) return {};
     const map: Record<string, boolean> = {};
     const t = seedTasks();
     for (let n = 1; n <= 6; n++) {
@@ -444,6 +449,7 @@ function useBuildData() {
     return map;
   });
   const [doseLog, setDoseLog] = useState<Record<string, { value: 'given' | 'skipped'; at: string; ts: number }>>(() => {
+    if (backendConfigured) return {};
     const log: Record<string, { value: 'given' | 'skipped'; at: string; ts: number }> = {};
     for (let n = 1; n <= 3; n++) {
       const date = addDays(startOfToday(), -n);
@@ -455,6 +461,7 @@ function useBuildData() {
     return log;
   });
   const [events, setEvents] = useState<(ScheduleEvent & { visitId?: string })[]>(() => {
+    if (backendConfigured) return [];
     const dt = addDays(startOfToday(), 1);
     return [{
       id: 'ev-seed1', type: 'vet_visit', petId: 'bruno', dateLabel: fmtWeekday(dt), dateKey: toISO(dt), time: '5:00 PM',
@@ -462,18 +469,21 @@ function useBuildData() {
     }];
   });
   const [reminders, setReminders] = useState<(ScheduleReminder & { visitId?: string })[]>([]);
-  const [visits, setVisits] = useState<Visit[]>(seedVisits);
-  const [vaccines, setVaccines] = useState<Vaccine[]>(seedVaccines);
-  const [documents, setDocuments] = useState<DocumentItem[]>(seedDocs);
-  const [notes, setNotes] = useState<QuickNote[]>(() => [
+  const [visits, setVisits] = useState<Visit[]>(() => (backendConfigured ? [] : seedVisits()));
+  const [vaccines, setVaccines] = useState<Vaccine[]>(() => (backendConfigured ? [] : seedVaccines()));
+  const [documents, setDocuments] = useState<DocumentItem[]>(() => (backendConfigured ? [] : seedDocs()));
+  const [notes, setNotes] = useState<QuickNote[]>(() => backendConfigured ? [] : [
     { id: 'qn1', petId: 'bruno', ts: Date.now() - 1.2 * dayMs, text: 'Scratching less today. Ate well.', chips: ['Normal appetite', 'Less scratching'], photoUri: null, voice: null },
   ]);
   const [checkups, setCheckups] = useState<Checkup[]>([]);
-  const [checklist, setChecklist] = useState<ChecklistItem[]>(seedChecklist);
-  const [members, setMembers] = useState<Member[]>(seedMembers);
+  const [checklist, setChecklist] = useState<ChecklistItem[]>(() => (backendConfigured ? [] : seedChecklist()));
+  const [members, setMembers] = useState<Member[]>(() => (backendConfigured ? [] : seedMembers()));
   const [shareLinks, setShareLinks] = useState<ShareLink[]>([]);
-  const [messages, setMessages] = useState<ChatMessage[]>(seedMessages);
-  const [notifications, setNotifications] = useState<AppNotification[]>(seedNotifications);
+  // Real clinics (live mode): all the owner deals with, and per pet the ones it can be booked at (recent first).
+  const [clinics, setClinics] = useState<ClinicRef[]>([]);
+  const [petClinics, setPetClinics] = useState<Record<string, string[]>>({});
+  const [messages, setMessages] = useState<ChatMessage[]>(() => (backendConfigured ? [] : seedMessages()));
+  const [notifications, setNotifications] = useState<AppNotification[]>(() => (backendConfigured ? [] : seedNotifications()));
   const [settings, setSettings] = useState<Settings>(seedSettings);
 
   const todayISO = toISO(startOfToday());
@@ -483,6 +493,9 @@ function useBuildData() {
   // 'live' = signed-in owner with pets. 'live-empty' = signed in but no pets yet (demo shows until the first pet is added).
   const [ready, setReady] = useState(!backendConfigured);
   const [loadError, setLoadError] = useState(false);
+  // Who is using the app. 'checking' until the stored session is read; 'needs-pet' = a real account with no pet yet.
+  const [auth, setAuth] = useState<'checking' | 'signed-out' | 'needs-pet' | 'in'>(backendConfigured ? 'checking' : 'in');
+  const { profile, setProfile } = useProfile();
   const [liveMode, setLiveMode] = useState<'demo' | 'live' | 'live-empty'>('demo');
   const liveRef = useRef<{ userId: string; name: string; clinicId: string | null } | null>(null);
   const [hidden, setHidden] = useState<string[]>([]); // things an owner cannot delete server-side, hidden on this device
@@ -506,25 +519,26 @@ function useBuildData() {
         setLoadError(false);
         const s = await freshSession();
         if (!s) {
-          if (typeof window !== 'undefined') goToLogin();
-          else setReady(true);
+          setAuth('signed-out');
           return;
         }
         const data = await loadLive(todayISO);
         const log = await loadDoseLog();
         const serverNotes = await loadNotifications();
-        const name = (s.user.email ?? 'You').split('@')[0];
+        const name = s.user.name?.split(' ')[0] || (s.user.email ?? 'You').split('@')[0];
         liveRef.current = { userId: data.userId, name, clinicId: data.clinic?.id ?? null };
-        if (data.clinic) {
-          CLINIC.name = data.clinic.name;
-          if (data.clinic.phone) CLINIC.phone = data.clinic.phone;
-          CLINIC.address = '';
-          CLINIC.hours = 'Please call the clinic for opening hours';
-        }
+        // The clinic shown everywhere is the real one; nothing from the sample clinic is kept.
+        CLINIC.name = data.clinic?.name ?? 'Your clinic';
+        CLINIC.phone = data.clinic?.phone ?? '';
+        CLINIC.address = '';
+        CLINIC.hours = 'Please call the clinic for opening hours';
+        CLINIC.vets = [`${CLINIC.name} team`];
+        setProfile({ ...profile, name, email: s.user.email ?? '' });
         if (data.pets.length === 0) {
-          // A real account never shows sample data. The sign-in page lets the owner add their first pet.
-          if (typeof window !== 'undefined') window.location.replace('/owner-login?setup=1');
-          else setReady(true);
+          // A real account never shows sample data: it adds its first pet or claims one from the clinic.
+          setLiveMode('live-empty');
+          setAuth('needs-pet');
+          setReady(true);
           return;
         }
         let saved: Record<string, any> = {};
@@ -541,6 +555,8 @@ function useBuildData() {
         setVaccines(data.vaccines.filter((v) => !hid.includes(v.id)));
         setDocuments(data.documents.filter((d) => !hid.includes(d.id)));
         setShareLinks(data.shareLinks.filter((l) => !hid.includes(l.id)));
+        setClinics(data.clinics);
+        setPetClinics(data.petClinics);
         setDoseLog(log);
         setTasks(saved.tasks ?? []);
         setCompletedMap(saved.completedMap ?? {});
@@ -554,6 +570,7 @@ function useBuildData() {
         setNotifications(mergeServerNotifications(saved.notifications ?? [], serverNotes, hid));
         setSettings(saved.settings ?? seedSettings());
         setLiveMode('live');
+        setAuth('in');
         setReady(true);
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) return goToLogin();
@@ -587,26 +604,46 @@ function useBuildData() {
       setVaccines(data.vaccines.filter((v) => !hid.includes(v.id)));
       setDocuments(data.documents.filter((d) => !hid.includes(d.id)));
       setShareLinks(data.shareLinks.filter((l) => !hid.includes(l.id)));
+      setClinics(data.clinics);
+      setPetClinics(data.petClinics);
       setDoseLog(log);
       setNotifications((prev) => mergeServerNotifications(prev, serverNotes, hid));
     } catch {
       // A missed refresh is harmless; the next one tries again.
     }
   }, [todayISO]);
+  // Live updates (web and Expo Go): Realtime + foreground resync, replacing the old 30-second web-only polling.
+  // While the owner has no pet yet (Welcome screen) a change reloads the account, so a pet added or claimed on
+  // another device opens the app here too.
+  const liveUserId = (liveMode === 'live' || auth === 'needs-pet') && liveRef.current ? liveRef.current.userId : null;
+  useOwnerRealtime(liveUserId, () => void (auth === 'needs-pet' ? loadBackend() : refreshLive()));
+  // Sign-in state drives everything: signed in -> load this account's data; signed out -> clear it and show sign-in.
+  const loadedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (liveMode !== 'live' || typeof document === 'undefined') return;
-    const tick = () => {
-      if (document.visibilityState === 'visible') void refreshLive();
-    };
-    const timer = setInterval(tick, 30000);
-    document.addEventListener('visibilitychange', tick);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', tick);
-    };
-  }, [liveMode, refreshLive]);
-  useEffect(() => {
-    if (backendConfigured) void loadBackend();
+    if (!supabase) return;
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!session) {
+        loadedFor.current = null;
+        liveRef.current = null;
+        setPets([]);
+        setVisits([]);
+        setVaccines([]);
+        setDocuments([]);
+        setShareLinks([]);
+        setNotifications([]);
+        setDoseLog({});
+        setLiveMode('demo');
+        setReady(false);
+        setAuth('signed-out');
+        return;
+      }
+      if (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED' || loadedFor.current === session.user.id) return;
+      loadedFor.current = session.user.id;
+      setAuth('checking');
+      // Never call Supabase inside this callback (it can deadlock): load on the next tick.
+      setTimeout(() => void loadBackend(), 0);
+    });
+    return () => data.subscription.unsubscribe();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Things the database has no table for yet (routine, notes, chat, household, settings) are kept per account on this device.
@@ -654,7 +691,7 @@ function useBuildData() {
       const me = liveRef.current;
       const saving = live.addPet(me.userId, me.name, id, p);
       if (liveMode === 'live-empty') {
-        // first real pet: save it, then swap the sample data for the account's data
+        // first real pet: save it, then load the account
         saving.then(() => loadBackend(id)).catch((e) => syncFail(e, 'the new pet'));
         return id;
       }
@@ -809,19 +846,24 @@ function useBuildData() {
       .filter((v) => (petId === 'all' || v.petId === petId) && ['upcoming', 'checked_in', 'in_room'].includes(v.status))
       .sort((a, b) => (a.dateISO + a.time).localeCompare(b.dateISO + b.time))[0];
 
-  const bookVisit = (input: { petId: string; dateISO: string; time: string; reason: string; reasonId: string; note?: string; ahead: number }) => {
+  /** Clinics this pet can be booked at (live mode), most relevant first. Empty in sample-data mode. */
+  const clinicsForPet = (petId: string): ClinicRef[] =>
+    (petClinics[petId] ?? []).map((cid) => clinics.find((c) => c.id === cid)).filter((c): c is ClinicRef => Boolean(c));
+
+  const bookVisit = (input: { petId: string; dateISO: string; time: string; reason: string; reasonId: string; note?: string; ahead: number; clinicId?: string }) => {
     const pet = petById(input.petId);
     const isLive = liveMode === 'live';
+    const chosen = isLive ? clinics.find((c) => c.id === (input.clinicId ?? liveRef.current?.clinicId)) : undefined;
     const id = isLive ? newId() : uid('v');
     const token = isLive ? undefined : `A-${String(10 + Math.floor(Math.random() * 80)).padStart(2, '0')}`;
-    const vet = isLive ? `${CLINIC.name} team` : CLINIC.vets[hash(input.dateISO + input.time) % CLINIC.vets.length];
+    const vet = isLive ? `${chosen?.name ?? CLINIC.name} team` : CLINIC.vets[hash(input.dateISO + input.time) % CLINIC.vets.length];
     const visit: Visit = {
       id, petId: input.petId, dateISO: input.dateISO, time: input.time, reason: input.reason, reasonId: input.reasonId,
       vet, status: 'upcoming', token, queueAhead: isLive ? undefined : input.ahead, bookedBy: 'owner', note: input.note, pending: isLive || undefined,
     };
     setVisits((p) => [visit, ...p]);
     if (isLive) {
-      const clinicId = liveRef.current?.clinicId;
+      const clinicId = chosen?.id ?? liveRef.current?.clinicId;
       if (clinicId) sync(live.bookVisit(clinicId, { id, petId: input.petId, dateISO: input.dateISO, time: input.time, reason: input.reason, note: input.note }).then(() => refreshLive()), 'the visit request');
       else toast('No clinic is set up for this account yet, so the visit was not sent.');
     }
@@ -1022,14 +1064,18 @@ function useBuildData() {
     tasks, completedMap, tasksOn, toggleTask, addTask, updateTask, removeTask,
     events, setEvents, addEvent, reminders, setReminders, addReminder, setCompletedMap,
     streakFor, bestStreak, earnedBadges, dayDone,
-    visits, nextVisitFor, bookVisit, cancelVisit, rescheduleVisit, checkIn, advanceQueue, addSummaryToSchedule, summaryInSchedule,
+    visits, nextVisitFor, bookVisit, clinics, clinicsForPet, cancelVisit, rescheduleVisit, checkIn, advanceQueue, addSummaryToSchedule, summaryInSchedule,
     vaccines, addVaccine, removeVaccine, documents, addDocument, updateDocument, removeDocument,
     notes, addNote, removeNote, checkups, saveCheckup, checklist, toggleChecklist,
     members, addMember, updateMember, removeMember, makePrimary, shareLinks, createShareLink, revokeShareLink,
     messages, sendMessage,
     notifications, notify, markRead, markAllRead, clearNotification, unreadCount,
     settings, updateSettings, updateNotif, updatePrivacy,
-    ready, liveMode, loadError, retryLoad: () => void loadBackend(),
+    ready, liveMode, loadError, retryLoad: () => void loadBackend(), auth,
+    claimPetCode: async (code: string) => {
+      await live.claimPet(code);
+      await loadBackend();
+    },
   };
 }
 
@@ -1038,6 +1084,8 @@ const DataContext = createContext<DataValue | null>(null);
 
 export function DataProvider({ children }: { children: ReactNode }) {
   const value = useBuildData();
+  if (value.auth === 'signed-out') return <SignInScreen />;
+  if (value.auth === 'needs-pet') return <WelcomeScreen addPet={value.addPet} claimCode={value.claimPetCode} />;
   if (!value.ready) {
     return value.loadError ? (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 14, backgroundColor: '#FAF7F0' }}>
