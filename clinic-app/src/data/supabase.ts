@@ -12,6 +12,7 @@ import {
   type CalendarEvent,
   type CareItem,
   type CitedAnswer,
+  type Doctor,
   type DoseLog,
   type HealthEntry,
   type Pet,
@@ -57,6 +58,8 @@ const pet = (r: PetRow): Pet => ({
   dobIsApprox: r.dob_is_approx ?? undefined,
   allergiesReviewedAt: orUndef(r.allergies_reviewed_at),
   identitySource: (r.identity_source as Pet["identitySource"] | null) ?? undefined,
+  lastVisitOn: orUndef(r.last_visit_on),
+  lastDoctorName: orUndef(r.last_doctor_name),
 });
 
 const visit = (r: Tables<"visits"> & { verification?: string | null; soap?: unknown; suggested_for?: string | null; decision_reason?: string | null }): Visit => ({
@@ -74,6 +77,8 @@ const visit = (r: Tables<"visits"> & { verification?: string | null; soap?: unkn
   summary: (r.summary as Visit["summary"] | null) ?? undefined,
   verification: (r.verification as Visit["verification"] | null) ?? undefined,
   soap: (r.soap as Visit["soap"] | null) ?? undefined,
+  doctorId: orUndef(r.doctor_id),
+  examinedByName: orUndef(r.examined_by_name),
   createdAt: r.created_at,
 });
 
@@ -114,6 +119,8 @@ const dose = (r: R): DoseLog => ({
   loggedAt: r.logged_at,
 });
 
+const doctor = (r: R): Doctor => ({ id: r.id, clinicId: r.clinic_id, name: r.name, active: r.active !== false });
+
 const scribe = (r: R): ScribeSession => {
   const parse = (v: unknown) => {
     const p = v ? ScribeSoapDraft.safeParse(v) : null;
@@ -130,6 +137,8 @@ const scribe = (r: R): ScribeSession => {
     draft: parse(r.draft),
     draftEdited: parse(r.draft_edited),
     error: orUndef(r.error),
+    doctorId: orUndef(r.doctor_id),
+    examinedByName: orUndef(r.examined_by_name),
     createdAt: r.created_at,
     updatedAt: orUndef(r.updated_at),
   };
@@ -500,7 +509,7 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
       return { rechecks, vaccinesDue, adherence };
     },
 
-    createScribeSession: async ({ audio, durationSec, petId, visitId, visitDate }) => {
+    createScribeSession: async ({ audio, durationSec, petId, visitId, visitDate, doctorId }) => {
       const clinic = await myClinic();
       // Storage first: never send audio inside a JSON body.
       const path = `${clinic.clinic_id}/scribe/${crypto.randomUUID()}.wav`;
@@ -515,6 +524,7 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
           mime_type: "audio/wav",
           duration_sec: durationSec,
           visit_date: visitDate ?? localDay(),
+          doctor_id: doctorId ?? null,
         }).select("*").single(),
       );
       try {
@@ -540,10 +550,33 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
       return ok(await q.order("created_at", { ascending: false }).limit(20)).map(scribe);
     },
 
-    saveScribeEdits: async (id, edited, petId) => {
+    saveScribeEdits: async (id, edited, petId, doctorId) => {
       const patch: Record<string, unknown> = { draft_edited: edited };
       if (petId !== undefined) patch.pet_id = petId;
+      if (doctorId !== undefined) patch.doctor_id = doctorId;
       ok(await sb.from("scribe_sessions").update(patch).eq("id", id).select("id"));
+    },
+
+    listDoctors: async () => {
+      const cid = await activeClinicId();
+      if (!cid) return [];
+      return ok(await sb.from("clinic_doctors").select("*").eq("clinic_id", cid).eq("active", true).order("name")).map(doctor);
+    },
+
+    addDoctor: async (name) => {
+      const clinic = await myClinic();
+      return doctor(ok(await sb.rpc("ensure_clinic_doctor", { p_clinic: clinic.clinic_id, p_name: name })));
+    },
+
+    setVisitDoctor: async (visitId, doctorId) => {
+      ok(await sb.from("visits").update({ doctor_id: doctorId }).eq("id", visitId).select("id"));
+    },
+
+    doctorPetIds: async (doctorId) => {
+      const cid = await activeClinicId();
+      let q = sb.from("visits").select("pet_id").eq("doctor_id", doctorId);
+      if (cid) q = q.eq("clinic_id", cid);
+      return [...new Set<string>(ok(await q).map((r: { pet_id: string }) => r.pet_id))];
     },
 
     retryScribeSession: async (id) => {

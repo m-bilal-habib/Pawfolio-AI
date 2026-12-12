@@ -17,6 +17,9 @@ export interface ScribeSession {
   /** The vet's working copy. Stage B saves this, not the raw draft. */
   draftEdited?: ScribeSoapDraft;
   error?: string;
+  /** The doctor profile chosen for this recording (the doctor on duty, or the one heard in it). */
+  doctorId?: string;
+  examinedByName?: string;
   createdAt: string;
   /** Last change. A "processing" session that stops changing was cut off by the server. */
   updatedAt?: string;

@@ -7,7 +7,7 @@ import { shadow } from '../pawfolio';
 import { useProfile } from '../profile';
 import { fmtFull, startOfToday } from '../dates';
 import { useData } from '../store';
-import { backendConfigured } from '../supabase';
+import { backendConfigured, signOut } from '../supabase';
 import { Palette, ThemeMode, useStyles, useTheme } from '../theme';
 import { FadeIn } from './FadeIn';
 import { ModalScreen } from './ModalScreen';
@@ -185,6 +185,26 @@ export function ProfileView({ onClose }: { onClose: () => void }) {
             <ListRow emoji="ℹ️" tint="#DFEBE8" title="About Pawfolio" subtitle="Version 1.3.0 · demo build" onPress={() => setSheet('about')} last />
           </Card>
         </FadeIn>
+
+        {backendConfigured && (
+          <FadeIn delay={170}>
+            <Card style={styles.group}>
+              <ListRow
+                emoji="🚪"
+                tint="#F3E8DA"
+                title="Sign out / Switch account"
+                subtitle={profile.email ? `Signed in as ${profile.email}` : 'Sign in with another email'}
+                onPress={() =>
+                  showAlert('Sign out?', 'You can sign in again any time, with this or another email.', [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
+                  ])
+                }
+                last
+              />
+            </Card>
+          </FadeIn>
+        )}
 
         <FadeIn delay={180}>
           <Card style={[styles.group, { borderWidth: 1.5, borderColor: colors.terracotta }]}>

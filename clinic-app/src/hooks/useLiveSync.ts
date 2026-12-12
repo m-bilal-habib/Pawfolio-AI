@@ -20,6 +20,7 @@ const WATCH: Record<string, string[]> = {
   scribe_sessions: ["scribe", "scribe-sessions"],
   documents: ["timeline", "snapshot"],
   pet_clinic_access: ["patients", "pets", "picker", "snapshot"],
+  clinic_doctors: ["doctors"],
 };
 
 export function useLiveSync() {

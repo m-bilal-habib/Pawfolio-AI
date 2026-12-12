@@ -12,6 +12,7 @@ import { formatDay } from "@/lib/dates";
 import { env } from "@/lib/env";
 import { toInternational } from "@/lib/phone";
 import type { ScribeSession } from "@/shared/scribe";
+import { visitNumberOf } from "@/shared/visit-history";
 
 /** Shown once a recording has been saved. Read-only, with the WhatsApp handoff to the owner. */
 export function ScribeSaved({ session }: { session: ScribeSession }) {
@@ -28,7 +29,7 @@ export function ScribeSaved({ session }: { session: ScribeSession }) {
   // Same read the patient hub uses, so the care plan and vaccines of this visit are on the printed summary.
   const { data: profile } = useQuery({ queryKey: ["snapshot", session.petId, "hub"], queryFn: () => data.patientProfile(session.petId!), enabled: !!session.petId });
   const docInput = useMemo<VisitDocInput | null>(
-    () => (visit && pet && profile ? { audience: "clinic", clinic: { name: clinicName, phone: env.clinicPhone || undefined }, pet: profile.pet, visit, care: profile.care, vaccines: profile.vaccines } : null),
+    () => (visit && pet && profile ? { audience: "clinic", clinic: { name: clinicName, phone: env.clinicPhone || undefined }, pet: profile.pet, visit, care: profile.care, vaccines: profile.vaccines, visitNumber: visitNumberOf(profile.visits, visit.id) } : null),
     [visit, pet, profile, clinicName],
   );
 
@@ -45,6 +46,7 @@ export function ScribeSaved({ session }: { session: ScribeSession }) {
         <div className="mx-auto grid size-12 place-items-center rounded-full bg-sage-soft/40 text-sage-deep"><Check className="size-6" /></div>
         <h1 className="text-lg font-semibold">Saved to {pet.name}'s record</h1>
         <div className="flex justify-center"><Pill tone={awaiting ? "tan" : "sage"}>{awaiting ? "Clinic (awaiting vet)" : "Clinic-verified"}</Pill></div>
+        {visit.examinedByName && <p className="text-sm font-medium">Examined by {visit.examinedByName}</p>}
         {visit.summary?.nextVisitOn && <p className="text-sm text-muted-foreground">Follow-up on {formatDay(visit.summary.nextVisitOn)}</p>}
         <p className="text-sm text-muted-foreground">
           {pet.ownerLinked ? "The owner sees the summary in the Pawfolio app." : "Send the summary to the owner on WhatsApp."}

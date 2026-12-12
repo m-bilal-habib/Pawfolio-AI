@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Mic, Pause, Play, Square, Upload } from "lucide-react";
 import { useData } from "@/app/providers";
+import { useDoctor } from "@/app/doctor-context";
 import { Button, Card, Pill } from "@/components/kit";
 import { useRecorder } from "@/hooks/useRecorder";
 import { fileToWav16k } from "@/lib/audio";
@@ -30,6 +31,7 @@ const statusText: Record<ScribeStatus, string> = {
 
 export default function Scribe() {
   const data = useData();
+  const { doctor } = useDoctor();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const petId = params.get("pet") ?? undefined;
@@ -43,7 +45,7 @@ export default function Scribe() {
 
   const send = useMutation({
     mutationFn: async (input: { wav: Blob; seconds: number }) =>
-      data.createScribeSession({ audio: input.wav, durationSec: input.seconds, petId, visitId }),
+      data.createScribeSession({ audio: input.wav, durationSec: input.seconds, petId, visitId, doctorId: doctor?.id }),
     onSuccess: (s) => navigate(`/clinic/scribe/${s.id}`),
     onError: (e) => setError((e as Error).message),
   });

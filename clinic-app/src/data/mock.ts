@@ -6,6 +6,7 @@ import type {
   CalendarEvent,
   CareItem,
   CitedAnswer,
+  Doctor,
   DoseLog,
   HealthEntry,
   NewPatientInput,
@@ -15,6 +16,7 @@ import type {
   WeightPoint,
 } from "@/shared/schemas";
 import { ScribeSoapDraft, type ScribeSession } from "@/shared/scribe";
+import { doctorDisplayName, doctorKey } from "@/shared/doctors";
 import type { DataClient, QueueRow } from "./client";
 
 const CLINIC_ID = "clinic-1";
@@ -110,6 +112,8 @@ export function createMockClient(): DataClient {
   ];
 
   const scribeSessions: ScribeSession[] = [];
+  // Demo mode only (no backend): doctor profiles kept in memory.
+  const doctors: Doctor[] = [];
   const logs: DoseLog[] = [];
   let seq = 100;
   // Seed two past days of dose history (one skipped) so adherence has data.
@@ -155,8 +159,10 @@ export function createMockClient(): DataClient {
 
     createHandoff: async () => null,
 
-    createScribeSession: async ({ durationSec, petId, visitId, visitDate }) => {
+    createScribeSession: async ({ durationSec, petId, visitId, visitDate, doctorId }) => {
       const s: ScribeSession = {
+        doctorId,
+        examinedByName: doctors.find((d) => d.id === doctorId)?.name,
         id: `scribe-${++seq}`,
         status: "processing",
         petId,
@@ -177,10 +183,14 @@ export function createMockClient(): DataClient {
       return s ? { ...s } : null;
     },
     listScribeSessions: async () => scribeSessions.map((s) => ({ ...s })),
-    saveScribeEdits: async (id, edited, petId) => {
+    saveScribeEdits: async (id, edited, petId, doctorId) => {
       const s = scribeSessions.find((x) => x.id === id);
       if (!s) return;
       s.draftEdited = edited;
+      if (doctorId !== undefined) {
+        s.doctorId = doctorId ?? undefined;
+        s.examinedByName = doctors.find((d) => d.id === doctorId)?.name;
+      }
       if (petId !== undefined) s.petId = petId ?? undefined;
     },
     patientProfile: async (petId) => {
@@ -547,6 +557,24 @@ export function createMockClient(): DataClient {
       v.decisionReason = note?.trim() || undefined;
       return v;
     },
+
+    listDoctors: async () => doctors.filter((d) => d.active).sort((a, b) => a.name.localeCompare(b.name)),
+    addDoctor: async (name) => {
+      const display = doctorDisplayName(name);
+      if (!doctorKey(display) || display.length > 60) throw new Error("Enter the doctor's name (2 to 60 characters)");
+      const found = doctors.find((d) => doctorKey(d.name) === doctorKey(display));
+      if (found) return Object.assign(found, { active: true });
+      const d: Doctor = { id: `doctor-${++seq}`, clinicId: "clinic-1", name: display, active: true };
+      doctors.push(d);
+      return d;
+    },
+    setVisitDoctor: async (visitId, doctorId) => {
+      const v = visits.find((x) => x.id === visitId);
+      if (!v) throw new Error("Visit not found");
+      v.doctorId = doctorId ?? undefined;
+      v.examinedByName = doctors.find((d) => d.id === doctorId)?.name;
+    },
+    doctorPetIds: async (doctorId) => [...new Set(visits.filter((v) => v.doctorId === doctorId).map((v) => v.petId))],
 
     preVisitInfo: async (petId) => ({
       pet: petOf(petId),

@@ -46,6 +46,10 @@ export const Visit = z.object({
   soap: z.object({ subjective: z.string(), objective: z.string(), assessment: z.string(), plan: z.string() }).optional(),
   /** "awaiting_vet" until a vet verifies a staff-saved visit. */
   verification: z.enum(["verified", "awaiting_vet"]).optional(),
+  /** The clinic's doctor profile who examined the pet (one clinic login, many doctors). */
+  doctorId: Id.optional(),
+  /** "Dr. Salim": copied from the doctor profile by the database. */
+  examinedByName: z.string().optional(),
   createdAt: IsoDateTime,
 });
 export type Visit = z.infer<typeof Visit>;

@@ -14,7 +14,8 @@ import { diffDays, fmtShort, fromISO, relativeDay, startOfToday, timeToMinutes }
 import { useToast } from '../feedback';
 import { shadow, TrustLabel } from '../pawfolio';
 import { useProfile } from '../profile';
-import { Pet, useData } from '../store';
+import { CLINIC, Pet, useData } from '../store';
+import { SuggestedTimeCard } from '../components/SuggestedTimeCard';
 import { useIsDemo } from '../supabase';
 import { Palette, useStyles, useTheme } from '../theme';
 
@@ -52,6 +53,8 @@ export default function TodayScreen() {
     );
   }
 
+  const suggested = data.visits.filter((v) => v.suggestion && v.status === 'upcoming');
+  const clinicNameOf = (id?: string) => data.clinics.find((c) => c.id === id)?.name ?? CLINIC.name;
   const allDoses = dosesFor(pet.id).filter((d) => !d.startISO || d.startISO <= todayISO);
   const logged = (id: string) => doseLog[doseKey(id)];
   const pending = allDoses.filter((d) => !logged(d.id));
@@ -109,7 +112,7 @@ export default function TodayScreen() {
               {profile.photoUri ? <Image source={{ uri: profile.photoUri }} style={styles.avatarPhoto} /> : <Text style={styles.avatarEmoji}>{profile.avatarEmoji}</Text>}
             </Pressable>
             <View style={styles.headerText}>
-              <Text style={styles.hello}>Hello {profile.name}! 👋</Text>
+              <Text style={styles.hello}>Hello {profile.name.split(' ')[0] || 'there'}! 👋</Text>
               <Text style={styles.subtitle}>{subtitle}</Text>
               {isDemo && <Text style={styles.demoTag}>Demo account · sample data</Text>}
             </View>
@@ -140,6 +143,13 @@ export default function TodayScreen() {
             </Pressable>
           </ScrollView>
         </FadeIn>
+
+        {/* ---------- The clinic suggested another time (any pet): accept in one tap ---------- */}
+        {suggested.map((v) => (
+          <FadeIn key={`sug-${v.id}-${v.suggestion?.iso}`} delay={110}>
+            <SuggestedTimeCard visit={v} petName={pets.find((p) => p.id === v.petId)?.name ?? 'Your pet'} clinicName={clinicNameOf(v.clinicId)} />
+          </FadeIn>
+        ))}
 
         {/* ---------- Main card ---------- */}
         <FadeIn key={`${pet.id}-${hero}-${nextDose?.id ?? nextTask?.id ?? ''}`} delay={140}>

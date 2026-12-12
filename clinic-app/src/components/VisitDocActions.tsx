@@ -2,10 +2,11 @@ import { useMemo, useState } from "react";
 import { Download, Eye, Printer, X } from "lucide-react";
 import { Button } from "@/components/kit";
 import { printHtml } from "@/lib/print";
+import { isChunkLoadError, reloadOnce } from "@/lib/lazy-retry";
 import { buildVisitDocument, type VisitDocInput } from "@/shared/visit-document";
 
 /**
- * Preview, Download (a real PDF) and, for the clinic, Print, for one visit's summary.
+ * Preview, Download SOAP PDF (a real, text-based SOAP & Prescription PDF) and, for the clinic, Print, for one visit.
  * The owner gets Preview and Download only; printing stays a clinic action.
  */
 export function VisitDocActions({ input, allowPrint = false, className }: { input: VisitDocInput; allowPrint?: boolean; className?: string }) {
@@ -18,12 +19,12 @@ export function VisitDocActions({ input, allowPrint = false, className }: { inpu
     setBusy(true);
     setError(undefined);
     try {
-      // Loaded on demand: the PDF engine is large and only needed here.
-      const { saveVisitPdf } = await import("@/lib/pdf");
-      await saveVisitPdf(doc);
+      // Loaded on demand (the PDF engine is only needed here). A stale file after a deploy is retried by a reload.
+      const [{ downloadSoapPdf }, { buildSoapPdfModel }] = await Promise.all([import("@/lib/soap-pdf"), import("@/shared/soap-pdf")]);
+      downloadSoapPdf(buildSoapPdfModel(input));
     } catch (e) {
-      const m = (e as Error).message;
-      setError(/npm install|Failed to (fetch|resolve)|dynamically imported/i.test(m) ? allowPrint ? "The PDF tool is not installed yet. Use Print and choose Save as PDF." : "PDF download is not available yet. Please try again later." : "Could not make the PDF. Please try again.");
+      if (isChunkLoadError(e) && reloadOnce()) return;
+      setError(allowPrint ? "Could not make the PDF. Try again, or use Print and choose Save as PDF." : "Could not make the PDF. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -33,7 +34,7 @@ export function VisitDocActions({ input, allowPrint = false, className }: { inpu
     <div className={className}>
       <div className="flex flex-wrap gap-2">
         <Button variant="soft" onClick={() => setPreview(true)}><Eye className="size-4" /> Preview</Button>
-        <Button variant="soft" loading={busy} onClick={download}><Download className="size-4" /> Download PDF</Button>
+        <Button variant="soft" loading={busy} onClick={download}><Download className="size-4" /> Download SOAP PDF</Button>
         {allowPrint && <Button variant="soft" onClick={() => printHtml(doc.html)}><Printer className="size-4" /> Print</Button>}
       </div>
       {error && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}

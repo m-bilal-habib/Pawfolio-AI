@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Pet } from '../store';
+import { validateOwnerContact, type OwnerContactErrors, type OwnerContactInput } from '../visitDetails';
 import { demoLoginEnabled, sendEmailCode, signInAsDemoOwner, signInWithPassword, signOut, signUpWithPassword, verifyEmailCode } from '../supabase';
 import { Palette, useStyles, useTheme } from '../theme';
 
 // =====================================================================
 //  Sign-in and first-pet screens. Shown by the data store before the app itself:
-//  signed out -> SignInScreen; signed in with no pet -> WelcomeScreen. Same code on the web and in Expo Go.
+//  signed out -> SignInScreen; no contact details yet -> ContactScreen; no pet -> WelcomeScreen. Web and Expo Go.
 // =====================================================================
 
 type Mode = 'password' | 'code';
@@ -191,6 +192,60 @@ export function WelcomeScreen({
   );
 }
 
+/**
+ * First step after sign-in: the owner's own contact details. The clinic sees the name and phone on every pet this
+ * account owns, so they can call or WhatsApp about a visit. Saved to the account and copied onto the pets by the server.
+ */
+export function ContactScreen({
+  initial,
+  onSave,
+}: {
+  initial: (OwnerContactInput & { confirmed: boolean }) | null;
+  onSave: (c: OwnerContactInput) => Promise<void>;
+}) {
+  const styles = useStyles(makeStyles);
+  const { colors } = useTheme();
+  const [name, setName] = useState(initial?.name && initial.name.includes(' ') ? initial.name : '');
+  const [phone, setPhone] = useState(initial?.phone ?? '');
+  const [whatsapp, setWhatsapp] = useState(initial?.whatsapp ?? '');
+  const [address, setAddress] = useState(initial?.address ?? '');
+  const [errors, setErrors] = useState<OwnerContactErrors>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const save = async () => {
+    const input = { name, phone, whatsapp, address };
+    const e = validateOwnerContact(input);
+    setErrors(e);
+    setError('');
+    if (Object.keys(e).length) return;
+    setBusy(true);
+    try {
+      await onSave(input);
+    } catch (err) {
+      setError((err as Error)?.message || 'Could not save. Check your connection and try again.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Wrap>
+      <Text style={styles.logo}>🐾</Text>
+      <Text style={styles.title}>Your contact details</Text>
+      <Text style={styles.sub}>Your clinic sees these on your pets' records, so they can reach you about visits and results.</Text>
+      <Input label="Full name" value={name} onChangeText={setName} placeholder="e.g. Ayesha Khan" autoCapitalize="words" error={errors.name} />
+      <Input label="Phone number" value={phone} onChangeText={setPhone} placeholder="e.g. 0300 1234567" keyboardType="phone-pad" error={errors.phone} />
+      <Input label="WhatsApp (optional)" value={whatsapp} onChangeText={setWhatsapp} placeholder="Leave empty if it is the same number" keyboardType="phone-pad" error={errors.whatsapp} />
+      <Input label="Address (optional)" value={address} onChangeText={setAddress} placeholder="Area, city" autoCapitalize="sentences" error={errors.address} />
+      <Button label="Save and continue" onPress={() => void save()} busy={busy} disabled={busy} />
+      {!!error && <Text style={[styles.note, { color: colors.terracottaDark }]}>{error}</Text>}
+      <Pressable onPress={() => void signOut()}>
+        <Text style={styles.link}>Sign out</Text>
+      </Pressable>
+    </Wrap>
+  );
+}
+
 // ------------------------------------------------------------ small parts
 function Wrap({ children }: { children: React.ReactNode }) {
   const styles = useStyles(makeStyles);
@@ -204,10 +259,12 @@ function Wrap({ children }: { children: React.ReactNode }) {
 }
 
 function Input({
-  label, value, onChangeText, placeholder, secure, keyboardType, onSubmit,
+  label, value, onChangeText, placeholder, secure, keyboardType, onSubmit, autoCapitalize = 'none', error,
 }: {
   label: string; value: string; onChangeText: (t: string) => void; placeholder?: string; secure?: boolean; onSubmit?: () => void;
-  keyboardType?: 'email-address' | 'number-pad';
+  keyboardType?: 'email-address' | 'number-pad' | 'phone-pad';
+  autoCapitalize?: 'none' | 'words' | 'sentences';
+  error?: string;
 }) {
   const styles = useStyles(makeStyles);
   const { colors } = useTheme();
@@ -221,13 +278,14 @@ function Input({
         placeholderTextColor={colors.muted}
         secureTextEntry={secure}
         keyboardType={keyboardType}
-        autoCapitalize="none"
+        autoCapitalize={autoCapitalize}
         autoCorrect={false}
         style={styles.input}
         accessibilityLabel={label}
         onSubmitEditing={onSubmit}
         returnKeyType={onSubmit ? 'go' : undefined}
       />
+      {!!error && <Text style={[styles.note, { color: colors.terracottaDark, textAlign: 'left' }]}>{error}</Text>}
     </View>
   );
 }

@@ -8,6 +8,7 @@ import { minutesToTime, timeToMinutes, toISO } from './dates';
 import type { DocType, DocumentItem, Dose, Pet, ShareLink, Vaccine, Visit, VisitStatus, VisitSummary } from './store';
 import { backendConfigured, SUPABASE_ANON_KEY, SUPABASE_URL, supabase } from './supabase';
 import { inList, ownerNotificationFilter, ownPetIds } from './ownerScope';
+import { contactFromRow, soapOf, suggestionOf, type OwnerContactInput } from './visitDetails';
 
 export { backendConfigured };
 const URL_BASE = SUPABASE_URL;
@@ -194,6 +195,7 @@ function visitFromRow(r: Row, clinicName: string, meds: Row[], userId: string, a
   const l = clinicLocal(when);
   const status = VISIT_STATUS[r.status] ?? 'upcoming';
   const s = r.summary as Row | null;
+  const sug = suggestionOf(r);
   let summary: VisitSummary | undefined;
   // The summary reaches the owner only after a vet has signed it off.
   if (s && status === 'completed' && r.verification !== 'awaiting_vet') {
@@ -201,7 +203,7 @@ function visitFromRow(r: Row, clinicName: string, meds: Row[], userId: string, a
     const sentences = String(text).split(/(?<=[.!?])\s+/).filter(Boolean);
     const medsForVisit = meds.filter((m) => m.visit_id === r.id);
     summary = {
-      vet: clinicName,
+      vet: r.examined_by_name ? `${r.examined_by_name}, ${clinicName}` : clinicName,
       signedOff: true,
       headline: sentences[0] ?? 'Visit completed',
       whatHappened: sentences.length ? sentences : [String(text)].filter(Boolean),
@@ -222,7 +224,18 @@ function visitFromRow(r: Row, clinicName: string, meds: Row[], userId: string, a
     vet: `${clinicName} team`, status, token: r.token ? `A-${String(r.token).padStart(2, '0')}` : undefined,
     queueAhead: ahead != null ? Math.max(0, ahead - 1) : undefined, bookedBy: r.created_by === userId ? 'owner' : 'clinic',
     note: r.notes_for_doctor ?? undefined, summary, pending: r.status === 'requested',
+    clinicId: r.clinic_id,
+    examinedBy: r.examined_by_name ?? undefined,
+    // The clinic's note is shown only for a vet-signed visit, like the summary.
+    soap: status === 'completed' && r.verification !== 'awaiting_vet' ? soapOf(r.soap) : undefined,
+    suggestion: sug ? { ...clinicTimeOf(sug.iso), iso: sug.iso, note: sug.note, expired: sug.expired } : undefined,
   };
+}
+
+/** A stored instant as the clinic's date and clock label ("Fri 12 Dec", "3:30 PM"). */
+function clinicTimeOf(iso: string) {
+  const l = clinicLocal(iso);
+  return { dateISO: l.dateISO, time: minutesToTime(l.minutes) };
 }
 
 const DOC_OUT: Record<string, DocType> = { test_report: 'lab', prescription: 'prescription', vaccine_card: 'vaccination', other: 'other' };
@@ -463,6 +476,16 @@ export const live = {
     sb.update('notifications', `id=eq.${srvId.replace(/^srv-/, '')}`, { read_at: new Date().toISOString() }),
 
   cancelVisit: (id: string) => sb.rpc('owner_cancel_visit', { p_visit: id }),
+  /** Accept the time the clinic suggested: confirms the visit (token included) in one step. */
+  acceptSuggestion: (id: string) => sb.rpc('owner_accept_suggestion', { p_visit: id }),
+  /** The owner's own contact details (profiles row). */
+  async loadContact(userId: string) {
+    const rows = await sb.select('profiles', `select=display_name,phone,whatsapp,address,contact_confirmed_at&id=eq.${encodeURIComponent(userId)}`);
+    return contactFromRow(rows[0]);
+  },
+  /** Saves the contact details; the server checks them and copies name, phone and WhatsApp onto the owner's pets. */
+  saveContact: (c: OwnerContactInput) =>
+    sb.rpc('save_owner_contact', { p_name: c.name.trim(), p_phone: c.phone.trim(), p_whatsapp: c.whatsapp?.trim() || null, p_address: c.address?.trim() || null }),
   rescheduleVisit: (id: string, dateISO: string, time: string) =>
     sb.rpc('owner_reschedule_visit', { p_visit: id, p_requested_for: toStamp(dateISO, time) }),
 

@@ -16,6 +16,8 @@ export interface VisitDocInput {
   care: CareItem[];
   /** Vaccine entries; the ones from this visit are picked here. */
   vaccines: HealthEntry[];
+  /** Position in the pet's visit history at this clinic (Visit #1 is the first). */
+  visitNumber?: number;
 }
 
 export interface VisitDocument {
@@ -139,7 +141,7 @@ export function buildVisitDocument(i: VisitDocInput): VisitDocument {
   parts.push(`
 <div class="vd-top">
   <div class="vd-brand">${esc(clinic.name)}<small>${esc(clinic.phone ? `Tel ${clinic.phone}` : "Veterinary clinic")}</small></div>
-  <div class="vd-doc"><strong>Visit summary</strong><span>${esc(formatDay(day, { day: "numeric", month: "long", year: "numeric" }))}</span><em>Ref ${esc(visit.id.slice(0, 8).toUpperCase())}</em></div>
+  <div class="vd-doc"><strong>Visit summary</strong><span>${esc(formatDay(day, { day: "numeric", month: "long", year: "numeric" }))}</span><em>${i.visitNumber ? `Visit #${i.visitNumber} · ` : ""}Ref ${esc(visit.id.slice(0, 8).toUpperCase())}</em></div>
 </div>`);
 
   parts.push(`
@@ -152,15 +154,17 @@ export function buildVisitDocument(i: VisitDocInput): VisitDocument {
   ${row("Colour", pet.colorMarkings)}
   ${row("Microchip", pet.microchip)}
   ${row("Owner", [pet.ownerName, pet.ownerPhone].filter(Boolean).join(" · "))}
+  ${row("Examined by", visit.examinedByName)}
 </div>`);
 
   if (pet.allergies.length) parts.push(`<div class="vd-alert vd-avoid">Known allergies: ${esc(pet.allergies.join(", "))}</div>`);
 
   if (visit.reason) parts.push(`<div class="vd-sec vd-avoid"><h2>Reason for visit</h2><p>${esc(visit.reason)}</p></div>`);
 
-  if (summary?.whatHappened.en || summary?.whatHappened.ur) {
-    parts.push(`<div class="vd-sec"><h2>What happened</h2>${summary.whatHappened.en ? `<p>${multiline(summary.whatHappened.en)}</p>` : ""}${
-      summary.whatHappened.ur ? `<div class="vd-ur" lang="ur">${multiline(summary.whatHappened.ur)}</div>` : ""
+  const happened = summary?.whatHappened;
+  if (happened?.en || happened?.ur) {
+    parts.push(`<div class="vd-sec"><h2>What happened</h2>${happened.en ? `<p>${multiline(happened.en)}</p>` : ""}${
+      happened.ur ? `<div class="vd-ur" lang="ur">${multiline(happened.ur)}</div>` : ""
     }</div>`);
   }
 

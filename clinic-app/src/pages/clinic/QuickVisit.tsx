@@ -5,6 +5,7 @@ import { useClinic } from "@/app/clinic-context";
 import { PatientForm } from "./PatientForm";
 import { AlertTriangle, Camera, Check, Mic, Plus, Trash2 } from "lucide-react";
 import { useData } from "@/app/providers";
+import { useDoctor } from "@/app/doctor-context";
 import { Button, Card, Field, fieldClass, Pill } from "@/components/kit";
 import { draftWarnings, parseVisitText } from "@/shared/draft-parser";
 import { cn } from "@/lib/utils";
@@ -120,12 +121,23 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
   const rec = useRef<Rec | null>(null);
   const canDictate = !!speechCtor();
   const { role } = useClinic();
+  const { doctor } = useDoctor();
 
   const { data: snap } = useQuery({ queryKey: ["snapshot", pet.id], queryFn: () => data.patientSnapshot(pet.id) });
   const lastWeight = snap?.weights.at(-1)?.kg;
 
   const save = useMutation({
-    mutationFn: (d: VisitDraft) => data.saveVisit({ petId: pet.id, visitId, draft: d }),
+    mutationFn: async (d: VisitDraft) => {
+      const v = await data.saveVisit({ petId: pet.id, visitId, draft: d });
+      if (!doctor) return v;
+      // Attributed to the doctor on duty. The visit is already saved, so a failure here only leaves it unattributed.
+      try {
+        await data.setVisitDoctor(v.id, doctor.id);
+        return { ...v, doctorId: doctor.id, examinedByName: doctor.name };
+      } catch {
+        return v;
+      }
+    },
     onSuccess: (v) => {
       qc.invalidateQueries();
       onSaved(v);

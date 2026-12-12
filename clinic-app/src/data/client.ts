@@ -7,6 +7,7 @@ import type {
   FollowUps,
   CareItem,
   CitedAnswer,
+  Doctor,
   DoseLog,
   DoseLogInput,
   EntryKind,
@@ -142,10 +143,11 @@ export interface DataClient {
   createHandoff(visitId: string): Promise<string | null>;
 
   /** Scribe: audio goes to Storage first, then an Edge Function writes a draft. Nothing touches records. */
-  createScribeSession(input: { audio: Blob; durationSec: number; petId?: string; visitId?: string; visitDate?: string }): Promise<ScribeSession>;
+  createScribeSession(input: { audio: Blob; durationSec: number; petId?: string; visitId?: string; visitDate?: string; doctorId?: string }): Promise<ScribeSession>;
   getScribeSession(id: string): Promise<ScribeSession | null>;
   listScribeSessions(): Promise<ScribeSession[]>;
-  saveScribeEdits(id: string, edited: ScribeSoapDraft, petId?: string | null): Promise<void>;
+  /** doctorId: who examined (undefined leaves it, null clears it). The saved visit takes the session's doctor. */
+  saveScribeEdits(id: string, edited: ScribeSoapDraft, petId?: string | null, doctorId?: string | null): Promise<void>;
   retryScribeSession(id: string): Promise<void>;
   /**
    * Save and run pipelines: one atomic call writes the visit, schedules, vaccines, tests and summary.
@@ -181,6 +183,14 @@ export interface DataClient {
   declineVisit(visitId: string, reason: string): Promise<Visit>;
   /** Propose another time for a pending request. The owner is told and can accept it. */
   suggestVisitTime(visitId: string, time: string, note?: string): Promise<Visit>;
+  /** Doctor profiles of the active clinic ("Who's examining?"), active ones only, by name. */
+  listDoctors(): Promise<Doctor[]>;
+  /** Finds the doctor by name (ignoring "Dr.", case and spacing) or adds them to the active clinic. */
+  addDoctor(name: string): Promise<Doctor>;
+  /** Records who examined a visit (null clears it). The database copies the doctor's name onto the visit. */
+  setVisitDoctor(visitId: string, doctorId: string | null): Promise<void>;
+  /** Pets this doctor has examined at the active clinic ("My cases"). */
+  doctorPetIds(doctorId: string): Promise<string[]>;
   /** Light read for the queue's pre-visit card (no AI call). */
   preVisitInfo(petId: string): Promise<PreVisitInfo>;
 }

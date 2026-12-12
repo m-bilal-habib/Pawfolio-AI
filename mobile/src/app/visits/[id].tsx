@@ -8,6 +8,8 @@ import { Btn, Card, EmptyState, IconTile, Pill, RoundButton, Screen, ScreenHeade
 import { fmtFull, fmtWeekday, fromISO, relativeDay } from '../../dates';
 import { useToast } from '../../feedback';
 import { CLINIC, useData } from '../../store';
+import { VisitPdfButton } from '../../components/VisitPdfButton';
+import { visitNumbers } from '../../visitDetails';
 import { Palette, useStyles, useTheme } from '../../theme';
 
 export default function VisitSummaryScreen() {
@@ -36,6 +38,7 @@ export default function VisitSummaryScreen() {
   const nextBooked = s.nextVisit
     ? allVisits.find((v) => v.petId === visit.petId && v.status !== 'cancelled' && v.status !== 'completed' && v.dateISO === s.nextVisit!.dateISO)
     : undefined;
+  const visitNo = visitNumbers(allVisits.filter((v) => v.petId === visit.petId))[visit.id];
   const canSchedule = s.medicines.length > 0 || s.homeCare.some((h) => h.task);
 
   const readText = [s.headline, ...s.whatHappened].join(' ');
@@ -83,12 +86,29 @@ export default function VisitSummaryScreen() {
           <IconTile emoji="📋" size={46} tint="#D4A77E" />
           <View style={styles.flex}>
             <Text style={styles.reason}>{visit.reason}</Text>
-            <Text style={styles.small}>{s.vet} · {visit.time}</Text>
+            <Text style={styles.small}>{visitNo ? `Visit #${visitNo} · ` : ''}{s.vet} · {visit.time}</Text>
           </View>
         </View>
         <Text style={styles.headline}>{s.headline}</Text>
-        {s.signedOff ? <Pill tone="sage" label="✓ Verified by clinic" /> : <Pill tone="terracotta" label="Waiting for vet sign-off" />}
+        <View style={styles.pills}>
+          {s.signedOff ? <Pill tone="sage" label="✓ Verified by clinic" /> : <Pill tone="terracotta" label="Waiting for vet sign-off" />}
+          {!!visit.examinedBy && <Pill label={`Examined by ${visit.examinedBy}`} icon="person-outline" />}
+        </View>
+        <VisitPdfButton visit={visit} visitNumber={visitNo} />
       </Card>
+
+      {/* the clinic's own notes */}
+      {visit.soap && (
+        <Card delay={60} style={{ gap: 10 }}>
+          <Text style={styles.sectionBold}>Clinical notes (SOAP)</Text>
+          {(['subjective', 'objective', 'assessment', 'plan'] as const).filter((k) => visit.soap![k].trim()).map((k) => (
+            <View key={k}>
+              <Text style={styles.soapLabel}>{k[0].toUpperCase() + k.slice(1)}</Text>
+              <Text style={styles.body}>{visit.soap![k]}</Text>
+            </View>
+          ))}
+        </Card>
+      )}
 
       {/* what happened */}
       <Card delay={80} style={{ gap: 12 }}>
@@ -215,5 +235,7 @@ const makeStyles = (colors: Palette) =>
     medBox: { backgroundColor: colors.bgSoft, borderRadius: 16, padding: 14, gap: 3, borderWidth: 1, borderColor: colors.line },
     medName: { fontSize: 17, fontWeight: '800', color: colors.text },
     inSched: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.sageSoft, borderRadius: 14, paddingVertical: 8, paddingLeft: 12, paddingRight: 6 },
+    pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    soapLabel: { fontSize: 12, fontWeight: '800', color: colors.muted, letterSpacing: 0.6, textTransform: 'uppercase' },
     disclaimer: { fontSize: 12.5, fontWeight: '600', color: colors.muted, textAlign: 'center', lineHeight: 18, paddingHorizontal: 12 },
   });

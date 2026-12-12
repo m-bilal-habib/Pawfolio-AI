@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, ChevronDown, Search, X } from "lucide-react";
 import { useClinic } from "@/app/clinic-context";
 import { useData } from "@/app/providers";
+import { useDoctor } from "@/app/doctor-context";
+import { defaultExaminer, type ExaminerChoice } from "@/shared/doctors";
 import { Button, Pill, fieldClass } from "@/components/kit";
 import { formatDay, localDay } from "@/lib/dates";
 import { hasEnded } from "@/shared/care-engine";
@@ -162,6 +164,13 @@ export function PipelinePreview({
   const activeMedicines = care.filter((c) => c.active && c.type === "medicine" && !hasEnded(c, localDay())).map((c) => c.title);
 
   const det = draft.patient_detection;
+  const doctors = useDoctor();
+  const suggested = useMemo(
+    () => defaultExaminer({ heard: det.examining_doctor_name, doctors: doctors.doctors, sessionDoctorId: session.doctorId, onDutyId: doctors.doctor?.id }),
+    [det.examining_doctor_name, doctors.doctors, session.doctorId, doctors.doctor?.id],
+  );
+  const [examiner, setExaminer] = useState<ExaminerChoice | null>(null);
+  const chosenExaminer = examiner ?? suggested;
   const [np, setNp] = useState<NewPet>({
     name: det.pet_name ?? "",
     species: speciesFromDetection(det),
@@ -206,7 +215,10 @@ export function PipelinePreview({
 
   const save = useMutation({
     mutationFn: async () => {
-      await data.saveScribeEdits(session.id, draft, petId ?? null); // keep the vet's edits as the audit copy
+      // Who examined: a doctor heard in the recording but not yet a profile is added to this clinic first.
+      const doctorId =
+        chosenExaminer.kind === "doctor" ? chosenExaminer.id : chosenExaminer.kind === "new" ? (await doctors.ensure(chosenExaminer.name)).id : null;
+      await data.saveScribeEdits(session.id, draft, petId ?? null, doctorId); // keep the vet's edits as the audit copy
       return data.saveScribeVisit({
         sessionId: session.id,
         visitDate: session.visitDate,
@@ -251,7 +263,18 @@ export function PipelinePreview({
           </div>
 
           <div className="space-y-2">
-            <h3 className="text-sm font-semibold">2. What will be saved</h3>
+            <h3 className="text-sm font-semibold">2. Examined by</h3>
+            <ExaminerPicker
+              value={chosenExaminer}
+              onChange={setExaminer}
+              heard={det.examining_doctor_name}
+              suggested={suggested}
+              doctors={doctors.doctors}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold">3. What will be saved</h3>
 
             {warnCount > 0 || warnings.length > 0 ? (
               <Section title="Please check" tone="warn" summary={`${warnings.length} ${warnings.length === 1 ? "item" : "items"}`} defaultOpen={warnCount > 0}>
@@ -337,6 +360,39 @@ export function PipelinePreview({
           </div>
         </footer>
       </div>
+    </div>
+  );
+}
+
+/** "Examined by": the clinic's doctor profiles, plus a doctor heard in the recording who is not a profile yet. */
+function ExaminerPicker({
+  value,
+  onChange,
+  heard,
+  suggested,
+  doctors,
+}: {
+  value: ExaminerChoice;
+  onChange: (v: ExaminerChoice) => void;
+  heard?: string;
+  suggested: ExaminerChoice;
+  doctors: { id: string; name: string }[];
+}) {
+  const key = value.kind === "doctor" ? value.id : value.kind === "new" ? "__new" : "__none";
+  const pick = (k: string) =>
+    onChange(k === "__none" ? { kind: "none" } : k === "__new" && suggested.kind === "new" ? suggested : { kind: "doctor", id: k });
+  return (
+    <div className="space-y-1.5">
+      <select aria-label="Examined by" className={fieldClass} value={key} onChange={(e) => pick(e.target.value)}>
+        {doctors.map((d) => (
+          <option key={d.id} value={d.id}>{d.name}</option>
+        ))}
+        {suggested.kind === "new" && <option value="__new">{suggested.name} (heard in the recording, will be added)</option>}
+        <option value="__none">Not recorded</option>
+      </select>
+      <p className="text-xs text-muted-foreground">
+        {heard ? `Heard in the recording: "${heard}".` : "No doctor was named in the recording, so the doctor on duty is used."} The visit is saved under this doctor.
+      </p>
     </div>
   );
 }

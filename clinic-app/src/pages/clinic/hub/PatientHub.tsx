@@ -15,6 +15,7 @@ import { AskPanel } from "./AskPanel";
 import { EditPetSheet, MissingNudges } from "./EditPet";
 import { Feed, OpenDocument } from "./Feed";
 import { PassportButton } from "./Passport";
+import { VisitHistory } from "./VisitHistory";
 
 function Tile({ label, value, sub, tone = "neutral" }: { label: string; value: string; sub?: string; tone?: "neutral" | "warn" | "good" }) {
   return (
@@ -82,7 +83,16 @@ export default function PatientHub() {
             <Pill tone={pet.ownerLinked ? "sage" : "tan"}>{pet.ownerLinked ? "Claimed by owner" : "Clinic-held"}</Pill>
           </div>
           <p className="text-sm capitalize text-muted-foreground">{meta.join(" · ") || "Details not recorded yet"}</p>
-          <p className="text-sm text-muted-foreground">{[pet.ownerName, pet.ownerPhone].filter(Boolean).join(" · ") || "Owner contact not recorded"}</p>
+          <p className="text-sm text-muted-foreground">
+            {[pet.ownerName, pet.ownerPhone, pet.ownerWhatsapp && pet.ownerWhatsapp !== pet.ownerPhone ? `WhatsApp ${pet.ownerWhatsapp}` : null].filter(Boolean).join(" · ") ||
+              "Owner contact not recorded"}
+          </p>
+          {pet.lastVisitOn && (
+            <p className="text-xs text-muted-foreground">
+              Last visit {formatDay(pet.lastVisitOn, { day: "numeric", month: "short", year: "numeric" })}
+              {pet.lastDoctorName ? ` · ${pet.lastDoctorName}` : ""}
+            </p>
+          )}
           {pet.microchip && <p className="text-xs text-muted-foreground">Microchip {pet.microchip}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -177,6 +187,7 @@ export default function PatientHub() {
               </>
             )}
           </Card>
+          <Card><VisitHistory profile={profile} /></Card>
           <Card><Feed profile={profile} highlight={highlight} /></Card>
         </div>
 

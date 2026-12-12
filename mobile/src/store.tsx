@@ -6,7 +6,8 @@ import type { ActivityTypeId, ScheduleEvent, ScheduleReminder } from './componen
 import { supabase } from './supabase';
 import { useOwnerRealtime } from './useOwnerRealtime';
 import { useProfile } from './profile';
-import { SignInScreen, WelcomeScreen } from './components/AuthScreens';
+import { ContactScreen, SignInScreen, WelcomeScreen } from './components/AuthScreens';
+import type { OwnerContactInput } from './visitDetails';
 import { fetchOwnerData, pushOwnerData, readCache, stableJson, SYNC_KEYS, type SyncKey, writeCache } from './ownerData';
 import { ApiError, backendConfigured, type ClinicReminder, type ClinicRef, freshSession, goToLogin, isUuid, live, loadDoseLog, loadLive, loadNotifications, type ServerNotification, newId, parseDoseId } from './backend';
 
@@ -96,6 +97,13 @@ export type Visit = {
   summary?: VisitSummary;
   /** Sent to the clinic but not confirmed yet (live mode only). */
   pending?: boolean;
+  clinicId?: string;
+  /** "Dr. Salim": the clinic doctor who examined the pet. */
+  examinedBy?: string;
+  /** The clinic's SOAP note, once a vet has signed the visit off. */
+  soap?: { subjective: string; objective: string; assessment: string; plan: string };
+  /** Another time the clinic suggested for this pending request (clinic-local date and clock label). */
+  suggestion?: { iso: string; dateISO: string; time: string; note?: string; expired: boolean };
 };
 
 export type Vaccine = {
@@ -497,7 +505,9 @@ function useBuildData() {
   const [ready, setReady] = useState(!backendConfigured);
   const [loadError, setLoadError] = useState(false);
   // Who is using the app. 'checking' until the stored session is read; 'needs-pet' = a real account with no pet yet.
-  const [auth, setAuth] = useState<'checking' | 'signed-out' | 'needs-pet' | 'in'>(backendConfigured ? 'checking' : 'in');
+  // 'needs-contact' = signed in, but the owner has not saved their name and phone yet (the clinic needs them).
+  const [auth, setAuth] = useState<'checking' | 'signed-out' | 'needs-contact' | 'needs-pet' | 'in'>(backendConfigured ? 'checking' : 'in');
+  const [ownerContact, setOwnerContact] = useState<(OwnerContactInput & { confirmed: boolean }) | null>(null);
   const { profile, setProfile } = useProfile();
   const [liveMode, setLiveMode] = useState<'demo' | 'live' | 'live-empty'>('demo');
   const liveRef = useRef<{ userId: string; name: string; clinicId: string | null } | null>(null);
@@ -526,10 +536,20 @@ function useBuildData() {
           setAuth('signed-out');
           return;
         }
+        // The owner's own contact details come first: the clinic sees them on every pet (demo accounts skip this).
+        const contact = s.user.demo ? null : await live.loadContact(s.user.id);
+        setOwnerContact(contact);
+        if (contact && !contact.confirmed) {
+          setProfile({ ...profile, name: contact.name, email: s.user.email ?? '', phone: contact.phone });
+          setAuth('needs-contact');
+          setReady(true);
+          return;
+        }
         const data = await loadLive(todayISO);
         const log = await loadDoseLog();
         const serverNotes = await loadNotifications();
-        const name = s.user.name?.split(' ')[0] || (s.user.email ?? 'You').split('@')[0];
+        const fullName = contact?.name || s.user.name || (s.user.email ?? 'You').split('@')[0];
+        const name = fullName.split(' ')[0];
         liveRef.current = { userId: data.userId, name, clinicId: data.clinic?.id ?? null };
         // The clinic shown everywhere is the real one; nothing from the sample clinic is kept.
         CLINIC.name = data.clinic?.name ?? 'Your clinic';
@@ -537,7 +557,7 @@ function useBuildData() {
         CLINIC.address = '';
         CLINIC.hours = 'Please call the clinic for opening hours';
         CLINIC.vets = [`${CLINIC.name} team`];
-        setProfile({ ...profile, name, email: s.user.email ?? '' });
+        setProfile({ ...profile, name: fullName, email: s.user.email ?? '', phone: contact?.phone ?? '', whatsapp: contact?.whatsapp ?? '', address: contact?.address ?? '' });
         if (data.pets.length === 0) {
           // A real account never shows sample data: it adds its first pet or claims one from the clinic.
           setLiveMode('live-empty');
@@ -994,6 +1014,27 @@ function useBuildData() {
     setReminders((p) => p.map((r) => (r.visitId === id ? { ...r, dateLabel: fmtWeekday(d), time } : r)));
     if (liveMode !== 'live') notify({ kind: 'visit', title: 'Visit moved', body: `New time: ${fmtWeekday(d)} at ${time}.`, href: '/visits' });
   };
+  /** Accept the time the clinic suggested. Confirms the visit at once; the clinic's queue updates live. */
+  const acceptSuggestion = async (id: string) => {
+    if (liveMode !== 'live') return;
+    try {
+      await live.acceptSuggestion(id);
+      toast('Accepted. Your visit is confirmed.');
+      await refreshLive();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) return goToLogin();
+      toast(e instanceof ApiError && e.status === 400 ? e.message : 'Could not accept right now. Check your connection and try again.');
+      throw e;
+    }
+  };
+  /** Save the owner's contact details (checked by the server, then copied onto every pet they own). */
+  const saveOwnerContact = async (c: OwnerContactInput) => {
+    await live.saveContact(c);
+    setOwnerContact({ ...c, confirmed: true });
+    setProfile({ ...profile, name: c.name.trim(), phone: c.phone.trim(), whatsapp: c.whatsapp?.trim() ?? '', address: c.address?.trim() ?? '' });
+    if (auth === 'needs-contact') await loadBackend();
+    else void refreshLive();
+  };
   const checkIn = (id: string) => {
     setVisits((p) => p.map((x) => (x.id === id ? { ...x, status: 'checked_in' } : x)));
     notify({ kind: 'visit', title: 'You are checked in', body: 'The clinic knows you have arrived. We will update your place in the queue.', href: '/visits' });
@@ -1160,14 +1201,14 @@ function useBuildData() {
     tasks, completedMap, tasksOn, toggleTask, addTask, updateTask, removeTask,
     events, setEvents, addEvent, reminders, setReminders, addReminder, setCompletedMap,
     streakFor, bestStreak, earnedBadges, dayDone,
-    visits, nextVisitFor, bookVisit, clinics, clinicsForPet, clinicReminders, cancelVisit, rescheduleVisit, checkIn, advanceQueue, addSummaryToSchedule, summaryInSchedule,
+    visits, nextVisitFor, bookVisit, clinics, clinicsForPet, clinicReminders, cancelVisit, rescheduleVisit, acceptSuggestion, checkIn, advanceQueue, addSummaryToSchedule, summaryInSchedule,
     vaccines, addVaccine, removeVaccine, documents, addDocument, updateDocument, removeDocument,
     notes, addNote, removeNote, checkups, saveCheckup, checklist, toggleChecklist,
     members, addMember, updateMember, removeMember, makePrimary, shareLinks, createShareLink, revokeShareLink,
     messages, sendMessage,
     notifications, notify, markRead, markAllRead, clearNotification, unreadCount,
     settings, updateSettings, updateNotif, updatePrivacy,
-    ready, liveMode, loadError, retryLoad: () => void loadBackend(), auth,
+    ready, liveMode, loadError, retryLoad: () => void loadBackend(), auth, ownerContact, saveOwnerContact,
     claimPetCode: async (code: string) => {
       await live.claimPet(code);
       await loadBackend();
@@ -1181,6 +1222,7 @@ const DataContext = createContext<DataValue | null>(null);
 export function DataProvider({ children }: { children: ReactNode }) {
   const value = useBuildData();
   if (value.auth === 'signed-out') return <SignInScreen />;
+  if (value.auth === 'needs-contact') return <ContactScreen initial={value.ownerContact} onSave={value.saveOwnerContact} />;
   if (value.auth === 'needs-pet') return <WelcomeScreen addPet={value.addPet} claimCode={value.claimPetCode} />;
   if (!value.ready) {
     return value.loadError ? (

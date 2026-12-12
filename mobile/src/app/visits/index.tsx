@@ -7,6 +7,9 @@ import { Btn, Card, EmptyState, IconTile, PetSwitcher, Pill, Screen, ScreenHeade
 import { diffDays, fmtShort, fmtWeekday, fromISO, relativeDay, startOfToday } from '../../dates';
 import { showAlert, useToast } from '../../feedback';
 import { CLINIC, useData, Visit } from '../../store';
+import { SuggestedTimeCard } from '../../components/SuggestedTimeCard';
+import { VisitPdfButton } from '../../components/VisitPdfButton';
+import { visitNumbers } from '../../visitDetails';
 import { Palette, useStyles, useTheme } from '../../theme';
 
 const MIN_PER_PERSON = 12;
@@ -16,7 +19,7 @@ export default function VisitsScreen() {
   const { colors } = useTheme();
   const router = useRouter();
   const toast = useToast();
-  const { pets, activePetId, setActivePetId, visits, nextVisitFor, checkIn, advanceQueue, cancelVisit, petById, notes, checkups } = useData();
+  const { pets, activePetId, setActivePetId, visits, nextVisitFor, checkIn, advanceQueue, cancelVisit, petById, notes, checkups, clinics } = useData();
   const [noteOpen, setNoteOpen] = useState(false);
   const [checkupOpen, setCheckupOpen] = useState(false);
 
@@ -25,6 +28,8 @@ export default function VisitsScreen() {
   const upcoming = visits.filter((v) => v.petId === pet.id && v.status === 'upcoming' && v.id !== next?.id).sort((a, b) => a.dateISO.localeCompare(b.dateISO));
   const past = visits.filter((v) => v.petId === pet.id && v.status === 'completed').sort((a, b) => b.dateISO.localeCompare(a.dateISO));
   const cancelled = visits.filter((v) => v.petId === pet.id && v.status === 'cancelled');
+  const numbers = visitNumbers(visits.filter((v) => v.petId === pet.id));
+  const suggested = visits.filter((v) => v.petId === pet.id && v.status === 'upcoming' && v.suggestion);
   const petNotes = notes.filter((n) => n.petId === pet.id).length;
   const answered = checkups.some((c) => c.petId === pet.id);
 
@@ -68,6 +73,10 @@ export default function VisitsScreen() {
     >
       <PetSwitcher value={pet.id} onChange={setActivePetId} />
 
+      {suggested.map((v) => (
+        <SuggestedTimeCard key={`${v.id}-${v.suggestion?.iso}`} visit={v} petName={pet.name} clinicName={clinics.find((c) => c.id === v.clinicId)?.name ?? CLINIC.name} />
+      ))}
+
       {next ? (
         <Card tone="accent" delay={0} style={styles.tokenCard}>
           <View style={styles.tokenTop}>
@@ -99,7 +108,9 @@ export default function VisitsScreen() {
               <Text style={styles.queueBig}>🎉 {next.vet} is ready for {pet.name}. Please go in.</Text>
             ) : next.pending ? (
               <Text style={styles.queueNote}>
-                Waiting for the clinic to confirm. You will get a message here with your token and place in the queue, or another suggested time.
+                {next.suggestion
+                  ? 'The clinic suggested another time (above). Accept it or choose another time.'
+                  : 'Waiting for the clinic to confirm. You will get a message here with your token and place in the queue, or another suggested time.'}
               </Text>
             ) : (
               <>
@@ -171,7 +182,7 @@ export default function VisitsScreen() {
         </>
       )}
 
-      <SectionTitle title="Visit summaries" />
+      <SectionTitle title={past.length > 1 ? `Visit history (${past.length})` : 'Visit summaries'} />
       {past.length === 0 ? (
         <Card tone="sand">
           <EmptyState emoji="📝" title="No past visits yet" text="After a visit, a plain-language summary will appear here." />
@@ -180,19 +191,24 @@ export default function VisitsScreen() {
         past.map((v, i) => (
           <Card key={v.id} onPress={() => router.push(`/visits/${v.id}`)} delay={i * 60} style={styles.sumCard}>
             <View style={styles.sumTop}>
-              <IconTile emoji="📋" tint="#D4A77E" />
+              <View style={styles.seq}>
+                <Text style={styles.seqText}>#{numbers[v.id] ?? '-'}</Text>
+              </View>
               <View style={styles.flex}>
                 <Text style={styles.reason}>{v.reason}</Text>
-                <Text style={styles.when}>{fmtWeekday(fromISO(v.dateISO))} · {v.vet}</Text>
+                <Text style={styles.when}>Visit #{numbers[v.id] ?? '-'} · {fmtWeekday(fromISO(v.dateISO))}</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.tan} />
             </View>
             <Text style={styles.headline} numberOfLines={2}>{v.summary?.headline}</Text>
             <View style={styles.pillRow}>
               <Pill tone="sage" label="✓ Verified by clinic" />
+              <Pill label={v.examinedBy ? `Examined by ${v.examinedBy}` : 'Doctor not recorded'} icon="person-outline" />
               {!!v.summary?.medicines.length && <Pill label={`${v.summary.medicines.length} medicine${v.summary.medicines.length > 1 ? 's' : ''}`} icon="medkit-outline" />}
               {v.summary?.nextVisit && <Pill label={`Next: ${fmtShort(fromISO(v.summary.nextVisit.dateISO))}`} icon="calendar-outline" />}
             </View>
+            {!!v.soap?.assessment.trim() && <Text style={styles.assess} numberOfLines={2}>Assessment: {v.soap.assessment}</Text>}
+            <VisitPdfButton visit={v} visitNumber={numbers[v.id]} />
           </Card>
         ))
       )}
@@ -232,5 +248,8 @@ const makeStyles = (colors: Palette) =>
     sumTop: { flexDirection: 'row', alignItems: 'center', gap: 13 },
     headline: { fontSize: 14.5, fontWeight: '600', color: colors.text, lineHeight: 21 },
     pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    seq: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.bgSoft, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
+    seqText: { fontSize: 15, fontWeight: '900', color: colors.text },
+    assess: { fontSize: 13.5, fontWeight: '600', color: colors.muted, lineHeight: 19 },
     cancelled: { fontSize: 12.5, fontWeight: '600', color: colors.muted, textAlign: 'center' },
   });

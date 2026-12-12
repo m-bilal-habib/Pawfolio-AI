@@ -1,5 +1,6 @@
 import { createContext, ReactNode, useContext, useMemo, useState } from 'react';
 import { owner } from './pawfolio';
+import { backendConfigured } from './supabase';
 
 // =====================================================================
 //  The owner's profile (name, photo, email, phone). It lives here so the
@@ -11,6 +12,9 @@ export type OwnerProfile = {
   name: string;
   email: string;
   phone: string;
+  /** Optional: shown to the clinic when different from the phone. */
+  whatsapp?: string;
+  address?: string;
   avatarEmoji: string; // used when there is no photo
   photoUri: string | null; // picture taken with the camera / chosen from the gallery
 };
@@ -26,7 +30,8 @@ const ProfileContext = createContext<ProfileValue | null>(null);
 
 export function ProfileProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<OwnerProfile>({
-    name: owner.name,
+    // With a backend the real name is loaded from the account; the sample name is only for the offline demo.
+    name: backendConfigured ? '' : owner.name,
     email: '',
     phone: '',
     avatarEmoji: '😊',

@@ -16,6 +16,8 @@ import {
 } from 'react-native';
 import { shadow } from '../pawfolio';
 import { useProfile } from '../profile';
+import { useData } from '../store';
+import { validateOwnerContact } from '../visitDetails';
 import { Palette, ThemeMode, useStyles, useTheme } from '../theme';
 import { SheetModal } from './SheetModal';
 
@@ -136,10 +138,16 @@ export function EditProfileSheet({
   const styles = useStyles(makeStyles);
   const { colors, tile } = useTheme();
   const { profile, setProfile, notificationsOn, setNotificationsOn } = useProfile();
+  const { liveMode, saveOwnerContact } = useData();
+  // With an account, name and phone are required: the clinic sees them on the pets' records.
+  const accountMode = liveMode === 'live';
 
   const [name, setName] = useState(profile.name);
   const [email, setEmail] = useState(profile.email);
   const [phone, setPhone] = useState(profile.phone);
+  const [whatsapp, setWhatsapp] = useState(profile.whatsapp ?? '');
+  const [address, setAddress] = useState(profile.address ?? '');
+  const [saving, setSaving] = useState(false);
   const [photoUri, setPhotoUri] = useState<string | null>(profile.photoUri);
   const [emoji, setEmoji] = useState(profile.avatarEmoji);
   const [photoMenu, setPhotoMenu] = useState<PhotoMenu>(null);
@@ -150,6 +158,8 @@ export function EditProfileSheet({
       setName(profile.name);
       setEmail(profile.email);
       setPhone(profile.phone);
+      setWhatsapp(profile.whatsapp ?? '');
+      setAddress(profile.address ?? '');
       setPhotoUri(profile.photoUri);
       setEmoji(profile.avatarEmoji);
       setPhotoMenu(null);
@@ -161,19 +171,36 @@ export function EditProfileSheet({
     name.trim() !== profile.name ||
     email.trim() !== profile.email ||
     phone.trim() !== profile.phone ||
+    whatsapp.trim() !== (profile.whatsapp ?? '') ||
+    address.trim() !== (profile.address ?? '') ||
     photoUri !== profile.photoUri ||
     emoji !== profile.avatarEmoji;
 
-  const save = () => {
+  const save = async () => {
     const cleanEmail = email.trim();
     if (cleanEmail && !/^\S+@\S+\.\S+$/.test(cleanEmail)) {
       showAlert('Check your email', 'Please enter a valid email address, like name@example.com.');
       return;
     }
+    if (accountMode) {
+      const errors = validateOwnerContact({ name, phone, whatsapp, address });
+      const first = Object.values(errors)[0];
+      if (first) return showAlert('Check your details', first);
+      setSaving(true);
+      try {
+        await saveOwnerContact({ name, phone, whatsapp, address });
+      } catch (e) {
+        setSaving(false);
+        return showAlert('Could not save', (e as Error)?.message || 'Check your connection and try again.');
+      }
+      setSaving(false);
+    }
     setProfile({
       name: name.trim(),
       email: cleanEmail,
       phone: phone.trim(),
+      whatsapp: whatsapp.trim(),
+      address: address.trim(),
       avatarEmoji: emoji,
       photoUri,
     });
@@ -227,8 +254,8 @@ export function EditProfileSheet({
       visible={visible}
       title="Edit Profile"
       onClose={onClose}
-      onConfirm={save}
-      confirmDisabled={!nameOk || !changed}
+      onConfirm={() => void save()}
+      confirmDisabled={!nameOk || !changed || saving}
     >
       <ScrollView
         contentContainerStyle={styles.sheetScroll}
@@ -300,6 +327,7 @@ export function EditProfileSheet({
           <View style={styles.labelRow}>
             <Ionicons name="call" size={16} color={colors.text} />
             <Text style={styles.label}>Phone</Text>
+            {accountMode && <Text style={styles.required}>*</Text>}
           </View>
           <TextInput
             value={phone}
@@ -308,6 +336,37 @@ export function EditProfileSheet({
             placeholderTextColor={colors.muted}
             style={styles.input}
             keyboardType="phone-pad"
+          />
+          {accountMode && <Text style={styles.fieldHint}>Your clinic sees your name and phone on your pets' records.</Text>}
+        </View>
+
+        <View style={styles.field}>
+          <View style={styles.labelRow}>
+            <Ionicons name="logo-whatsapp" size={16} color={colors.text} />
+            <Text style={styles.label}>WhatsApp</Text>
+          </View>
+          <TextInput
+            value={whatsapp}
+            onChangeText={setWhatsapp}
+            placeholder="Leave empty if it is the same as your phone"
+            placeholderTextColor={colors.muted}
+            style={styles.input}
+            keyboardType="phone-pad"
+          />
+        </View>
+
+        <View style={styles.field}>
+          <View style={styles.labelRow}>
+            <Ionicons name="location" size={16} color={colors.text} />
+            <Text style={styles.label}>Address</Text>
+          </View>
+          <TextInput
+            value={address}
+            onChangeText={setAddress}
+            placeholder="Area, city (optional)"
+            placeholderTextColor={colors.muted}
+            style={styles.input}
+            maxLength={200}
           />
         </View>
 

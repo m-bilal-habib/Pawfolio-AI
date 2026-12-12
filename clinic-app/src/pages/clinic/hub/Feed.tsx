@@ -11,6 +11,7 @@ import { env } from "@/lib/env";
 import { hasEnded } from "@/shared/care-engine";
 import type { HealthEntry } from "@/shared/schemas";
 import type { VisitDocInput } from "@/shared/visit-document";
+import { visitNumberOf } from "@/shared/visit-history";
 
 type Tab = "timeline" | "soap" | "meds" | "vaccines" | "docs";
 
@@ -37,7 +38,7 @@ function Timeline({ entries, highlight }: { entries: HealthEntry[]; highlight?: 
   return (
     <ol className="divide-y">
       {entries.map((e) => {
-        const Icon = kindIcon[e.kind];
+        const Icon = kindIcon[e.kind] ?? Stethoscope;
         return (
           <li key={e.id} id={`entry-${e.id}`} className={`flex gap-3 py-3 ${highlight === e.id ? "-mx-2 rounded-lg bg-secondary px-2" : ""}`}>
             <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -70,6 +71,7 @@ function Soap({ profile }: { profile: PatientProfile }) {
     visit: v,
     care: profile.care,
     vaccines: profile.vaccines,
+    visitNumber: visitNumberOf(visits, v.id),
   });
   return (
     <div className="space-y-4">
@@ -78,6 +80,7 @@ function Soap({ profile }: { profile: PatientProfile }) {
           <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-medium">
             {formatDay(v.createdAt.slice(0, 10))}
             <span className="font-normal text-muted-foreground">{v.reason}</span>
+            {v.examinedByName && <Pill tone="sage">Examined by {v.examinedByName}</Pill>}
             {v.verification === "awaiting_vet" && <Pill tone="tan">Awaiting vet</Pill>}
           </summary>
           {v.soap ? (
@@ -90,7 +93,7 @@ function Soap({ profile }: { profile: PatientProfile }) {
               ))}
             </dl>
           ) : (
-            <p className="mt-3 text-sm text-muted-foreground">{v.summary?.whatHappened.en}</p>
+            <p className="mt-3 text-sm text-muted-foreground">{v.summary?.whatHappened?.en || "No notes were saved for this visit."}</p>
           )}
           <VisitDocActions className="mt-3" input={docFor(v)} allowPrint />
         </details>

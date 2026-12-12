@@ -27,6 +27,9 @@ export const Pet = z.object({
   /** Set when someone confirmed the allergy list, including "no known allergies". */
   allergiesReviewedAt: z.string().optional(),
   identitySource: z.enum(["scribe", "quick_visit", "slip", "walk_in", "owner"]).optional(),
+  /** Day of the latest completed visit, and who examined (kept current by the database). */
+  lastVisitOn: IsoDate.optional(),
+  lastDoctorName: z.string().optional(),
 });
 export type Pet = z.infer<typeof Pet>;
 

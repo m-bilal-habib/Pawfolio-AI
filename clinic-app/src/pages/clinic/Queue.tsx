@@ -283,6 +283,11 @@ function QueueLine({
             <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", expanded && "rotate-180")} aria-hidden />
           </button>
           <div className="text-xs text-muted-foreground">{pet.ownerName}</div>
+          {visit.examinedByName ? (
+            <div className="text-xs font-medium text-primary">Examined by {visit.examinedByName}</div>
+          ) : pet.lastDoctorName ? (
+            <div className="text-xs text-muted-foreground">Last seen by {pet.lastDoctorName}</div>
+          ) : null}
         </td>
         <td className="px-4 py-3 text-muted-foreground">{visit.confirmedFor ? formatTime(visit.confirmedFor) : "–"}</td>
         <td className="px-4 py-3">

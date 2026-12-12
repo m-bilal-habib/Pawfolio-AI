@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { env } from "@/lib/env";
+import { clearClinicDeviceChoices } from "@/lib/active-doctor";
 import { CONFIG_HELP, getSupabase, supabaseMisconfigured } from "@/lib/supabase";
 import { PawLoader } from "@/components/PawLoader";
 import { CreateClinic } from "@/components/CreateClinic";
@@ -17,6 +18,20 @@ interface AuthValue {
 
 const Ctx = createContext<AuthValue>({ enabled: false, loading: false, session: null, signOut: async () => {} });
 export const useAuth = () => useContext(Ctx);
+
+/**
+ * Sign out of this browser: ends the session, forgets the active clinic and doctor on this device and opens the sign-in
+ * page with a full load (so no cached patient data stays in memory). A network failure still signs out locally.
+ */
+async function signOutEverywhere(sb: ReturnType<typeof getSupabase>) {
+  try {
+    await sb?.auth.signOut();
+  } catch {
+    await sb?.auth.signOut({ scope: "local" }).catch(() => undefined);
+  }
+  clearClinicDeviceChoices();
+  window.location.replace("/clinic/login");
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const sb = env.dataMode === "supabase" ? getSupabase() : null;
@@ -34,7 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [sb]);
 
   return (
-    <Ctx.Provider value={{ enabled: !!sb, loading, session, signOut: async () => void (await sb?.auth.signOut()) }}>
+    <Ctx.Provider value={{ enabled: !!sb, loading, session, signOut: () => signOutEverywhere(sb) }}>
       {children}
     </Ctx.Provider>
   );

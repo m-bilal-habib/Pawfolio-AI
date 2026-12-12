@@ -16,6 +16,7 @@ export type Database = {
     Tables: {
       ai_runs: {
         Row: {
+          clinic_id: string | null
           created_at: string
           error: string | null
           id: string
@@ -26,7 +27,9 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
+          clinic_id?: string | null
           created_at?: string
           error?: string | null
           id?: string
@@ -38,6 +41,7 @@ export type Database = {
           user_id?: string
         }
         Update: {
+          clinic_id?: string | null
           created_at?: string
           error?: string | null
           id?: string
@@ -49,6 +53,13 @@ export type Database = {
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "ai_runs_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "ai_runs_pet_id_fkey"
             columns: ["pet_id"]
@@ -69,6 +80,7 @@ export type Database = {
           row_id: string | null
           table_name: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor?: string | null
@@ -97,12 +109,14 @@ export type Database = {
           created_at: string
           created_by: string | null
           dose: string | null
+          due_on: string | null
           id: string
           instructions: string | null
           pet_id: string
           provenance: string
           remind: boolean
-          rule: Json
+          rule: NonNullable<Json>
+          source_key: string | null
           stopped_on: string | null
           title: string
           type: string
@@ -110,17 +124,20 @@ export type Database = {
           verified_by: string | null
           visit_id: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
           created_by?: string | null
           dose?: string | null
+          due_on?: string | null
           id?: string
           instructions?: string | null
           pet_id: string
           provenance: string
           remind?: boolean
-          rule?: Json
+          rule?: NonNullable<Json>
+          source_key?: string | null
           stopped_on?: string | null
           title: string
           type: string
@@ -133,12 +150,14 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           dose?: string | null
+          due_on?: string | null
           id?: string
           instructions?: string | null
           pet_id?: string
           provenance?: string
           remind?: boolean
-          rule?: Json
+          rule?: NonNullable<Json>
+          source_key?: string | null
           stopped_on?: string | null
           title?: string
           type?: string
@@ -163,6 +182,45 @@ export type Database = {
           },
         ]
       }
+      clinic_doctors: {
+        Row: {
+          active: boolean
+          clinic_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          name: string
+          name_key: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          clinic_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name: string
+          name_key?: never
+        }
+        Update: {
+          active?: boolean
+          clinic_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name?: string
+          name_key?: never
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clinic_doctors_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       clinic_members: {
         Row: {
           clinic_id: string
@@ -170,6 +228,7 @@ export type Database = {
           role: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           clinic_id: string
           is_admin?: boolean
@@ -194,6 +253,7 @@ export type Database = {
       }
       clinics: {
         Row: {
+          accepts_new_patients: boolean
           created_at: string
           id: string
           name: string
@@ -201,7 +261,9 @@ export type Database = {
           timezone: string
           whatsapp: string | null
         }
+        ComputedFields: never
         Insert: {
+          accepts_new_patients?: boolean
           created_at?: string
           id?: string
           name: string
@@ -210,6 +272,7 @@ export type Database = {
           whatsapp?: string | null
         }
         Update: {
+          accepts_new_patients?: boolean
           created_at?: string
           id?: string
           name?: string
@@ -230,6 +293,7 @@ export type Database = {
           storage_path: string
           uploaded_by: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -270,6 +334,7 @@ export type Database = {
           scheduled_for: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           care_item_id: string
           id?: string
@@ -315,6 +380,7 @@ export type Database = {
           verified_by: string | null
           visit_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -371,6 +437,83 @@ export type Database = {
           },
         ]
       }
+      notifications: {
+        Row: {
+          body: string
+          created_at: string
+          dedupe_key: string
+          id: string
+          kind: string
+          pet_id: string | null
+          read_at: string | null
+          title: string
+          user_id: string
+          visit_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          body?: string
+          created_at?: string
+          dedupe_key: string
+          id?: string
+          kind: string
+          pet_id?: string | null
+          read_at?: string | null
+          title: string
+          user_id: string
+          visit_id?: string | null
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          dedupe_key?: string
+          id?: string
+          kind?: string
+          pet_id?: string | null
+          read_at?: string | null
+          title?: string
+          user_id?: string
+          visit_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notifications_pet_id_fkey"
+            columns: ["pet_id"]
+            isOneToOne: false
+            referencedRelation: "pets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_visit_id_fkey"
+            columns: ["visit_id"]
+            isOneToOne: false
+            referencedRelation: "visits"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      owner_data: {
+        Row: {
+          key: string
+          updated_at: string
+          user_id: string
+          value: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          key: string
+          updated_at?: string
+          user_id?: string
+          value: NonNullable<Json>
+        }
+        Update: {
+          key?: string
+          updated_at?: string
+          user_id?: string
+          value?: NonNullable<Json>
+        }
+        Relationships: []
+      }
       pet_clinic_access: {
         Row: {
           clinic_id: string
@@ -380,6 +523,7 @@ export type Database = {
           revoked_at: string | null
           source: string
         }
+        ComputedFields: never
         Insert: {
           clinic_id: string
           granted_at?: string
@@ -420,6 +564,7 @@ export type Database = {
           role: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           display_name: string
           pet_id: string
@@ -445,54 +590,82 @@ export type Database = {
       pets: {
         Row: {
           allergies: string[]
+          allergies_reviewed_at: string | null
           birth_date: string | null
           breed: string | null
           clinic_id: string | null
+          color_markings: string | null
+          conditions: string[]
           created_at: string
           created_by: string
+          dob_is_approx: boolean
           id: string
+          identity_source: string | null
+          last_doctor_name: string | null
+          last_visit_on: string | null
           microchip: string | null
           name: string
+          neutered: boolean | null
           owner_linked: boolean
           owner_name: string | null
           owner_phone: string | null
           owner_phone_digits: string | null
+          owner_whatsapp: string | null
           sex: string | null
           species: string
           weight_kg: number | null
         }
+        ComputedFields: never
         Insert: {
           allergies?: string[]
+          allergies_reviewed_at?: string | null
           birth_date?: string | null
           breed?: string | null
           clinic_id?: string | null
+          color_markings?: string | null
+          conditions?: string[]
           created_at?: string
           created_by?: string
+          dob_is_approx?: boolean
           id?: string
+          identity_source?: string | null
+          last_doctor_name?: string | null
+          last_visit_on?: string | null
           microchip?: string | null
           name: string
+          neutered?: boolean | null
           owner_linked?: boolean
           owner_name?: string | null
           owner_phone?: string | null
-          owner_phone_digits?: string | null
+          owner_phone_digits?: never
+          owner_whatsapp?: string | null
           sex?: string | null
           species: string
           weight_kg?: number | null
         }
         Update: {
           allergies?: string[]
+          allergies_reviewed_at?: string | null
           birth_date?: string | null
           breed?: string | null
           clinic_id?: string | null
+          color_markings?: string | null
+          conditions?: string[]
           created_at?: string
           created_by?: string
+          dob_is_approx?: boolean
           id?: string
+          identity_source?: string | null
+          last_doctor_name?: string | null
+          last_visit_on?: string | null
           microchip?: string | null
           name?: string
+          neutered?: boolean | null
           owner_linked?: boolean
           owner_name?: string | null
           owner_phone?: string | null
-          owner_phone_digits?: string | null
+          owner_phone_digits?: never
+          owner_whatsapp?: string | null
           sex?: string | null
           species?: string
           weight_kg?: number | null
@@ -509,24 +682,134 @@ export type Database = {
       }
       profiles: {
         Row: {
+          address: string | null
+          contact_confirmed_at: string | null
           created_at: string
           display_name: string | null
           id: string
           phone: string | null
+          whatsapp: string | null
         }
+        ComputedFields: never
         Insert: {
+          address?: string | null
+          contact_confirmed_at?: string | null
           created_at?: string
           display_name?: string | null
           id: string
           phone?: string | null
+          whatsapp?: string | null
         }
         Update: {
+          address?: string | null
+          contact_confirmed_at?: string | null
           created_at?: string
           display_name?: string | null
           id?: string
           phone?: string | null
+          whatsapp?: string | null
         }
         Relationships: []
+      }
+      scribe_sessions: {
+        Row: {
+          audio_path: string
+          clinic_id: string
+          created_at: string
+          created_by: string
+          doctor_id: string | null
+          draft: Json | null
+          draft_edited: Json | null
+          duration_sec: number | null
+          error: string | null
+          examined_by_name: string | null
+          id: string
+          mime_type: string
+          pet_id: string | null
+          saved_visit_id: string | null
+          status: string
+          updated_at: string
+          visit_date: string
+          visit_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          audio_path: string
+          clinic_id: string
+          created_at?: string
+          created_by?: string
+          doctor_id?: string | null
+          draft?: Json | null
+          draft_edited?: Json | null
+          duration_sec?: number | null
+          error?: string | null
+          examined_by_name?: string | null
+          id?: string
+          mime_type?: string
+          pet_id?: string | null
+          saved_visit_id?: string | null
+          status?: string
+          updated_at?: string
+          visit_date?: string
+          visit_id?: string | null
+        }
+        Update: {
+          audio_path?: string
+          clinic_id?: string
+          created_at?: string
+          created_by?: string
+          doctor_id?: string | null
+          draft?: Json | null
+          draft_edited?: Json | null
+          duration_sec?: number | null
+          error?: string | null
+          examined_by_name?: string | null
+          id?: string
+          mime_type?: string
+          pet_id?: string | null
+          saved_visit_id?: string | null
+          status?: string
+          updated_at?: string
+          visit_date?: string
+          visit_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "scribe_sessions_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "scribe_sessions_doctor_id_fkey"
+            columns: ["doctor_id"]
+            isOneToOne: false
+            referencedRelation: "clinic_doctors"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "scribe_sessions_pet_id_fkey"
+            columns: ["pet_id"]
+            isOneToOne: false
+            referencedRelation: "pets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "scribe_sessions_saved_visit_id_fkey"
+            columns: ["saved_visit_id"]
+            isOneToOne: false
+            referencedRelation: "visits"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "scribe_sessions_visit_id_fkey"
+            columns: ["visit_id"]
+            isOneToOne: false
+            referencedRelation: "visits"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       share_links: {
         Row: {
@@ -540,6 +823,7 @@ export type Database = {
           token: string
           visit_id: string | null
         }
+        ComputedFields: never
         Insert: {
           claimable?: boolean
           created_at?: string
@@ -579,51 +863,164 @@ export type Database = {
           },
         ]
       }
+      test_orders: {
+        Row: {
+          clinic_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          name: string
+          notes: string | null
+          pet_id: string
+          provenance: string
+          result_document_id: string | null
+          resulted_at: string | null
+          status: string
+          visit_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          clinic_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name: string
+          notes?: string | null
+          pet_id: string
+          provenance?: string
+          result_document_id?: string | null
+          resulted_at?: string | null
+          status?: string
+          visit_id?: string | null
+        }
+        Update: {
+          clinic_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name?: string
+          notes?: string | null
+          pet_id?: string
+          provenance?: string
+          result_document_id?: string | null
+          resulted_at?: string | null
+          status?: string
+          visit_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "test_orders_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "test_orders_pet_id_fkey"
+            columns: ["pet_id"]
+            isOneToOne: false
+            referencedRelation: "pets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "test_orders_result_document_id_fkey"
+            columns: ["result_document_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "test_orders_visit_id_fkey"
+            columns: ["visit_id"]
+            isOneToOne: false
+            referencedRelation: "visits"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       visits: {
         Row: {
           clinic_id: string
           confirmed_for: string | null
           created_at: string
           created_by: string | null
+          decided_at: string | null
+          decided_by: string | null
+          decision_reason: string | null
+          doctor_id: string | null
+          examined_by_name: string | null
           id: string
           notes_for_doctor: string | null
           pet_id: string
           reason: string | null
           requested_for: string | null
+          scribe_session_id: string | null
+          soap: Json | null
           status: string
+          suggested_for: string | null
           summary: Json | null
           token: number | null
           token_day: string | null
+          transcript: Json | null
+          verification: string
+          verified_at: string | null
+          verified_by: string | null
+          visit_day: string | null
         }
+        ComputedFields: "visit_day"
         Insert: {
           clinic_id: string
           confirmed_for?: string | null
           created_at?: string
           created_by?: string | null
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_reason?: string | null
+          doctor_id?: string | null
+          examined_by_name?: string | null
           id?: string
           notes_for_doctor?: string | null
           pet_id: string
           reason?: string | null
           requested_for?: string | null
+          scribe_session_id?: string | null
+          soap?: Json | null
           status?: string
+          suggested_for?: string | null
           summary?: Json | null
           token?: number | null
           token_day?: string | null
+          transcript?: Json | null
+          verification?: string
+          verified_at?: string | null
+          verified_by?: string | null
         }
         Update: {
           clinic_id?: string
           confirmed_for?: string | null
           created_at?: string
           created_by?: string | null
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_reason?: string | null
+          doctor_id?: string | null
+          examined_by_name?: string | null
           id?: string
           notes_for_doctor?: string | null
           pet_id?: string
           reason?: string | null
           requested_for?: string | null
+          scribe_session_id?: string | null
+          soap?: Json | null
           status?: string
+          suggested_for?: string | null
           summary?: Json | null
           token?: number | null
           token_day?: string | null
+          transcript?: Json | null
+          verification?: string
+          verified_at?: string | null
+          verified_by?: string | null
         }
         Relationships: [
           {
@@ -634,10 +1031,24 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "visits_doctor_id_fkey"
+            columns: ["doctor_id"]
+            isOneToOne: false
+            referencedRelation: "clinic_doctors"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "visits_pet_id_fkey"
             columns: ["pet_id"]
             isOneToOne: false
             referencedRelation: "pets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "visits_scribe_session_id_fkey"
+            columns: ["scribe_session_id"]
+            isOneToOne: false
+            referencedRelation: "scribe_sessions"
             referencedColumns: ["id"]
           },
         ]
@@ -649,6 +1060,7 @@ export type Database = {
           kg: number
           pet_id: string
         }
+        ComputedFields: never
         Insert: {
           date: string
           id?: string
@@ -680,10 +1092,156 @@ export type Database = {
         Args: { p_clinic: string; p_token: string }
         Returns: string
       }
+      apply_pet_identity: {
+        Args: { p_identity: Json; p_pet: string }
+        Returns: {
+          allergies: string[]
+          allergies_reviewed_at: string | null
+          birth_date: string | null
+          breed: string | null
+          clinic_id: string | null
+          color_markings: string | null
+          conditions: string[]
+          created_at: string
+          created_by: string
+          dob_is_approx: boolean
+          id: string
+          identity_source: string | null
+          last_doctor_name: string | null
+          last_visit_on: string | null
+          microchip: string | null
+          name: string
+          neutered: boolean | null
+          owner_linked: boolean
+          owner_name: string | null
+          owner_phone: string | null
+          owner_phone_digits: string | null
+          owner_whatsapp: string | null
+          sex: string | null
+          species: string
+          weight_kg: number | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "pets"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       calendar_feed: { Args: { p_token: string }; Returns: Json }
       claim_pet_by_token: { Args: { p_token: string }; Returns: string }
       clinic_can_see_pet: { Args: { p: string }; Returns: boolean }
+      clinic_decline_visit: {
+        Args: { p_reason: string; p_visit: string }
+        Returns: {
+          clinic_id: string
+          confirmed_for: string | null
+          created_at: string
+          created_by: string | null
+          decided_at: string | null
+          decided_by: string | null
+          decision_reason: string | null
+          doctor_id: string | null
+          examined_by_name: string | null
+          id: string
+          notes_for_doctor: string | null
+          pet_id: string
+          reason: string | null
+          requested_for: string | null
+          scribe_session_id: string | null
+          soap: Json | null
+          status: string
+          suggested_for: string | null
+          summary: Json | null
+          token: number | null
+          token_day: string | null
+          transcript: Json | null
+          verification: string
+          verified_at: string | null
+          verified_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "visits"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      clinic_has_pet: {
+        Args: { p_clinic: string; p_pet: string }
+        Returns: boolean
+      }
+      clinic_suggest_visit_time: {
+        Args: { p_note?: string; p_time: string; p_visit: string }
+        Returns: {
+          clinic_id: string
+          confirmed_for: string | null
+          created_at: string
+          created_by: string | null
+          decided_at: string | null
+          decided_by: string | null
+          decision_reason: string | null
+          doctor_id: string | null
+          examined_by_name: string | null
+          id: string
+          notes_for_doctor: string | null
+          pet_id: string
+          reason: string | null
+          requested_for: string | null
+          scribe_session_id: string | null
+          soap: Json | null
+          status: string
+          suggested_for: string | null
+          summary: Json | null
+          token: number | null
+          token_day: string | null
+          transcript: Json | null
+          verification: string
+          verified_at: string | null
+          verified_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "visits"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      copy_owner_contact: {
+        Args: { p_pet?: string; p_user: string }
+        Returns: undefined
+      }
+      create_clinic: {
+        Args: {
+          p_name: string
+          p_phone?: string
+          p_timezone?: string
+          p_whatsapp?: string
+        }
+        Returns: string
+      }
       create_handoff: { Args: { p_visit: string }; Returns: string }
+      create_passport: { Args: { p_pet: string }; Returns: string }
+      delete_document: { Args: { p_doc: string }; Returns: string }
+      doctor_name_key: { Args: { p_name: string }; Returns: string }
+      ensure_clinic_doctor: {
+        Args: { p_clinic: string; p_name: string }
+        Returns: {
+          active: boolean
+          clinic_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          name: string
+          name_key: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "clinic_doctors"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       is_clinic_member: { Args: { c: string }; Returns: boolean }
       is_pet_member: { Args: { p: string }; Returns: boolean }
       is_pet_owner: { Args: { p: string }; Returns: boolean }
@@ -706,23 +1264,34 @@ export type Database = {
           isSetofReturn: false
         }
       }
-      queue_position: { Args: { p_visit: string }; Returns: number }
-      save_visit: {
-        Args: { p: Json }
+      owner_accept_suggestion: {
+        Args: { p_visit: string }
         Returns: {
           clinic_id: string
           confirmed_for: string | null
           created_at: string
           created_by: string | null
+          decided_at: string | null
+          decided_by: string | null
+          decision_reason: string | null
+          doctor_id: string | null
+          examined_by_name: string | null
           id: string
           notes_for_doctor: string | null
           pet_id: string
           reason: string | null
           requested_for: string | null
+          scribe_session_id: string | null
+          soap: Json | null
           status: string
+          suggested_for: string | null
           summary: Json | null
           token: number | null
           token_day: string | null
+          transcript: Json | null
+          verification: string
+          verified_at: string | null
+          verified_by: string | null
         }
         SetofOptions: {
           from: "*"
@@ -731,6 +1300,198 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      owner_can_book: {
+        Args: { p_clinic: string; p_pet: string }
+        Returns: boolean
+      }
+      owner_cancel_visit: {
+        Args: { p_visit: string }
+        Returns: {
+          clinic_id: string
+          confirmed_for: string | null
+          created_at: string
+          created_by: string | null
+          decided_at: string | null
+          decided_by: string | null
+          decision_reason: string | null
+          doctor_id: string | null
+          examined_by_name: string | null
+          id: string
+          notes_for_doctor: string | null
+          pet_id: string
+          reason: string | null
+          requested_for: string | null
+          scribe_session_id: string | null
+          soap: Json | null
+          status: string
+          suggested_for: string | null
+          summary: Json | null
+          token: number | null
+          token_day: string | null
+          transcript: Json | null
+          verification: string
+          verified_at: string | null
+          verified_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "visits"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      owner_remove_pet: { Args: { p_pet: string }; Returns: Json }
+      owner_reschedule_visit: {
+        Args: { p_requested_for: string; p_visit: string }
+        Returns: {
+          clinic_id: string
+          confirmed_for: string | null
+          created_at: string
+          created_by: string | null
+          decided_at: string | null
+          decided_by: string | null
+          decision_reason: string | null
+          doctor_id: string | null
+          examined_by_name: string | null
+          id: string
+          notes_for_doctor: string | null
+          pet_id: string
+          reason: string | null
+          requested_for: string | null
+          scribe_session_id: string | null
+          soap: Json | null
+          status: string
+          suggested_for: string | null
+          summary: Json | null
+          token: number | null
+          token_day: string | null
+          transcript: Json | null
+          verification: string
+          verified_at: string | null
+          verified_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "visits"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      pet_has_clinic_records: { Args: { p_pet: string }; Returns: boolean }
+      phone_is_valid: { Args: { p: string }; Returns: boolean }
+      push_notification: {
+        Args: {
+          p_body: string
+          p_key: string
+          p_kind: string
+          p_pet: string
+          p_title: string
+          p_user: string
+          p_visit: string
+        }
+        Returns: undefined
+      }
+      queue_position: { Args: { p_visit: string }; Returns: number }
+      refresh_pet_last_visit: { Args: { p_pet: string }; Returns: undefined }
+      save_owner_contact: {
+        Args: {
+          p_address?: string
+          p_name: string
+          p_phone: string
+          p_whatsapp?: string
+        }
+        Returns: {
+          address: string | null
+          contact_confirmed_at: string | null
+          created_at: string
+          display_name: string | null
+          id: string
+          phone: string | null
+          whatsapp: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "profiles"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      save_scribe_visit: {
+        Args: { p: Json }
+        Returns: {
+          clinic_id: string
+          confirmed_for: string | null
+          created_at: string
+          created_by: string | null
+          decided_at: string | null
+          decided_by: string | null
+          decision_reason: string | null
+          doctor_id: string | null
+          examined_by_name: string | null
+          id: string
+          notes_for_doctor: string | null
+          pet_id: string
+          reason: string | null
+          requested_for: string | null
+          scribe_session_id: string | null
+          soap: Json | null
+          status: string
+          suggested_for: string | null
+          summary: Json | null
+          token: number | null
+          token_day: string | null
+          transcript: Json | null
+          verification: string
+          verified_at: string | null
+          verified_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "visits"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      save_visit: {
+        Args: { p: Json }
+        Returns: {
+          clinic_id: string
+          confirmed_for: string | null
+          created_at: string
+          created_by: string | null
+          decided_at: string | null
+          decided_by: string | null
+          decision_reason: string | null
+          doctor_id: string | null
+          examined_by_name: string | null
+          id: string
+          notes_for_doctor: string | null
+          pet_id: string
+          reason: string | null
+          requested_for: string | null
+          scribe_session_id: string | null
+          soap: Json | null
+          status: string
+          suggested_for: string | null
+          summary: Json | null
+          token: number | null
+          token_day: string | null
+          transcript: Json | null
+          verification: string
+          verified_at: string | null
+          verified_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "visits"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      set_clinic_accepts_new_patients: {
+        Args: { p_clinic: string; p_on: boolean }
+        Returns: boolean
+      }
       set_visit_status: {
         Args: { p_confirmed_for?: string; p_status: string; p_visit: string }
         Returns: {
@@ -738,15 +1499,27 @@ export type Database = {
           confirmed_for: string | null
           created_at: string
           created_by: string | null
+          decided_at: string | null
+          decided_by: string | null
+          decision_reason: string | null
+          doctor_id: string | null
+          examined_by_name: string | null
           id: string
           notes_for_doctor: string | null
           pet_id: string
           reason: string | null
           requested_for: string | null
+          scribe_session_id: string | null
+          soap: Json | null
           status: string
+          suggested_for: string | null
           summary: Json | null
           token: number | null
           token_day: string | null
+          transcript: Json | null
+          verification: string
+          verified_at: string | null
+          verified_by: string | null
         }
         SetofOptions: {
           from: "*"
@@ -756,6 +1529,63 @@ export type Database = {
         }
       }
       shared_pet_view: { Args: { p_token: string }; Returns: Json }
+      upsert_visit_reminder: {
+        Args: {
+          p_due: string
+          p_key: string
+          p_pet: string
+          p_prov: string
+          p_title: string
+          p_type: string
+          p_visit: string
+        }
+        Returns: undefined
+      }
+      verify_visit: {
+        Args: { p_visit: string }
+        Returns: {
+          clinic_id: string
+          confirmed_for: string | null
+          created_at: string
+          created_by: string | null
+          decided_at: string | null
+          decided_by: string | null
+          decision_reason: string | null
+          doctor_id: string | null
+          examined_by_name: string | null
+          id: string
+          notes_for_doctor: string | null
+          pet_id: string
+          reason: string | null
+          requested_for: string | null
+          scribe_session_id: string | null
+          soap: Json | null
+          status: string
+          suggested_for: string | null
+          summary: Json | null
+          token: number | null
+          token_day: string | null
+          transcript: Json | null
+          verification: string
+          verified_at: string | null
+          verified_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "visits"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      visit_day: {
+        Args: {
+          v: Omit<
+            Database["public"]["Tables"]["visits"]["Row"],
+            Database["public"]["Tables"]["visits"]["ComputedFields"]
+          >
+        }
+        Returns: string
+      }
     }
     Enums: {
       [_ in never]: never

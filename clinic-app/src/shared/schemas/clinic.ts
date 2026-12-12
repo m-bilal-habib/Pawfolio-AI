@@ -64,3 +64,7 @@ export interface FollowUps {
   /** Last 7 days. */
   adherence: { petId: string; petName: string; expected: number; given: number }[];
 }
+
+/** A doctor working at the clinic. One clinic login is shared; whoever is examining picks their profile. */
+export const Doctor = z.object({ id: Id, clinicId: Id, name: z.string().min(2), active: z.boolean() });
+export type Doctor = z.infer<typeof Doctor>;

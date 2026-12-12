@@ -28,6 +28,8 @@ export const ScribeSoapDraft = z.object({
       weight_kg: optNum,
       owner_name: optText,
       owner_phone: optText,
+      /** The examining vet, only when a name is said ("Dr. Salim"). The clinic matches it to a doctor profile. */
+      examining_doctor_name: optText,
       is_possible_first_visit: z.boolean().default(false),
     })
     .default({ is_possible_first_visit: false }),

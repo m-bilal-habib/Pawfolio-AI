@@ -10,6 +10,8 @@ import ScribeReview from "@/pages/clinic/ScribeReview";
 import QuickVisit from "@/pages/clinic/QuickVisit";
 import FollowUps from "@/pages/clinic/FollowUps";
 import { CreateClinic } from "@/components/CreateClinic";
+import { RouteError } from "@/components/RouteError";
+import { lazyWithRetry } from "@/lib/lazy-retry";
 
 function AddClinic() {
   const navigate = useNavigate();
@@ -23,30 +25,41 @@ function Leave({ to }: { to: string }) {
 }
 
 export const router = createBrowserRouter([
-  { path: "/", element: <Leave to="/" /> },
-  { path: "/clinic/login", element: <Login role="clinic" /> },
-  { path: "/owner/login", element: <Leave to="/owner-login" /> },
-  { path: "/app/*", element: <Leave to="/owner" /> },
-  { path: "/share/:token", lazy: async () => ({ Component: (await import("@/pages/PublicView")).default }) },
   {
-    element: <RequireAuth role="clinic" />,
+    // Every route shares one branded error screen (stale files after a deploy reload once by themselves).
+    errorElement: <RouteError />,
     children: [
+      { path: "/", element: <Leave to="/" /> },
+      { path: "/clinic/login", element: <Login role="clinic" /> },
+      { path: "/owner/login", element: <Leave to="/owner-login" /> },
+      { path: "/app/*", element: <Leave to="/owner" /> },
+      { path: "/share/:token", lazy: lazyWithRetry(async () => ({ Component: (await import("@/pages/PublicView")).default })) },
       {
-        path: "/clinic",
-        element: <ClinicLayout />,
+        element: <RequireAuth role="clinic" />,
         children: [
-          { index: true, element: <Navigate to="queue" replace /> },
-          { path: "queue", element: <Queue /> },
-          { path: "scribe", element: <Scribe /> },
-          { path: "scribe/:sessionId", element: <ScribeReview /> },
-          { path: "quick-visit", element: <QuickVisit /> },
-          { path: "patients", element: <Patients /> },
-          { path: "patients/:petId", lazy: async () => ({ Component: (await import("@/pages/clinic/hub/PatientHub")).default }) },
-          { path: "follow-ups", element: <FollowUps /> },
-          { path: "new-clinic", element: <AddClinic /> },
+          {
+            path: "/clinic",
+            element: <ClinicLayout />,
+            errorElement: <RouteError />,
+            children: [
+              { index: true, element: <Navigate to="queue" replace /> },
+              { path: "queue", element: <Queue /> },
+              { path: "scribe", element: <Scribe /> },
+              { path: "scribe/:sessionId", element: <ScribeReview /> },
+              { path: "quick-visit", element: <QuickVisit /> },
+              { path: "patients", element: <Patients /> },
+              {
+                path: "patients/:petId",
+                errorElement: <RouteError />,
+                lazy: lazyWithRetry(async () => ({ Component: (await import("@/pages/clinic/hub/PatientHub")).default })),
+              },
+              { path: "follow-ups", element: <FollowUps /> },
+              { path: "new-clinic", element: <AddClinic /> },
+            ],
+          },
         ],
       },
+      { path: "*", element: <Leave to="/" /> },
     ],
   },
-  { path: "*", element: <Leave to="/" /> },
 ]);

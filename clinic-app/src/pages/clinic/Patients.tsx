@@ -3,7 +3,9 @@ import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link2, Plus, Search } from "lucide-react";
 import { useData } from "@/app/providers";
-import { Button, Card, Field, fieldClass, Pill, Sheet } from "@/components/kit";
+import { Button, Card, Field, fieldClass, Pill, Segmented, Sheet } from "@/components/kit";
+import { useDoctor } from "@/app/doctor-context";
+import { formatDay } from "@/lib/dates";
 import { PatientForm } from "./PatientForm";
 
 function useDebounced<T>(value: T, ms = 250): T {
@@ -22,7 +24,17 @@ export default function Patients() {
   const [adding, setAdding] = useState(false);
   const [linking, setLinking] = useState(false);
   const dq = useDebounced(q);
-  const { data: pets = [], isFetching } = useQuery({ queryKey: ["patients", dq], queryFn: () => data.searchPatients(dq) });
+  const { data: all = [], isFetching } = useQuery({ queryKey: ["patients", dq], queryFn: () => data.searchPatients(dq) });
+  // "My cases": pets the doctor on duty has examined. The record itself is shared by every doctor of the clinic.
+  const { doctor } = useDoctor();
+  const [scope, setScope] = useState<"mine" | "all">("all");
+  const mine = useQuery({
+    queryKey: ["patients", "doctor", doctor?.id],
+    queryFn: () => data.doctorPetIds(doctor!.id),
+    enabled: !!doctor && scope === "mine",
+  });
+  const showMine = scope === "mine" && !!doctor;
+  const pets = showMine ? all.filter((p) => mine.data?.includes(p.id)) : all;
 
   return (
     <section className="max-w-3xl space-y-4 p-6">
@@ -49,8 +61,26 @@ export default function Patients() {
         />
       </div>
 
+      {doctor && (
+        <Segmented
+          value={scope}
+          onChange={setScope}
+          options={[
+            { value: "mine", label: `My Cases (${doctor.name})` },
+            { value: "all", label: "All Clinic Patients" },
+          ]}
+        />
+      )}
+
       <div className="space-y-2">
-        {pets.length === 0 && !isFetching && (
+        {showMine && mine.isLoading && <p className="text-sm text-muted-foreground">Loading your cases…</p>}
+        {showMine && mine.isError && <p role="alert" className="text-sm text-destructive">Could not load your cases. Showing nothing until it works; try again.</p>}
+        {showMine && mine.isSuccess && pets.length === 0 && (
+          <Card className="text-sm text-muted-foreground">
+            {dq ? `None of ${doctor!.name}'s cases match "${dq}".` : `${doctor!.name} has no saved visits yet. All Clinic Patients shows everyone.`}
+          </Card>
+        )}
+        {!showMine && pets.length === 0 && !isFetching && (
           <Card className="space-y-2 text-sm text-muted-foreground">
             <p>{dq ? `No match for "${dq}".` : "No patients yet. Add one, or add a pet from an owner's share link."}</p>
             <Button variant="soft" className="min-h-9" onClick={() => setAdding(true)}>
@@ -66,6 +96,12 @@ export default function Patients() {
                   {p.name} <span className="text-sm font-normal capitalize text-muted-foreground">{p.breed ?? p.species}</span>
                 </div>
                 <div className="text-sm text-muted-foreground">{[p.ownerName, p.ownerPhone].filter(Boolean).join(" · ")}</div>
+                {p.lastVisitOn && (
+                  <div className="text-xs text-muted-foreground">
+                    Last visit {formatDay(p.lastVisitOn, { day: "numeric", month: "short" })}
+                    {p.lastDoctorName && <> · <span className={doctor && p.lastDoctorName === doctor.name ? "font-medium text-primary" : ""}>{p.lastDoctorName}</span></>}
+                  </div>
+                )}
               </div>
               {p.ownerLinked ? <Pill tone="sage">On Pawfolio</Pill> : <Pill>WhatsApp only</Pill>}
             </Card>

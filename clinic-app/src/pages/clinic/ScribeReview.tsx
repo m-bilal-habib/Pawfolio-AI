@@ -18,6 +18,7 @@ import { LocalFallback } from "./LocalFallback";
 import { PipelinePreview } from "./PipelinePreview";
 import { ScribeSaved } from "./ScribeSaved";
 import { mmss } from "./Scribe";
+import { MED_COLUMNS } from "@/shared/medicine-columns";
 
 const Please = () => <Pill tone="warn">Please check</Pill>;
 const num = (v: string) => (v === "" ? undefined : Number(v));
@@ -288,6 +289,7 @@ export default function ScribeReview() {
         }
       >
         {a.medications.length === 0 && <p className="text-sm text-muted-foreground">No medicines mentioned.</p>}
+        {a.medications.length > 0 && <MedicineHeader />}
         {a.medications.map((m, i) => (
           <MedicineRow
             key={i}
@@ -530,7 +532,7 @@ function PatientMatch({ draft, petId, onPick }: { draft: ScribeSoapDraft; petId:
     queryFn: () => data.searchPatients(query),
     enabled: query.length >= 3 && (looksLikePhone(query) || query.length >= 3),
   });
-  const detected = [p.pet_name, p.species, p.breed, p.weight_kg && `${p.weight_kg} kg`, p.owner_name, p.owner_phone].filter(Boolean).join(" · ");
+  const detected = [p.pet_name, p.species, p.breed, p.weight_kg && `${p.weight_kg} kg`, p.owner_name, p.owner_phone, p.examining_doctor_name && `examined by ${p.examining_doctor_name}`].filter(Boolean).join(" · ");
 
   return (
     <Block id="patient-block" title="Patient" summary={petId ? "Matched" : detected ? "Pick or add" : "Not detected"} defaultOpen={!petId}>
@@ -559,16 +561,47 @@ function PatientMatch({ draft, petId, onPick }: { draft: ScribeSoapDraft; petId:
   );
 }
 
+const MED_GRID = "grid gap-2 sm:grid-cols-[1.4fr_1fr_7rem_7rem]";
+
+/** Column headers above the medicine rows (wide screens; narrow screens label each box instead). */
+function MedicineHeader() {
+  return (
+    <div className={cn(MED_GRID, "hidden px-3 sm:grid")} aria-hidden>
+      {MED_COLUMNS.map((c) => (
+        <div key={c.label} className="text-xs font-semibold text-muted-foreground" title={c.hint}>{c.label}</div>
+      ))}
+    </div>
+  );
+}
+
+/** One labelled box. The label is visible on narrow screens and read by screen readers everywhere. */
+function MedField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block min-w-0 space-y-1">
+      <span className="text-xs font-medium text-muted-foreground sm:sr-only">{label}</span>
+      {children}
+    </label>
+  );
+}
+
 function MedicineRow({ m, onChange, onRemove }: { m: ScribeMedication; onChange: (m: ScribeMedication) => void; onRemove: () => void }) {
   const ongoing = m.as_needed || m.until_finished;
   const flag = m.needs_check || m.confidence === "low" || !m.name.trim() || (!ongoing && (!m.times_per_day || !m.duration_days)) || !m.dose_text;
   return (
     <div className="space-y-2 rounded-xl border p-3">
-      <div className="grid gap-2 sm:grid-cols-[1.4fr_1fr_6rem_6rem]">
-        <input aria-label="Medicine" placeholder="e.g. Amoxicillin" className={fieldClass} value={m.name} onChange={(e) => onChange({ ...m, name: e.target.value })} />
-        <input aria-label="Dose" placeholder="e.g. 1 tablet" className={fieldClass} value={m.dose_text ?? ""} onChange={(e) => onChange({ ...m, dose_text: e.target.value || undefined })} />
-        <input aria-label="Times per day" type="number" min={1} placeholder="e.g. 2" className={fieldClass} value={m.times_per_day ?? ""} onChange={(e) => onChange({ ...m, times_per_day: num(e.target.value) })} />
-        <input aria-label="Days" type="number" min={1} placeholder="e.g. 7" className={fieldClass} value={m.duration_days ?? ""} onChange={(e) => onChange({ ...m, duration_days: num(e.target.value) })} />
+      <div className={MED_GRID}>
+        <MedField label={MED_COLUMNS[0].label}>
+          <input placeholder="e.g. Amoxicillin" className={fieldClass} value={m.name} onChange={(e) => onChange({ ...m, name: e.target.value })} />
+        </MedField>
+        <MedField label={MED_COLUMNS[1].label}>
+          <input placeholder="e.g. 1 ml, 1 drop, 1 tab" className={fieldClass} value={m.dose_text ?? ""} onChange={(e) => onChange({ ...m, dose_text: e.target.value || undefined })} />
+        </MedField>
+        <MedField label={MED_COLUMNS[2].label}>
+          <input type="number" min={1} max={24} inputMode="numeric" placeholder="e.g. 2" className={fieldClass} value={m.times_per_day ?? ""} onChange={(e) => onChange({ ...m, times_per_day: num(e.target.value) })} />
+        </MedField>
+        <MedField label={MED_COLUMNS[3].label}>
+          <input type="number" min={1} max={365} inputMode="numeric" placeholder="e.g. 7" className={fieldClass} value={m.duration_days ?? ""} onChange={(e) => onChange({ ...m, duration_days: num(e.target.value) })} />
+        </MedField>
       </div>
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <label className="flex items-center gap-1.5">
