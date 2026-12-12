@@ -33,7 +33,7 @@ export const router = createBrowserRouter([
     errorElement: <RouteError />,
     children: [
       { path: "/", element: <Leave to="/" /> },
-      { path: "/clinic/login", element: <Login role="clinic" /> },
+      { path: "/clinic/login", element: <Login /> },
       { path: "/owner/login", element: <Leave to="/owner-login" /> },
       { path: "/app/*", element: <Leave to="/owner" /> },
       { path: "/share/:token", lazy: lazyWithRetry(async () => ({ Component: (await import("@/pages/PublicView")).default })) },

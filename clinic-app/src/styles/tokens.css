@@ -2,7 +2,9 @@
    Owner: warm cream/beige + sage. Clinic: cooler sage-tinted workspace, same family. */
 
 :root,
-[data-mode="owner"] {
+[data-mode="owner"],
+/* The clinic sign-in page wears the website's warm brand palette (the same values as the owner palette). */
+[data-mode="brand"] {
   --background: #f7f4ea;
   --frame: #e8d5bd;
   --foreground: #49372d;
@@ -108,4 +110,8 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  /* Website brand fonts (loaded in index.html), used by the sign-in page. */
+  --font-brand: "Nunito", ui-sans-serif, system-ui, sans-serif;
+  --font-kicker: "Fraunces", Georgia, serif;
+  --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
 }

@@ -31,3 +31,15 @@
 @media (prefers-reduced-motion: reduce) {
   .paw-step { animation: none; opacity: 0.8; }
 }
+
+/* Clinic sign-in page (src/pages/Login.tsx): a gentle entrance, floating cards and recording bars. */
+.login-rise { animation: login-rise 0.5s ease-out both; }
+.login-bob { animation: login-bob 6s ease-in-out infinite; }
+.login-bob-slow { animation-duration: 7.5s; animation-delay: -2.5s; }
+.login-bars > i { display: block; width: 4px; border-radius: 4px; background: currentColor; animation: login-bar 1.2s ease-in-out infinite; }
+@keyframes login-rise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes login-bob { 50% { transform: translateY(-8px); } }
+@keyframes login-bar { 50% { transform: scaleY(0.35); } }
+@media (prefers-reduced-motion: reduce) {
+  .login-rise, .login-bob, .login-bars > i { animation: none; }
+}
