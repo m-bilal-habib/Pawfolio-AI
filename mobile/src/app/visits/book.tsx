@@ -182,8 +182,8 @@ export default function BookVisit() {
               <Text style={styles.urgentText}>
                 For an emergency, the fastest help is a phone call. Pawfolio cannot judge how serious something is.
               </Text>
-              <Btn label={`Call ${CLINIC.phone}`} icon="call" onPress={callClinic} />
-              <Text style={styles.urgentText}>📍 {CLINIC.address}</Text>
+              <Btn label={CLINIC.phone ? `Call ${CLINIC.phone}` : 'Call the clinic'} icon="call" onPress={callClinic} />
+              {!!CLINIC.address && <Text style={styles.urgentText}>📍 {CLINIC.address}</Text>}
               <Text style={styles.urgentText}>If the clinic is closed, go to the nearest emergency vet.</Text>
               <Btn label="Book the soonest slot instead" variant="secondary" small onPress={() => setStep(1)} />
             </Card>

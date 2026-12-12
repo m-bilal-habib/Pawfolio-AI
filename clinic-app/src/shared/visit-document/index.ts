@@ -1,5 +1,7 @@
-import { formatDay, localDay } from "@/lib/dates";
-import { ageLabel } from "../profile";
+import { formatReportDay, formatReportTime, localDay } from "@/lib/dates";
+import { ageText } from "../profile";
+import { clinicHeaderLines, type ClinicProfile } from "../clinic-profile";
+import { dropFollowUpRepeats, NOTE_SECTIONS, plainFrequency, REPORT_TITLE, stripFollowUpSentences } from "../clinical-notes";
 import type { CareItem, HealthEntry, Pet, Visit } from "../schemas";
 
 /**
@@ -7,9 +9,10 @@ import type { CareItem, HealthEntry, Pet, Visit } from "../schemas";
  * printed and turned into a PDF from one source. Everything shown comes from the saved record; nothing is invented.
  */
 export interface VisitDocInput {
-  /** "clinic" adds the SOAP note. "owner" is the plain-language copy. */
+  /** "clinic" adds the clinical note. "owner" is the plain-language copy. */
   audience: "clinic" | "owner";
-  clinic: { name: string; phone?: string };
+  /** The clinic's profile (Clinic settings): name, address, phones, email, registration number. */
+  clinic: ClinicProfile;
   pet: Pet;
   visit: Visit;
   /** All of the pet's care items; the ones from this visit are picked here. */
@@ -44,7 +47,7 @@ export function scheduleText(c: CareItem): string {
     return `${freq} at ${r.times.join(", ")}${r.durationDays ? ` for ${r.durationDays} days` : ""}`;
   }
   if (r.kind === "as_needed") return "Only when needed";
-  return c.instructions?.trim() || "As directed";
+  return plainFrequency(c.instructions) || "As directed";
 }
 
 export function visitDay(v: Visit): string {
@@ -71,7 +74,8 @@ const CSS = `
 .vd h1,.vd h2,.vd h3,.vd p{margin:0}
 .vd-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-bottom:18px;border-bottom:3px solid var(--sage)}
 .vd-brand{font:600 22px/1.2 Georgia,"Times New Roman",serif;color:var(--sage)}
-.vd-brand small{display:block;margin-top:4px;font:400 12px/1.4 "Segoe UI",system-ui,sans-serif;color:var(--muted)}
+.vd-brand small{display:block;margin-top:3px;font:400 12px/1.4 "Segoe UI",system-ui,sans-serif;color:var(--muted)}
+.vd-brand small:first-of-type{margin-top:6px}
 .vd-doc{text-align:right}
 .vd-doc strong{display:block;font:600 11px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
 .vd-doc span{display:block;margin-top:6px;font-size:15px;font-weight:600}
@@ -102,9 +106,10 @@ const CSS = `
 .vd-next{display:flex;align-items:center;gap:16px;padding:14px 18px;border-radius:12px;background:var(--sage);color:#fff}
 .vd-next .d{font:600 20px/1.1 Georgia,serif}
 .vd-next .l{font-size:11px;letter-spacing:.12em;text-transform:uppercase;opacity:.8}
-.vd-soap{display:grid;grid-template-columns:30px 1fr;gap:6px 10px}
-.vd-soap dt{font:700 15px/1.5 Georgia,serif;color:var(--sage)}
-.vd-soap dd{margin:0;white-space:pre-line}
+.vd-soap{margin:0}
+.vd-soap dt{margin-top:10px;font:600 13px/1.4 "Segoe UI",system-ui,sans-serif;color:var(--sage)}
+.vd-soap dt:first-child{margin-top:0}
+.vd-soap dd{margin:2px 0 0;white-space:pre-line}
 .vd-foot{margin-top:28px;padding-top:14px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;font-size:11.5px;color:var(--muted)}
 .vd-badge{display:inline-block;padding:2px 10px;border-radius:999px;font-weight:600;background:var(--sage-soft);color:var(--sage)}
 .vd-badge.draft{background:#f6ead9;color:#8a5a1f}
@@ -133,15 +138,16 @@ export function buildVisitDocument(i: VisitDocInput): VisitDocument {
   const meds = visitMedicines(i.care, visit);
   const vaccines = visitVaccines(i.vaccines, visit);
   const owner = i.audience === "owner";
-  const age = pet.birthDate ? ageLabel(pet.birthDate, today) : null;
-  const sexText = pet.sex ? `${cap(pet.sex)}${pet.neutered === undefined ? "" : pet.neutered ? (pet.sex === "female" ? ", spayed" : ", neutered") : ""}` : undefined;
+  const hasFollowUp = !!summary?.nextVisitOn;
+  const timeIso = visit.confirmedFor ?? summary?.savedAt;
+  const sexText = pet.sex ? `${cap(pet.sex)}${pet.neutered === undefined ? "" : pet.neutered ? (pet.sex === "female" ? ", spayed" : ", neutered") : ""}` : "Not recorded";
 
   const parts: string[] = [];
 
   parts.push(`
 <div class="vd-top">
-  <div class="vd-brand">${esc(clinic.name)}<small>${esc(clinic.phone ? `Tel ${clinic.phone}` : "Veterinary clinic")}</small></div>
-  <div class="vd-doc"><strong>Visit summary</strong><span>${esc(formatDay(day, { day: "numeric", month: "long", year: "numeric" }))}</span><em>${i.visitNumber ? `Visit #${i.visitNumber} · ` : ""}Ref ${esc(visit.id.slice(0, 8).toUpperCase())}</em></div>
+  <div class="vd-brand">${esc(clinic.name)}${clinicHeaderLines(clinic).map((l) => `<small>${esc(l)}</small>`).join("")}</div>
+  <div class="vd-doc"><strong>${esc(REPORT_TITLE)}</strong><span>${esc(formatReportDay(day))}${timeIso ? `, ${esc(formatReportTime(timeIso))}` : ""}</span><em>${i.visitNumber ? `Visit #${i.visitNumber} · ` : ""}Ref ${esc(visit.id.slice(0, 8).toUpperCase())}</em></div>
 </div>`);
 
   parts.push(`
@@ -149,7 +155,7 @@ export function buildVisitDocument(i: VisitDocInput): VisitDocument {
   ${row("Patient", pet.name)}
   ${row("Species", [cap(pet.species), pet.breed].filter(Boolean).join(" · "))}
   ${row("Sex", sexText)}
-  ${row("Age", age ? `${pet.dobIsApprox ? "About " : ""}${age}` : undefined)}
+  ${row("Age", ageText(pet.birthDate, day, pet.dobIsApprox))}
   ${row("Weight", pet.weightKg ? `${pet.weightKg} kg` : undefined)}
   ${row("Colour", pet.colorMarkings)}
   ${row("Microchip", pet.microchip)}
@@ -175,8 +181,8 @@ export function buildVisitDocument(i: VisitDocInput): VisitDocument {
   }
 
   if (vaccines.length) {
-    parts.push(`<div class="vd-sec vd-avoid"><h2>Vaccinations</h2><div class="tbl"><table><thead><tr><th>Vaccine</th><th>Given</th><th>Next due</th></tr></thead><tbody>${vaccines
-      .map((v) => `<tr><td><b>${esc(v.title)}</b></td><td>${esc(formatDay(v.occurredOn))}</td><td>${v.dueOn ? esc(formatDay(v.dueOn)) : "—"}</td></tr>`)
+    parts.push(`<div class="vd-sec vd-avoid"><h2>Vaccines given at this visit</h2><div class="tbl"><table><thead><tr><th>Vaccine</th><th>Next dose due</th></tr></thead><tbody>${vaccines
+      .map((v) => `<tr><td><b>${esc(v.title)}</b></td><td>${v.dueOn ? esc(formatReportDay(v.dueOn)) : "No due date recorded"}</td></tr>`)
       .join("")}</tbody></table></div></div>`);
   }
 
@@ -184,23 +190,23 @@ export function buildVisitDocument(i: VisitDocInput): VisitDocument {
     parts.push(`<div class="vd-sec vd-avoid"><h2>Tests ordered</h2><div class="vd-chips">${summary.tests.map((t) => `<span>${esc(t)}</span>`).join("")}</div></div>`);
   }
 
-  if (summary?.homeCare.length || summary?.homeCareUr?.length) {
+  const homeCare = dropFollowUpRepeats(summary?.homeCare ?? [], hasFollowUp);
+  if (homeCare.length || summary?.homeCareUr?.length) {
     parts.push(`<div class="vd-sec vd-avoid"><h2>Care at home</h2>${
-      summary.homeCare.length ? `<ul>${summary.homeCare.map((t) => `<li class="step">${esc(t)}</li>`).join("")}</ul>` : ""
-    }${summary.homeCareUr?.length ? `<div class="vd-ur" lang="ur"><ul>${summary.homeCareUr.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>` : ""}</div>`);
+      homeCare.length ? `<ul>${homeCare.map((t) => `<li class="step">${esc(t)}</li>`).join("")}</ul>` : ""
+    }${summary?.homeCareUr?.length ? `<div class="vd-ur" lang="ur"><ul>${summary.homeCareUr.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>` : ""}</div>`);
   }
 
   if (summary?.nextVisitOn) {
-    parts.push(`<div class="vd-sec vd-avoid"><div class="vd-next"><div><div class="l">Next visit</div><div class="d">${esc(formatDay(summary.nextVisitOn, { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</div></div></div></div>`);
+    parts.push(`<div class="vd-sec vd-avoid"><div class="vd-next"><div><div class="l">Next visit</div><div class="d">${esc(formatReportDay(summary.nextVisitOn, true))}</div></div></div></div>`);
   }
 
   if (!owner && visit.soap) {
-    const s = visit.soap;
-    parts.push(`<div class="vd-sec"><h2>Clinical note (SOAP)</h2><dl class="vd-soap">
-      <dt>S</dt><dd>${esc(s.subjective) || "—"}</dd>
-      <dt>O</dt><dd>${esc(s.objective) || "—"}</dd>
-      <dt>A</dt><dd>${esc(s.assessment) || "—"}</dd>
-      <dt>P</dt><dd>${esc(s.plan) || "—"}</dd></dl></div>`);
+    const note = visit.soap;
+    parts.push(`<div class="vd-sec"><h2>Clinical notes</h2><dl class="vd-soap">${NOTE_SECTIONS.map(({ key, label }) => {
+      const text = key === "plan" ? stripFollowUpSentences(note[key], hasFollowUp) : (note[key] ?? "").trim();
+      return `<dt>${esc(label)}</dt><dd>${esc(text) || "Not recorded"}</dd>`;
+    }).join("")}</dl></div>`);
   }
 
   const draft = visit.verification === "awaiting_vet";
@@ -211,8 +217,8 @@ export function buildVisitDocument(i: VisitDocInput): VisitDocument {
       : "";
   parts.push(`
 <div class="vd-foot vd-avoid">
-  <div>${badge}<div style="margin-top:6px">Prepared from the consultation on ${esc(formatDay(day))}. Please follow your vet's advice. If your pet gets worse, call the clinic${clinic.phone ? ` on ${esc(clinic.phone)}` : ""}.</div></div>
-  <div style="text-align:right;white-space:nowrap">Pawfolio AI<br>Printed ${esc(formatDay(today))}</div>
+  <div>${badge}<div style="margin-top:6px">Prepared from this consultation. Please follow your vet's advice. If your pet gets worse, call the clinic${clinic.phone ? ` on ${esc(clinic.phone)}` : ""}.</div></div>
+  <div style="text-align:right;white-space:nowrap">Pawfolio AI<br>Printed ${esc(formatReportDay(today))}</div>
 </div>`);
 
   const body = `<div class="vd">${parts.join("")}</div>`;

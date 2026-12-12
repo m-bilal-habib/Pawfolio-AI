@@ -25,12 +25,12 @@ export function ScribeSaved({ session }: { session: ScribeSession }) {
     enabled: !!session.visitId,
   });
 
-  const { clinicName } = useClinic();
+  const clinic = useClinic();
   // Same read the patient hub uses, so the care plan and vaccines of this visit are on the printed summary.
   const { data: profile } = useQuery({ queryKey: ["snapshot", session.petId, "hub"], queryFn: () => data.patientProfile(session.petId!), enabled: !!session.petId });
   const docInput = useMemo<VisitDocInput | null>(
-    () => (visit && pet && profile ? { audience: "clinic", clinic: { name: clinicName, phone: env.clinicPhone || undefined }, pet: profile.pet, visit, care: profile.care, vaccines: profile.vaccines, visitNumber: visitNumberOf(profile.visits, visit.id) } : null),
-    [visit, pet, profile, clinicName],
+    () => (visit && pet && profile ? { audience: "clinic", clinic: clinic.profile, pet: profile.pet, visit, care: profile.care, vaccines: profile.vaccines, visitNumber: visitNumberOf(profile.visits, visit.id) } : null),
+    [visit, pet, profile, clinic.profile],
   );
 
   if (!visit || !pet) return <PawLoader label="Opening the saved visit" />;

@@ -133,9 +133,12 @@ export function answerFromRecords(data: DataValue, petId: string, question: stri
       : notFound();
   }
   if (has(q, ['old', 'age', 'birthday', 'born'])) {
-    return { found: true, text: `${pet.name} was born on ${fmtFull(fromISO(pet.birthISO))}, so ${pet.name} is ${ageText(pet.birthISO)} old.`, cites: [{ label: `${pet.name}'s profile`, href: `/more/pet/${pet.id}` }] };
+    if (!pet.birthISO) return notFound();
+    const born = `${fmtFull(fromISO(pet.birthISO))}${pet.dobIsApprox ? ' (an estimate from the clinic)' : ''}`;
+    return { found: true, text: `${pet.name} was born on ${born}, so ${pet.name} is ${ageText(pet.birthISO, pet.dobIsApprox)} old.`, cites: [{ label: `${pet.name}'s profile`, href: `/more/pet/${pet.id}` }] };
   }
   if (has(q, ['breed'])) {
+    if (!pet.breed) return notFound();
     return { found: true, text: `${pet.name} is recorded as a ${pet.breed} ${pet.species.toLowerCase()}.`, cites: [{ label: `${pet.name}'s profile`, href: `/more/pet/${pet.id}` }] };
   }
 

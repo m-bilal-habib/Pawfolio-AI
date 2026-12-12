@@ -10,7 +10,7 @@ import { daysUntil, formatDay, localDay } from "@/lib/dates";
 import { toInternational } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { hasEnded } from "@/shared/care-engine";
-import { ageLabel, profileAlerts, vaccineStatus } from "@/shared/profile";
+import { ageText, profileAlerts, vaccineStatus } from "@/shared/profile";
 import { AskPanel } from "./AskPanel";
 import { EditPetSheet, MissingNudges } from "./EditPet";
 import { Feed, OpenDocument } from "./Feed";
@@ -61,9 +61,12 @@ export default function PatientHub() {
     pet.breed ?? pet.species,
     pet.sex,
     pet.neutered === undefined ? undefined : pet.neutered ? (pet.sex === "female" ? "spayed" : "neutered") : "intact",
-    pet.birthDate && `${pet.dobIsApprox ? "about " : ""}${ageLabel(pet.birthDate, today)}`,
+    pet.birthDate ? ageText(pet.birthDate, today, pet.dobIsApprox) : "Age not recorded",
     pet.colorMarkings,
-  ].filter(Boolean);
+  ]
+    .filter((m): m is string => Boolean(m))
+    // First letter only: CSS capitalize would turn the age into "1 Year, 3 Months".
+    .map((m) => m.charAt(0).toUpperCase() + m.slice(1));
 
   const jump = (id: string) => {
     setHighlight(id);
@@ -82,7 +85,7 @@ export default function PatientHub() {
             <h1 className="text-2xl font-semibold">{pet.name}</h1>
             <Pill tone={pet.ownerLinked ? "sage" : "tan"}>{pet.ownerLinked ? "Claimed by owner" : "Clinic-held"}</Pill>
           </div>
-          <p className="text-sm capitalize text-muted-foreground">{meta.join(" · ") || "Details not recorded yet"}</p>
+          <p className="text-sm text-muted-foreground">{meta.join(" · ") || "Details not recorded yet"}</p>
           <p className="text-sm text-muted-foreground">
             {[pet.ownerName, pet.ownerPhone, pet.ownerWhatsapp && pet.ownerWhatsapp !== pet.ownerPhone ? `WhatsApp ${pet.ownerWhatsapp}` : null].filter(Boolean).join(" · ") ||
               "Owner contact not recorded"}

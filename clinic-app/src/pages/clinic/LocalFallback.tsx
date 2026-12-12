@@ -44,7 +44,7 @@ export function LocalFallback({ sessionId }: { sessionId: string }) {
       const transcript = await localTranscribe(wav, language, ctl.signal);
 
       setPhase("drafting");
-      setLabel("Writing the SOAP note");
+      setLabel("Writing the clinical notes");
       let result: LocalDraftResult | undefined;
       let draftError = "";
       try {
@@ -61,7 +61,7 @@ export function LocalFallback({ sessionId }: { sessionId: string }) {
         unsupportedNumbers: result?.unsupportedNumbers,
         unsupportedMeds: result?.unsupportedMeds,
       });
-      if (draftError) draft.missing_or_unclear_fields.unshift(`The local SOAP note could not be written (${draftError}). Only the transcript is available.`);
+      if (draftError) draft.missing_or_unclear_fields.unshift(`The local clinical notes could not be written (${draftError}). Only the transcript is available.`);
       await data.setScribeDraft(sessionId, draft);
       await qc.invalidateQueries({ queryKey: ["scribe", sessionId] });
     } catch (e) {

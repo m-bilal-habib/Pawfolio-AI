@@ -1,3 +1,4 @@
+import { ageText as reportAge } from './report';
 // Small date helpers used by every screen. All dates are plain local dates.
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -58,19 +59,11 @@ export const relativeDay = (d: Date): string => {
   return fmtShort(d);
 };
 
-/** "3 years 2 months" */
-export const ageText = (birthISO: string): string => {
-  const b = fromISO(birthISO);
-  const t = startOfToday();
-  let months = (t.getFullYear() - b.getFullYear()) * 12 + (t.getMonth() - b.getMonth());
-  if (t.getDate() < b.getDate()) months -= 1;
-  if (months < 0) months = 0;
-  const y = Math.floor(months / 12);
-  const m = months % 12;
-  if (y === 0) return `${m} ${m === 1 ? 'month' : 'months'}`;
-  if (m === 0) return `${y} ${y === 1 ? 'year' : 'years'}`;
-  return `${y} ${y === 1 ? 'year' : 'years'} ${m} ${m === 1 ? 'month' : 'months'}`;
-};
+/**
+ * The pet's age today, exact from the date of birth: "3 years, 2 months, 5 days". A birth date the clinic estimated
+ * from an age shows years and months with "(estimated)"; none shows "Not recorded". Same rule as the visit reports.
+ */
+export const ageText = (birthISO: string, estimated = false): string => reportAge(birthISO, toISO(startOfToday()), estimated);
 
 /** "5:00 PM" -> minutes since midnight */
 export const timeToMinutes = (t: string): number => {

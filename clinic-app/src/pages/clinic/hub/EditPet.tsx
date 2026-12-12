@@ -7,7 +7,7 @@ import { Button, Field, fieldClass, Sheet } from "@/components/kit";
 import type { PetPatch } from "@/data/client";
 import { localDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { parseAge, ageLabel, missingFields, type MissingField } from "@/shared/profile";
+import { parseAge, ageText, missingFields, type MissingField } from "@/shared/profile";
 import type { Pet } from "@/shared/schemas";
 
 const SPECIES: Pet["species"][] = ["dog", "cat", "bird", "rabbit", "other"];
@@ -17,7 +17,7 @@ const NUDGE_EXAMPLE: Partial<Record<MissingField["key"], string>> = {
   ownerPhone: "e.g. 0300 1234567",
   ownerName: "e.g. Ayesha Khan",
   breed: "e.g. Labrador Retriever",
-  birthDate: "e.g. 3 years 4 months",
+  birthDate: "e.g. 2024-05-14, or 3 years 4 months",
   microchip: "e.g. 985112345678901",
 };
 
@@ -152,6 +152,7 @@ export function EditPetSheet({ pet, open, onClose }: { pet: Pet; open: boolean; 
     breed: pet.breed ?? "",
     sex: pet.sex ?? null,
     neutered: pet.neutered ?? null,
+    dob: pet.birthDate && !pet.dobIsApprox ? pet.birthDate : "",
     ageText: "",
     colorMarkings: pet.colorMarkings ?? "",
     microchip: pet.microchip ?? "",
@@ -178,7 +179,11 @@ export function EditPetSheet({ pet, open, onClose }: { pet: Pet; open: boolean; 
       ownerPhone: f.ownerPhone,
       ownerWhatsapp: f.ownerWhatsapp,
     };
-    if (age) {
+    // An exact date of birth wins over an age; an age is saved as an estimated birth date.
+    if (f.dob && f.dob !== pet.birthDate) {
+      patch.birthDate = f.dob;
+      patch.dobIsApprox = false;
+    } else if (!f.dob && age) {
       patch.birthDate = age.birthDate;
       patch.dobIsApprox = age.approx;
     }
@@ -201,10 +206,16 @@ export function EditPetSheet({ pet, open, onClose }: { pet: Pet; open: boolean; 
           <Choice value={f.sex} options={[{ v: "male", label: "Male" }, { v: "female", label: "Female" }]} onChange={(v) => set("sex", v)} /></div>
         <div className="space-y-1"><div className="text-xs font-medium text-muted-foreground">Neutered / spayed</div>
           <Choice value={f.neutered} options={[{ v: true, label: "Yes" }, { v: false, label: "No" }]} onChange={(v) => set("neutered", v)} /></div>
-        <Field label={`Age${pet.birthDate ? ` (now ${pet.dobIsApprox ? "about " : ""}${ageLabel(pet.birthDate, localDay()) ?? ""})` : ""}`}>
-          <input className={fieldClass} placeholder="e.g. 3 years 4 months" value={f.ageText} onChange={(e) => set("ageText", e.target.value)} />
-          {f.ageText.trim() && <span className="block text-xs text-muted-foreground">{age ? `Born about ${age.birthDate}` : "Could not read that age."}</span>}
+        <Field label={`Date of birth${pet.birthDate ? ` (age today: ${ageText(pet.birthDate, localDay(), pet.dobIsApprox)})` : ""}`}>
+          <input type="date" max={localDay()} className={fieldClass} value={f.dob} onChange={(e) => set("dob", e.target.value)} />
+          <span className="block text-xs text-muted-foreground">Gives the exact age on visit reports.</span>
         </Field>
+        {!f.dob && (
+          <Field label="Or the age, if the date of birth is unknown">
+            <input className={fieldClass} placeholder="e.g. 3 years 4 months" value={f.ageText} onChange={(e) => set("ageText", e.target.value)} />
+            {f.ageText.trim() && <span className="block text-xs text-muted-foreground">{age ? `Saved as an estimate (born around ${age.birthDate}).` : "Could not read that age."}</span>}
+          </Field>
+        )}
         <Field label="Colour or markings"><input placeholder="e.g. Golden with a white chest" className={fieldClass} value={f.colorMarkings} onChange={(e) => set("colorMarkings", e.target.value)} /></Field>
         <Field label="Microchip"><input placeholder="e.g. 985112345678901" className={fieldClass} value={f.microchip} onChange={(e) => set("microchip", e.target.value)} /></Field>
         <div className="grid gap-3 sm:grid-cols-2">

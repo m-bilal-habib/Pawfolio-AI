@@ -5,7 +5,7 @@ import { env } from "@/lib/env";
 import { clearClinicDeviceChoices } from "@/lib/active-doctor";
 import { CONFIG_HELP, getSupabase, supabaseMisconfigured } from "@/lib/supabase";
 import { PawLoader } from "@/components/PawLoader";
-import { CreateClinic } from "@/components/CreateClinic";
+import { CompleteClinicProfile, CreateClinic } from "@/components/CreateClinic";
 import { ClinicProvider, useClinicMembership } from "./clinic-context";
 
 interface AuthValue {
@@ -76,8 +76,14 @@ export function RequireAuth({ role }: { role: "owner" | "clinic" }) {
     if (membership.error) return <Notice title="Could not load your clinic" body={(membership.error as Error).message} onSignOut={signOut} />;
     // No clinic yet: start one (or, for a pet owner, go to the owner app). Staff joining an existing clinic
     // are still added by that clinic's admin.
-    if (!membership.data) return <CreateClinic onSignOut={() => void signOut()} />;
-    return <ClinicProvider value={membership.data}><Outlet /></ClinicProvider>;
+    if (!membership.data) return <CreateClinic email={session.user.email} onSignOut={() => void signOut()} />;
+    // An admin completes the clinic's required details before working (staff see a reminder instead). Demo clinics
+    // are sample data and cannot be edited.
+    const c = membership.data;
+    if (c.profileMissing.length && c.isAdmin && !c.isDemo) {
+      return <CompleteClinicProfile clinicId={c.clinicId} profile={c.profile} missing={c.profileMissing} email={session.user.email} onSignOut={() => void signOut()} />;
+    }
+    return <ClinicProvider value={c}><Outlet /></ClinicProvider>;
   }
   return <Outlet />;
 }

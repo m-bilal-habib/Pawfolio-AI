@@ -6,7 +6,8 @@ import { isChunkLoadError, reloadOnce } from "@/lib/lazy-retry";
 import { buildVisitDocument, type VisitDocInput } from "@/shared/visit-document";
 
 /**
- * Preview, Download SOAP PDF (a real, text-based SOAP & Prescription PDF) and, for the clinic, Print, for one visit.
+ * Preview, Download visit report (a real, text-based "Veterinary Visit Summary & Prescription" PDF) and, for the
+ * clinic, Print, for one visit.
  * The owner gets Preview and Download only; printing stays a clinic action.
  */
 export function VisitDocActions({ input, allowPrint = false, className }: { input: VisitDocInput; allowPrint?: boolean; className?: string }) {
@@ -34,7 +35,7 @@ export function VisitDocActions({ input, allowPrint = false, className }: { inpu
     <div className={className}>
       <div className="flex flex-wrap gap-2">
         <Button variant="soft" onClick={() => setPreview(true)}><Eye className="size-4" /> Preview</Button>
-        <Button variant="soft" loading={busy} onClick={download}><Download className="size-4" /> Download SOAP PDF</Button>
+        <Button variant="soft" loading={busy} onClick={download}><Download className="size-4" /> Download visit report</Button>
         {allowPrint && <Button variant="soft" onClick={() => printHtml(doc.html)}><Printer className="size-4" /> Print</Button>}
       </div>
       {error && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}

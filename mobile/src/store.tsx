@@ -9,6 +9,7 @@ import { useProfile } from './profile';
 import { ContactScreen, SignInScreen, WelcomeScreen } from './components/AuthScreens';
 import type { OwnerContactInput } from './visitDetails';
 import { fetchOwnerData, pushOwnerData, readCache, stableJson, SYNC_KEYS, type SyncKey, writeCache } from './ownerData';
+import { clinicAddress } from './report';
 import { ApiError, backendConfigured, type ClinicReminder, type ClinicRef, freshSession, goToLogin, isUuid, live, loadDoseLog, loadLive, loadNotifications, type ServerNotification, newId, parseDoseId } from './backend';
 
 // =====================================================================
@@ -43,11 +44,18 @@ export type Pet = {
   name: string;
   emoji: string;
   species: 'Dog' | 'Cat' | 'Other';
+  /** Empty when not recorded (shown as "Not recorded"). */
   breed: string;
-  sex: 'Male' | 'Female';
+  /** Empty when not recorded. */
+  sex: 'Male' | 'Female' | '';
+  /** Date of birth (YYYY-MM-DD), empty when not recorded. */
   birthISO: string;
+  /** True when the clinic estimated the birth date from an age ("about 3 years"). */
+  dobIsApprox?: boolean;
+  /** 0 when not recorded. */
   weightKg: number;
-  neutered: boolean;
+  /** null when not recorded. */
+  neutered: boolean | null;
   microchip: string;
   photoUri: string | null;
   allergies: string[]; // entered by the owner: not verified
@@ -554,8 +562,8 @@ function useBuildData() {
         // The clinic shown everywhere is the real one; nothing from the sample clinic is kept.
         CLINIC.name = data.clinic?.name ?? 'Your clinic';
         CLINIC.phone = data.clinic?.phone ?? '';
-        CLINIC.address = '';
-        CLINIC.hours = 'Please call the clinic for opening hours';
+        CLINIC.address = data.clinic ? clinicAddress(data.clinic) : '';
+        CLINIC.hours = data.clinic?.hours ?? '';
         CLINIC.vets = [`${CLINIC.name} team`];
         setProfile({ ...profile, name: fullName, email: s.user.email ?? '', phone: contact?.phone ?? '', whatsapp: contact?.whatsapp ?? '', address: contact?.address ?? '' });
         if (data.pets.length === 0) {
@@ -1183,7 +1191,7 @@ function useBuildData() {
         {
           id: uid('c'), petId, from: 'clinic', ts: Date.now(),
           text: afterHours
-            ? `Thanks for your message. The clinic is closed now (${CLINIC.hours}). We will reply when we open. If this is urgent, please call ${CLINIC.phone}.`
+            ? `Thanks for your message. The clinic is closed now${CLINIC.hours ? ` (${CLINIC.hours})` : ''}. We will reply when we open.${CLINIC.phone ? ` If this is urgent, please call ${CLINIC.phone}.` : ''}`
             : 'Thanks, we got your message. A team member will reply shortly. If this is urgent, please call us.',
         },
       ]);

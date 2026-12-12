@@ -20,8 +20,8 @@ export default function PetsScreen() {
               <Avatar pet={p} size={64} />
               <View style={styles.flex}>
                 <Text style={styles.name}>{p.name}</Text>
-                <Text style={styles.sub}>{p.breed} · {ageText(p.birthISO)}</Text>
-                <Text style={styles.sub}>{p.sex} · {fmtWeight(p.weightKg, settings.units)}</Text>
+                <Text style={styles.sub}>{[p.breed || p.species, p.birthISO ? ageText(p.birthISO, p.dobIsApprox) : 'Age not recorded'].join(' · ')}</Text>
+                <Text style={styles.sub}>{[p.sex, p.weightKg > 0 ? fmtWeight(p.weightKg, settings.units) : ''].filter(Boolean).join(' · ') || 'Add sex and weight in Edit'}</Text>
               </View>
               {p.id === activePetId ? <Pill tone="sage" label="Showing now" /> : <Btn label="Switch" small variant="secondary" onPress={() => setActivePetId(p.id)} />}
             </View>

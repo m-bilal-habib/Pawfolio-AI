@@ -22,19 +22,26 @@ export async function saveVisitPdf(m: VisitPdfModel): Promise<void> {
   const heading = (t: string) => { y += 3; room(10); text(t.toUpperCase(), 10, true, [78, 122, 85]); };
 
   text(m.clinic, 17, true);
-  text(`Visit summary (SOAP)${m.visitNumber ? ` - Visit #${m.visitNumber}` : ''} - ${m.dateLabel}`, 10, false, [94, 107, 96]);
+  m.clinicLines.forEach((l) => text(l, 9, false, [94, 107, 96]));
+  y += 1;
+  text(m.title.toUpperCase(), 9, true, [94, 107, 96]);
+  text(`${m.dateLabel}${m.visitNumber ? ` - Visit #${m.visitNumber}` : ''}`, 11, true);
+  doc.setDrawColor(78, 122, 85).setLineWidth(0.6).line(M, y, M + CW, y);
+  y += 4;
   if (m.examinedBy) text(`Examined by: ${m.examinedBy}`, 11, true);
   heading('Patient');
   text(`${m.pet.name} - ${m.pet.details}`);
+  text(`Age: ${m.pet.age}`);
   if (m.pet.allergies.length) text(`Allergies: ${m.pet.allergies.join(', ')}`);
   heading('Owner');
-  text(`${m.owner.name || '-'} - Phone: ${m.owner.phone || '-'}${m.owner.whatsapp ? ` - WhatsApp: ${m.owner.whatsapp}` : ''}`);
+  text(`${m.owner.name || 'Not recorded'} - Phone: ${m.owner.phone || 'Not recorded'}${m.owner.whatsapp ? ` - WhatsApp: ${m.owner.whatsapp}` : ''}`);
   heading('Reason for visit');
   text(m.reason);
-  if (m.soap) {
-    heading('Clinical notes (SOAP)');
-    (['subjective', 'objective', 'assessment', 'plan'] as const).forEach((k) => {
-      if (m.soap![k].trim()) text(`${k[0].toUpperCase()}${k.slice(1)}: ${m.soap![k]}`);
+  if (m.notes.length) {
+    heading('Clinical notes');
+    m.notes.forEach((n) => {
+      text(n.label, 10, true, [78, 122, 85]);
+      text(n.text);
     });
   }
   if (m.summary.length) { heading('Summary'); m.summary.forEach((s) => text(`- ${s}`)); }
@@ -61,8 +68,8 @@ export async function saveVisitPdf(m: VisitPdfModel): Promise<void> {
   }
   if (m.homeCare.length) { heading('Care at home'); m.homeCare.forEach((h) => text(`- ${h}`)); }
   if (m.followUp || m.vaccinesDue.length) {
-    heading('Follow-up and vaccines');
-    if (m.followUp) text(`Follow-up: ${m.followUp}`);
+    heading('Follow-up & vaccines due');
+    if (m.followUp) text(`Next visit: ${m.followUp}`, 10, true);
     m.vaccinesDue.forEach((v) => text(v));
   }
   y += 4;

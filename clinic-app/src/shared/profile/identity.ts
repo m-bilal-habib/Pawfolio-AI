@@ -89,7 +89,7 @@ export function describeIdentity(id: PetIdentity): string[] {
   return Object.entries(id)
     .filter(([k, v]) => k in LABEL && v !== undefined)
     .map(([k, v]) => {
-      if (k === "birth_date") return `${LABEL[k]}: ${id.dob_is_approx ? "about " : ""}${v}`;
+      if (k === "birth_date") return `${LABEL[k]}: ${v}${id.dob_is_approx ? " (estimated)" : ""}`;
       if (k === "neutered") return `${LABEL[k]}: ${v ? "yes" : "no"}`;
       return `${LABEL[k]}: ${v}`;
     });

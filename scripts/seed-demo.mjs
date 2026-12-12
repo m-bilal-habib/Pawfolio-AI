@@ -109,10 +109,13 @@ ${user(U.vetB, DEMO_ACCOUNTS.vetB, "Dr. Sana Malik")}
 ${user(U.owner, DEMO_ACCOUNTS.owner, "Ayesha Kamran")}
 
 -- clinics (each vet is admin of one; the owner has no clinic membership)
-insert into public.clinics (id, name, phone, whatsapp, timezone) values
-  (${q(C.greenPaws)}, 'Green Paws Veterinary Clinic', '+92 42 3500 1122', '+92 300 0001122', 'Asia/Karachi'),
-  (${q(C.cityPets)}, 'City Pets Animal Hospital', '+92 21 3400 7788', '+92 321 0007788', 'Asia/Karachi')
-on conflict (id) do nothing;
+insert into public.clinics (id, name, phone, whatsapp, timezone, address_line, city, email, hours) values
+  (${q(C.greenPaws)}, 'Green Paws Veterinary Clinic', '+92 42 3500 1122', '+92 300 0001122', 'Asia/Karachi',
+   '12 Main Boulevard, Gulberg III', 'Lahore', 'hello@greenpaws-vet.example', 'Mon to Sat, 10 am to 8 pm'),
+  (${q(C.cityPets)}, 'City Pets Animal Hospital', '+92 21 3400 7788', '+92 321 0007788', 'Asia/Karachi',
+   '45 Shahrah-e-Faisal, PECHS Block 2', 'Karachi', 'care@citypets-clinic.example', 'Daily, 9 am to 9 pm')
+on conflict (id) do update set address_line = excluded.address_line, city = excluded.city, email = excluded.email,
+  hours = excluded.hours, phone = excluded.phone, whatsapp = excluded.whatsapp;
 insert into public.clinic_members (clinic_id, user_id, role, is_admin) values
   (${q(C.greenPaws)}, ${q(U.vetA)}, 'vet', true),
   (${q(C.cityPets)}, ${q(U.vetB)}, 'vet', true)

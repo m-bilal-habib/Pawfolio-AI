@@ -2,7 +2,8 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { setActiveClinicId } from "@/lib/active-clinic";
-import { AudioLines, ClipboardList, LogOut, Menu, Mic, Repeat, Stethoscope, Users, X, type LucideIcon } from "lucide-react";
+import { AudioLines, ClipboardList, LogOut, Menu, Mic, Repeat, Settings, Stethoscope, Users, X, type LucideIcon } from "lucide-react";
+import { listMissing } from "@/shared/clinic-profile";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/app/auth";
 import { useClinic } from "@/app/clinic-context";
@@ -17,6 +18,7 @@ const items: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/clinic/quick-visit", label: "Quick Visit", icon: Mic },
   { to: "/clinic/patients", label: "Patients", icon: Users },
   { to: "/clinic/follow-ups", label: "Follow-ups", icon: Repeat },
+  { to: "/clinic/settings", label: "Clinic settings", icon: Settings },
 ];
 
 export function ClinicLayout() {
@@ -68,6 +70,12 @@ function ClinicShell() {
       )}
 
       <main className="min-w-0 flex-1 overflow-y-auto">
+        {clinic.profileMissing.length > 0 && !clinic.isDemo && (
+          <p role="status" className="border-b bg-warn/20 px-4 py-2 text-sm">
+            This clinic's profile is missing its {listMissing(clinic.profileMissing)}. Visit reports print what is saved, so please
+            ask a clinic admin to complete it in Clinic settings.
+          </p>
+        )}
         <Outlet />
       </main>
       <DoctorChooser />
@@ -112,6 +120,7 @@ function SidebarContent() {
         ) : (
           <div className="mt-1 truncate text-xs opacity-80">{clinic.clinicName}</div>
         )}
+        {clinic.profile.city && <div className="mt-1 truncate px-0.5 text-[11px] opacity-70">{clinic.profile.city}</div>}
         <div className="mt-1.5 flex flex-wrap gap-1">
           <span className="inline-block rounded-full bg-white/15 px-2 py-0.5 text-xs">{clinic.role === "vet" ? "Vet" : "Staff"}</span>
           {clinic.isDemo && (

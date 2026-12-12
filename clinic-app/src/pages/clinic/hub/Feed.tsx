@@ -10,7 +10,8 @@ import { daysUntil, formatDay, localDay } from "@/lib/dates";
 import { env } from "@/lib/env";
 import { hasEnded } from "@/shared/care-engine";
 import type { HealthEntry } from "@/shared/schemas";
-import type { VisitDocInput } from "@/shared/visit-document";
+import { visitDay, type VisitDocInput } from "@/shared/visit-document";
+import { NOTE_SECTIONS } from "@/shared/clinical-notes";
 import { visitNumberOf } from "@/shared/visit-history";
 
 type Tab = "timeline" | "soap" | "meds" | "vaccines" | "docs";
@@ -57,16 +58,14 @@ function Timeline({ entries, highlight }: { entries: HealthEntry[]; highlight?: 
   );
 }
 
-const SOAP_LABEL = { subjective: "S", objective: "O", assessment: "A", plan: "P" } as const;
-
 function Soap({ profile }: { profile: PatientProfile }) {
-  const { clinicName } = useClinic();
+  const clinic = useClinic();
   const visits = profile.visits;
   const withNotes = visits.filter((v) => v.soap || v.summary);
-  if (withNotes.length === 0) return <Empty>No SOAP notes yet. Record a visit with the scribe.</Empty>;
+  if (withNotes.length === 0) return <Empty>No clinical notes yet. Record a visit with the scribe.</Empty>;
   const docFor = (v: (typeof visits)[number]): VisitDocInput => ({
     audience: "clinic",
-    clinic: { name: clinicName, phone: env.clinicPhone || undefined },
+    clinic: clinic.profile,
     pet: profile.pet,
     visit: v,
     care: profile.care,
@@ -78,17 +77,17 @@ function Soap({ profile }: { profile: PatientProfile }) {
       {withNotes.map((v) => (
         <details key={v.id} className="rounded-xl border p-3" open={v === withNotes[0]}>
           <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-medium">
-            {formatDay(v.createdAt.slice(0, 10))}
+            {formatDay(visitDay(v))}
             <span className="font-normal text-muted-foreground">{v.reason}</span>
             {v.examinedByName && <Pill tone="sage">Examined by {v.examinedByName}</Pill>}
             {v.verification === "awaiting_vet" && <Pill tone="tan">Awaiting vet</Pill>}
           </summary>
           {v.soap ? (
-            <dl className="mt-3 space-y-2 text-sm">
-              {(Object.keys(SOAP_LABEL) as (keyof typeof SOAP_LABEL)[]).map((k) => (
-                <div key={k} className="grid grid-cols-[1.5rem_1fr] gap-2">
-                  <dt className="font-semibold text-muted-foreground">{SOAP_LABEL[k]}</dt>
-                  <dd className="whitespace-pre-line">{v.soap![k] || "—"}</dd>
+            <dl className="mt-3 space-y-2.5 text-sm">
+              {NOTE_SECTIONS.map(({ key, label }) => (
+                <div key={key}>
+                  <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
+                  <dd className="whitespace-pre-line">{v.soap![key] || "Not recorded"}</dd>
                 </div>
               ))}
             </dl>
@@ -278,7 +277,7 @@ export function Feed({ profile, highlight }: { profile: PatientProfile; highligh
         onChange={setTab}
         options={[
           { value: "timeline", label: "Timeline" },
-          { value: "soap", label: "SOAP" },
+          { value: "soap", label: "Notes" },
           { value: "meds", label: "Meds" },
           { value: "vaccines", label: "Vaccines" },
           { value: "docs", label: docCount ? `Labs (${docCount})` : "Labs" },

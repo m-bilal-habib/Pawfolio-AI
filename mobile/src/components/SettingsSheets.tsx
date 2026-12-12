@@ -6,6 +6,7 @@ import { useData } from '../store';
 import { Palette, useStyles, useTheme } from '../theme';
 import { SheetModal } from './SheetModal';
 import { Btn, Card, Chip, ChipRow, ListRow, Pill, ToggleRow } from './ui';
+import { appVersion } from '../appInfo';
 
 export const LANGUAGES = ['English', 'Urdu (اردو)', 'Arabic', 'Spanish', 'French'];
 
@@ -117,14 +118,13 @@ export function LegalSheet({ visible, onClose, kind }: P & { kind: 'policy' | 't
   return (
     <SheetModal visible={visible} title={kind === 'policy' ? 'Privacy policy' : 'Terms of service'} onClose={onClose}>
       <View style={{ gap: 14 }}>
-        <Pill label={kind === 'policy' ? 'Summary · demo text' : 'Summary · demo text'} icon="information-circle-outline" />
+        <Pill label="Summary" icon="information-circle-outline" />
         {rows.map(([h, t]) => (
           <View key={h} style={{ gap: 4 }}>
             <Text style={styles.h}>{h}</Text>
             <Text style={styles.body}>{t}</Text>
           </View>
         ))}
-        <Text style={styles.note}>Last updated: this demo build.</Text>
       </View>
     </SheetModal>
   );
@@ -168,7 +168,7 @@ export function AboutSheet({ visible, onClose }: P) {
       <View style={{ gap: 14, alignItems: 'center' }}>
         <Text style={{ fontSize: 60 }}>🐾</Text>
         <Text style={styles.plan}>Pawfolio AI</Text>
-        <Text style={styles.note}>Version 1.3.0 · demo build</Text>
+        <Text style={styles.note}>Version {appVersion}</Text>
         <Card tone="sand" style={{ gap: 6, alignSelf: 'stretch' }}>
           <Text style={styles.h}>Important</Text>
           <Text style={styles.body}>Pawfolio does not diagnose, prescribe or give medical advice. Records from your clinic are marked ✓ Verified. Things you add are marked “Reported by you · not verified”.</Text>

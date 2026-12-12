@@ -15,6 +15,7 @@ Rules:
 - Never suggest a diagnosis, a dose, or treatment advice.
 - Frequency only if explicit, as one of: OD, BD, TDS, QID, SOS, until_finished.
 - Dates are ISO (YYYY-MM-DD). If the year is not written, leave the date out.
+- If nextVisitOn is filled, do not repeat that date or interval in homeCare: it is shown once, in its own section.
 - Slips may be handwritten and mix English and Urdu.`;
 
 const str = { type: "STRING" };

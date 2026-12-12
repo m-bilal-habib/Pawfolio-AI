@@ -22,8 +22,9 @@ export default function PetEdit() {
   const [photo, setPhoto] = useState<string | null>(existing?.photoUri ?? null);
   const [species, setSpecies] = useState<'Dog' | 'Cat' | 'Other'>(existing?.species ?? 'Dog');
   const [breed, setBreed] = useState(existing?.breed ?? '');
-  const [sex, setSex] = useState<'Male' | 'Female'>(existing?.sex ?? 'Male');
-  const [birth, setBirth] = useState(existing?.birthISO ?? toISO(new Date(startOfToday().getFullYear() - 1, startOfToday().getMonth(), 1)));
+  const [sex, setSex] = useState<'Male' | 'Female' | ''>(existing?.sex ?? '');
+  // Empty until someone picks the date of birth: nothing is guessed.
+  const [birth, setBirth] = useState(existing?.birthISO ?? '');
   const [weight, setWeight] = useState(existing ? String(settings.units === 'kg' ? existing.weightKg : (existing.weightKg * 2.20462).toFixed(1)) : '');
   const [neutered, setNeutered] = useState(existing?.neutered ?? false);
   const [chip, setChip] = useState(existing?.microchip ?? '');
@@ -45,15 +46,18 @@ export default function PetEdit() {
     if (!valid) return;
     const kg = settings.units === 'kg' ? w : Math.round((w / 2.20462) * 10) / 10;
     const patch = {
-      name: name.trim(), emoji, photoUri: photo, species, breed: breed.trim() || 'Mixed', sex, birthISO: birth, weightKg: kg,
-      neutered, microchip: chip.trim(), allergies: allergies.split(',').map((a) => a.trim()).filter(Boolean), notes: notes.trim(),
+      name: name.trim(), emoji, photoUri: photo, species, breed: breed.trim(), sex, weightKg: kg,
+      // A date picked here is exact; an unchanged clinic estimate keeps its "estimated" mark.
+      ...(birth !== (existing?.birthISO ?? '') ? { birthISO: birth, dobIsApprox: false } : {}),
+      // An unrecorded answer stays unrecorded unless the owner switches it on.
+      neutered: existing?.neutered == null && !neutered ? (existing?.neutered ?? null) : neutered, microchip: chip.trim(), allergies: allergies.split(',').map((a) => a.trim()).filter(Boolean), notes: notes.trim(),
     };
     if (existing) {
       updatePet(existing.id, patch);
       toast(`${patch.name} updated ✓`);
       router.back();
     } else {
-      const newId = addPet(patch);
+      const newId = addPet({ ...patch, birthISO: birth, dobIsApprox: false });
       toast(`${patch.name} added 🐾`);
       router.replace(`/more/pet/${newId}`);
     }
@@ -90,10 +94,11 @@ export default function PetEdit() {
       </View>
 
       <View style={{ gap: 8 }}>
-        <Text style={styles.label}>Birthday (or approximate)</Text>
-        <Pressable onPress={() => setCalOpen(true)} style={styles.dateBtn} accessibilityRole="button">
-          <Text style={styles.dateText}>📅 {fmtFull(fromISO(birth))}</Text>
+        <Text style={styles.label}>Date of birth</Text>
+        <Pressable onPress={() => setCalOpen(true)} style={styles.dateBtn} accessibilityRole="button" accessibilityLabel="Choose the date of birth">
+          <Text style={styles.dateText}>📅 {birth ? `${fmtFull(fromISO(birth))}${existing?.dobIsApprox && birth === existing.birthISO ? ' (estimated by the clinic)' : ''}` : 'Not set: tap to choose'}</Text>
         </Pressable>
+        <Text style={styles.hint}>Your vet's reports show the exact age from this date.</Text>
       </View>
 
       <Field label={`Weight (${settings.units})`} value={weight} onChangeText={setWeight} keyboardType="decimal-pad" placeholder="e.g. 11.4" required hint="Entered by you. Your vet confirms weight at visits." />
@@ -102,7 +107,7 @@ export default function PetEdit() {
       <Field label="Allergies you noticed (optional)" value={allergies} onChangeText={setAllergies} placeholder="Separate with commas" hint="Saved as “Reported by you · not verified”." />
       <Field label="Notes (optional)" value={notes} onChangeText={setNotes} multiline placeholder="Anything useful: favourite toy, fears…" />
 
-      <CalendarPickerModal visible={calOpen} selectedDate={fromISO(birth)} title="Birthday" onSelectDate={(d) => setBirth(toISO(d))} onClose={() => setCalOpen(false)} />
+      <CalendarPickerModal visible={calOpen} selectedDate={birth ? fromISO(birth) : startOfToday()} title="Date of birth" onSelectDate={(d) => setBirth(toISO(d))} onClose={() => setCalOpen(false)} />
     </Screen>
   );
 }

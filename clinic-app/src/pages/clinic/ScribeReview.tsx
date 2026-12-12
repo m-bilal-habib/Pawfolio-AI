@@ -19,10 +19,11 @@ import { PipelinePreview } from "./PipelinePreview";
 import { ScribeSaved } from "./ScribeSaved";
 import { mmss } from "./Scribe";
 import { MED_COLUMNS } from "@/shared/medicine-columns";
+import { NOTE_SECTIONS } from "@/shared/clinical-notes";
 
 const Please = () => <Pill tone="warn">Please check</Pill>;
 const num = (v: string) => (v === "" ? undefined : Number(v));
-/** Example text inside each empty SOAP box, so the vet sees what belongs there. */
+/** Example text inside each empty note box, so the vet sees what belongs there. */
 const SOAP_EXAMPLE = {
   subjective: "e.g. Owner reports limping on the right front leg for 3 days.",
   objective: "e.g. Temp 38.6 °C, weight 24.5 kg, pain on elbow flexion.",
@@ -249,13 +250,13 @@ export default function ScribeReview() {
 
       <PatientMatch draft={draft} petId={petId} onPick={pickPet} />
 
-      <Block title="SOAP note" summary={draft.soap.subjective.slice(0, 70) || "Empty"}>
-        {(["subjective", "objective", "assessment", "plan"] as const).map((k) => (
-          <Field key={k} label={k[0].toUpperCase() + k.slice(1)}>
+      <Block title="Clinical notes" summary={draft.soap.subjective.slice(0, 70) || "Empty"}>
+        {NOTE_SECTIONS.map(({ key: k, label }) => (
+          <Field key={k} label={label}>
             <textarea placeholder={SOAP_EXAMPLE[k]} rows={k === "assessment" ? 2 : 3} className={fieldClass} value={draft.soap[k]} onChange={(e) => upd((d) => ({ ...d, soap: { ...d.soap, [k]: e.target.value } }))} />
           </Field>
         ))}
-        {!draft.soap.assessment.trim() && <p className="text-xs text-muted-foreground">The vet did not state an assessment. It stays empty; the AI does not diagnose.</p>}
+        {!draft.soap.assessment.trim() && <p className="text-xs text-muted-foreground">The vet did not state an assessment. The diagnosis stays empty; the AI does not diagnose.</p>}
       </Block>
 
       <Block title="Owner summary" summary={draft.visit_summary.what_happened_en.trim() ? "Written" : "Empty, please write one"} defaultOpen={open0?.summary}>

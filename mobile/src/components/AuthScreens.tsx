@@ -134,7 +134,8 @@ export function WelcomeScreen({
   const { colors } = useTheme();
   const [name, setName] = useState('');
   const [species, setSpecies] = useState<Pet['species']>('Dog');
-  const [sex, setSex] = useState<Pet['sex']>('Male');
+  // Nothing pre-picked: an unanswered field is saved as "not recorded", not as a guess.
+  const [sex, setSex] = useState<Pet['sex']>('');
   const [breed, setBreed] = useState('');
   const [codeText, setCodeText] = useState('');
   const [busy, setBusy] = useState<'pet' | 'code' | null>(null);
@@ -145,8 +146,8 @@ export function WelcomeScreen({
     if (!name.trim()) return setError("Enter your pet's name.");
     setBusy('pet');
     addPet({
-      name: name.trim(), emoji: EMOJI[species], species, breed: breed.trim() || 'Mixed', sex,
-      birthISO: '', weightKg: 0, neutered: false, microchip: '', photoUri: null, allergies: [], notes: '',
+      name: name.trim(), emoji: EMOJI[species], species, breed: breed.trim(), sex,
+      birthISO: '', weightKg: 0, neutered: null, microchip: '', photoUri: null, allergies: [], notes: '',
     });
   };
   const claim = async () => {

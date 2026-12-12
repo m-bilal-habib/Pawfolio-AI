@@ -24,6 +24,18 @@ export function formatDay(day: string, opts: Intl.DateTimeFormatOptions = { day:
   return new Intl.DateTimeFormat(undefined, opts).format(parseDay(day));
 }
 
+/**
+ * Dates and times on printed reports: always day-month-year ("Sat, 20 December 2026", "4:30 pm") whatever the
+ * browser's language, so clinic and owner copies read the same. The owner app uses the same format.
+ */
+export function formatReportDay(day: string, weekday = false): string {
+  return new Intl.DateTimeFormat("en-GB", { ...(weekday ? { weekday: "short" as const } : {}), day: "numeric", month: "long", year: "numeric" }).format(parseDay(day));
+}
+
+export function formatReportTime(iso: string): string {
+  return new Intl.DateTimeFormat("en-GB", { hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(iso));
+}
+
 export function monthLabel(year: number, month: number): string {
   return new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(new Date(year, month, 1));
 }

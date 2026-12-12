@@ -254,30 +254,51 @@ export type Database = {
       clinics: {
         Row: {
           accepts_new_patients: boolean
+          address_line: string | null
+          city: string | null
           created_at: string
+          email: string | null
+          hours: string | null
           id: string
           name: string
           phone: string | null
+          profile_missing: string[] | null
+          registration_no: string | null
           timezone: string
+          website: string | null
           whatsapp: string | null
         }
         ComputedFields: never
         Insert: {
           accepts_new_patients?: boolean
+          address_line?: string | null
+          city?: string | null
           created_at?: string
+          email?: string | null
+          hours?: string | null
           id?: string
           name: string
           phone?: string | null
+          profile_missing?: never
+          registration_no?: string | null
           timezone?: string
+          website?: string | null
           whatsapp?: string | null
         }
         Update: {
           accepts_new_patients?: boolean
+          address_line?: string | null
+          city?: string | null
           created_at?: string
+          email?: string | null
+          hours?: string | null
           id?: string
           name?: string
           phone?: string | null
+          profile_missing?: never
+          registration_no?: string | null
           timezone?: string
+          website?: string | null
           whatsapp?: string | null
         }
         Relationships: []
@@ -1129,7 +1150,22 @@ export type Database = {
         }
       }
       calendar_feed: { Args: { p_token: string }; Returns: Json }
+      check_clinic_profile: {
+        Args: {
+          p_address: string
+          p_city: string
+          p_email: string
+          p_hours: string
+          p_name: string
+          p_phone: string
+          p_registration: string
+          p_website: string
+          p_whatsapp: string
+        }
+        Returns: undefined
+      }
       claim_pet_by_token: { Args: { p_token: string }; Returns: string }
+      clean_text: { Args: { p: string }; Returns: string }
       clinic_can_see_pet: { Args: { p: string }; Returns: boolean }
       clinic_decline_visit: {
         Args: { p_reason: string; p_visit: string }
@@ -1213,9 +1249,16 @@ export type Database = {
       }
       create_clinic: {
         Args: {
+          p_address?: string
+          p_city?: string
+          p_doctor?: string
+          p_email?: string
+          p_hours?: string
           p_name: string
           p_phone?: string
+          p_registration?: string
           p_timezone?: string
+          p_website?: string
           p_whatsapp?: string
         }
         Returns: string
@@ -1224,6 +1267,7 @@ export type Database = {
       create_passport: { Args: { p_pet: string }; Returns: string }
       delete_document: { Args: { p_doc: string }; Returns: string }
       doctor_name_key: { Args: { p_name: string }; Returns: string }
+      email_is_valid: { Args: { p: string }; Returns: boolean }
       ensure_clinic_doctor: {
         Args: { p_clinic: string; p_name: string }
         Returns: {
@@ -1264,6 +1308,7 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      normalize_website: { Args: { p: string }; Returns: string }
       owner_accept_suggestion: {
         Args: { p_visit: string }
         Returns: {
@@ -1529,6 +1574,43 @@ export type Database = {
         }
       }
       shared_pet_view: { Args: { p_token: string }; Returns: Json }
+      update_clinic_profile: {
+        Args: {
+          p_address: string
+          p_city: string
+          p_clinic: string
+          p_doctor?: string
+          p_email: string
+          p_hours?: string
+          p_name: string
+          p_phone: string
+          p_registration?: string
+          p_website?: string
+          p_whatsapp?: string
+        }
+        Returns: {
+          accepts_new_patients: boolean
+          address_line: string | null
+          city: string | null
+          created_at: string
+          email: string | null
+          hours: string | null
+          id: string
+          name: string
+          phone: string | null
+          profile_missing: string[] | null
+          registration_no: string | null
+          timezone: string
+          website: string | null
+          whatsapp: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "clinics"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       upsert_visit_reminder: {
         Args: {
           p_due: string

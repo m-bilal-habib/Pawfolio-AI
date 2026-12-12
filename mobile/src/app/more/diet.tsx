@@ -18,7 +18,7 @@ export default function DietScreen() {
       <PetSwitcher value={pet.id} onChange={setActivePetId} />
       <Card tone="sand" style={{ gap: 6 }}>
         <Pill label="General information" icon="information-circle-outline" />
-        <Text style={styles.body}>{EDU_DISCLAIMER} Demo text: in the real app your clinic reviews it.</Text>
+        <Text style={styles.body}>{EDU_DISCLAIMER}</Text>
       </Card>
 
       <Card delay={0} style={{ gap: 10 }}>

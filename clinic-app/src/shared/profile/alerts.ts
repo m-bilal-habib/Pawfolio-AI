@@ -92,7 +92,7 @@ export function missingFields(pet: Pet): MissingField[] {
   if (!pet.breed) m.push({ key: "breed", label: "Breed" });
   if (!pet.sex) m.push({ key: "sex", label: "Sex" });
   if (pet.neutered === undefined) m.push({ key: "neutered", label: "Neutered?" });
-  if (!pet.birthDate) m.push({ key: "birthDate", label: "Age" });
+  if (!pet.birthDate) m.push({ key: "birthDate", label: "Date of birth" });
   if (!pet.microchip) m.push({ key: "microchip", label: "Microchip" });
   return m;
 }

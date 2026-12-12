@@ -82,7 +82,7 @@ describe("one account as both vet and pet owner", () => {
   before(async () => {
     sql(USERS.map(userSql).join("\n"));
     [dual, other, stranger] = await Promise.all(USERS.map(signIn));
-    const made = await dual.rpc("create_clinic", { p_name: `IT clinic ${tag}`, p_phone: null, p_timezone: "Asia/Karachi" });
+    const made = await dual.rpc("create_clinic", { p_name: `IT clinic ${tag}`, p_phone: "042 3500 1122", p_address: "1 Test Road, Block A", p_city: "Lahore", p_email: "clinic@pawfolio-tests.test", p_timezone: "Asia/Karachi" });
     assert.ifError(made.error);
     clinicId = made.data;
     assert.ifError((await dual.rpc("set_clinic_accepts_new_patients", { p_clinic: clinicId, p_on: true })).error);

@@ -5,7 +5,6 @@ import { Pill } from "@/components/kit";
 import { VisitDocActions } from "@/components/VisitDocActions";
 import type { PatientProfile } from "@/data/client";
 import { formatDay } from "@/lib/dates";
-import { env } from "@/lib/env";
 import { visitMedicines, visitVaccines } from "@/shared/visit-document";
 import { visitSequence } from "@/shared/visit-history";
 
@@ -19,10 +18,10 @@ function headline(text: string | undefined): string | undefined {
 
 /**
  * Every completed visit as Visit #1, #2, ... in the order they happened, shared by all doctors of the clinic:
- * who examined, the assessment, medicines, follow-up and vaccine tags, and the SOAP PDF.
+ * who examined, the assessment, medicines, follow-up and vaccine tags, and the visit report PDF.
  */
 export function VisitHistory({ profile }: { profile: PatientProfile }) {
-  const { clinicName } = useClinic();
+  const clinic = useClinic();
   const seq = useMemo(() => visitSequence(profile.visits), [profile.visits]);
 
   return (
@@ -54,7 +53,7 @@ export function VisitHistory({ profile }: { profile: PatientProfile }) {
               </div>
               {visit.reason && <p className="mt-1 text-sm">{visit.reason}</p>}
               <p className="mt-1 text-sm text-muted-foreground">
-                <span className="font-medium text-foreground">Assessment: </span>
+                <span className="font-medium text-foreground">Diagnosis / Assessment: </span>
                 {assessment ?? "Not recorded"}
               </p>
               {meds.length > 0 && (
@@ -73,7 +72,7 @@ export function VisitHistory({ profile }: { profile: PatientProfile }) {
                   {vaccines.map((v) => (
                     <span key={v.id} className="inline-flex items-center gap-1 rounded-full bg-sage-soft/40 px-2 py-0.5 text-xs text-sage-deep">
                       <Syringe className="size-3" aria-hidden /> {v.title}
-                      {v.dueOn ? `, due ${formatDay(v.dueOn, { day: "numeric", month: "short" })}` : ""}
+                      {v.dueOn ? `, next dose ${formatDay(v.dueOn, { day: "numeric", month: "short", year: "numeric" })}` : ""}
                     </span>
                   ))}
                 </div>
@@ -83,7 +82,7 @@ export function VisitHistory({ profile }: { profile: PatientProfile }) {
                 allowPrint
                 input={{
                   audience: "clinic",
-                  clinic: { name: clinicName, phone: env.clinicPhone || undefined },
+                  clinic: clinic.profile,
                   pet: profile.pet,
                   visit,
                   care: profile.care,

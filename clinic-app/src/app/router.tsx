@@ -2,6 +2,7 @@ import { Navigate, createBrowserRouter, useNavigate } from "react-router-dom";
 import { useEffect } from "react";
 import Login from "@/pages/Login";
 import { RequireAuth } from "@/app/auth";
+import { useClinic } from "@/app/clinic-context";
 import { ClinicLayout } from "@/layouts/ClinicLayout";
 import Queue from "@/pages/clinic/Queue";
 import Patients from "@/pages/clinic/Patients";
@@ -9,13 +10,15 @@ import Scribe from "@/pages/clinic/Scribe";
 import ScribeReview from "@/pages/clinic/ScribeReview";
 import QuickVisit from "@/pages/clinic/QuickVisit";
 import FollowUps from "@/pages/clinic/FollowUps";
+import ClinicSettings from "@/pages/clinic/ClinicSettings";
 import { CreateClinic } from "@/components/CreateClinic";
 import { RouteError } from "@/components/RouteError";
 import { lazyWithRetry } from "@/lib/lazy-retry";
 
 function AddClinic() {
   const navigate = useNavigate();
-  return <CreateClinic onCancel={() => navigate("/clinic/queue")} />;
+  const { email } = useClinic();
+  return <CreateClinic email={email} onCancel={() => navigate("/clinic/queue")} />;
 }
 
 /** Pages that belong to the website or the owner app are separate pages of the same site, so leave this app with a full load. */
@@ -54,6 +57,7 @@ export const router = createBrowserRouter([
                 lazy: lazyWithRetry(async () => ({ Component: (await import("@/pages/clinic/hub/PatientHub")).default })),
               },
               { path: "follow-ups", element: <FollowUps /> },
+              { path: "settings", element: <ClinicSettings /> },
               { path: "new-clinic", element: <AddClinic /> },
             ],
           },

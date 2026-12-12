@@ -11,6 +11,7 @@ import { CLINIC, useData } from '../../store';
 import { VisitPdfButton } from '../../components/VisitPdfButton';
 import { visitNumbers } from '../../visitDetails';
 import { Palette, useStyles, useTheme } from '../../theme';
+import { NOTE_SECTIONS } from '../../report';
 
 export default function VisitSummaryScreen() {
   const styles = useStyles(makeStyles);
@@ -18,7 +19,7 @@ export default function VisitSummaryScreen() {
   const router = useRouter();
   const toast = useToast();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { visits, petById, documents, addSummaryToSchedule, summaryInSchedule, visits: allVisits } = useData();
+  const { visits, petById, documents, addSummaryToSchedule, summaryInSchedule, visits: allVisits, clinics } = useData();
   const [speaking, setSpeaking] = useState(false);
   const visit = visits.find((v) => v.id === id);
 
@@ -41,7 +42,9 @@ export default function VisitSummaryScreen() {
   const visitNo = visitNumbers(allVisits.filter((v) => v.petId === visit.petId))[visit.id];
   const canSchedule = s.medicines.length > 0 || s.homeCare.some((h) => h.task);
 
-  const readText = [s.headline, ...s.whatHappened].join(' ');
+  // The headline is the summary's first sentence; it is shown (and read) once, not again under "What happened".
+  const details = s.whatHappened.filter((t) => t.trim() && t !== s.headline);
+  const readText = [s.headline, ...details].join(' ');
   const toggleSpeak = () => {
     if (speaking) {
       Speech.stop();
@@ -86,7 +89,7 @@ export default function VisitSummaryScreen() {
           <IconTile emoji="📋" size={46} tint="#D4A77E" />
           <View style={styles.flex}>
             <Text style={styles.reason}>{visit.reason}</Text>
-            <Text style={styles.small}>{visitNo ? `Visit #${visitNo} · ` : ''}{s.vet} · {visit.time}</Text>
+            <Text style={styles.small}>{visitNo ? `Visit #${visitNo} · ` : ''}{visit.examinedBy ? clinics.find((c) => c.id === visit.clinicId)?.name ?? CLINIC.name : s.vet} · {visit.time}</Text>
           </View>
         </View>
         <Text style={styles.headline}>{s.headline}</Text>
@@ -100,11 +103,11 @@ export default function VisitSummaryScreen() {
       {/* the clinic's own notes */}
       {visit.soap && (
         <Card delay={60} style={{ gap: 10 }}>
-          <Text style={styles.sectionBold}>Clinical notes (SOAP)</Text>
-          {(['subjective', 'objective', 'assessment', 'plan'] as const).filter((k) => visit.soap![k].trim()).map((k) => (
-            <View key={k}>
-              <Text style={styles.soapLabel}>{k[0].toUpperCase() + k.slice(1)}</Text>
-              <Text style={styles.body}>{visit.soap![k]}</Text>
+          <Text style={styles.sectionBold}>Clinical notes</Text>
+          {NOTE_SECTIONS.filter(({ key }) => visit.soap![key].trim()).map(({ key, label }) => (
+            <View key={key}>
+              <Text style={styles.soapLabel}>{label}</Text>
+              <Text style={styles.body}>{visit.soap![key]}</Text>
             </View>
           ))}
         </Card>
@@ -113,10 +116,10 @@ export default function VisitSummaryScreen() {
       {/* what happened */}
       <Card delay={80} style={{ gap: 12 }}>
         <View style={styles.titleRow}>
-          <Text style={styles.sectionBold}>What happened</Text>
+          <Text style={styles.sectionBold}>{details.length ? 'What happened' : 'Listen to this summary'}</Text>
           <Btn label={speaking ? 'Stop' : 'Listen'} icon={speaking ? 'stop-circle-outline' : 'volume-high-outline'} small variant="secondary" onPress={toggleSpeak} />
         </View>
-        {s.whatHappened.map((t, i) => (
+        {details.map((t, i) => (
           <View key={i} style={styles.bulletRow}>
             <View style={styles.dot} />
             <Text style={styles.body}>{t}</Text>

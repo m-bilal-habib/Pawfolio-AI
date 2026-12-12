@@ -1,17 +1,22 @@
-import { formatDay, localDay } from "@/lib/dates";
-import { ageLabel } from "../profile";
+import { formatReportDay, formatReportTime } from "@/lib/dates";
+import { ageText } from "../profile";
 import { MED_COLUMNS } from "../medicine-columns";
+import { clinicHeaderLines } from "../clinic-profile";
+import { dropFollowUpRepeats, frequencyCodeWords, NOTE_SECTIONS, REPORT_TITLE, stripFollowUpSentences } from "../clinical-notes";
 import type { CareItem } from "../schemas";
 import { visitDay, visitMedicines, visitVaccines, type VisitDocInput } from "../visit-document";
 
 /**
- * Everything the SOAP & Prescription PDF shows, as plain values. Pure (no PDF library, no DOM), so it is tested on its
+ * Everything the visit report PDF ("Veterinary Visit Summary & Prescription") shows, as plain values. Pure (no PDF library, no DOM), so it is tested on its
  * own and the renderer only lays it out. Only what is in the saved record is shown; nothing is invented.
  */
 export interface SoapPdfModel {
   fileName: string;
+  title: string;
   clinicName: string;
-  clinicPhone?: string;
+  /** Address, phones, email and website, registration number: one line each, from the clinic profile. */
+  clinicLines: string[];
+  /** "13 December 2026, 4:30 pm": the one place the visit date is printed. */
   visitDate: string;
   visitNumber?: number;
   examinedBy?: string;
@@ -21,14 +26,17 @@ export interface SoapPdfModel {
   pet: [string, string][];
   owner: [string, string][];
   allergies: string[];
+  /** The clinical note under plain headings (History / Symptoms, Examination Findings, ...). */
   soap: { label: string; text: string }[];
-  /** Plain-language summary for the owner copy (and when there is no SOAP note). */
+  /** Plain-language summary for the owner copy (and when there is no clinical note). */
   summary?: string;
   homeCare: string[];
   prescriptionHeader: string[];
   prescriptions: string[][];
+  /** The one place the follow-up date is printed. */
   followUp?: string;
-  vaccines: { name: string; given: string; due: string }[];
+  /** Vaccines from this visit and when the next dose is due (they were given on the visit date). */
+  vaccines: { name: string; due: string }[];
   tests: string[];
 }
 
@@ -37,7 +45,8 @@ const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 /** One prescription row in the four columns: Medicine Name, Dose per Time, Doses per Day, Duration (Days). */
 export function prescriptionRow(c: CareItem): string[] {
   const r = c.rule;
-  const perDay = r.kind === "scheduled" ? String(r.times.length) : r.kind === "as_needed" ? "As needed" : "As directed";
+  const perDay =
+    r.kind === "scheduled" ? String(r.times.length) : r.kind === "as_needed" ? "Only when needed" : frequencyCodeWords(c.instructions) ?? "As directed";
   const untilFinished = /until (it is )?finished/i.test(c.instructions ?? "");
   const days = r.kind === "scheduled" && r.durationDays ? String(r.durationDays) : untilFinished ? "Until finished" : "-";
   return [c.title, c.dose?.trim() || "-", perDay, days];
@@ -52,29 +61,27 @@ export function soapFileName(petName: string, day: string, visitNumber?: number)
 export function buildSoapPdfModel(i: VisitDocInput): SoapPdfModel {
   const { pet, visit, clinic } = i;
   const day = visitDay(visit);
-  const today = localDay();
   const s = visit.summary;
   const owner = i.audience === "owner";
-  const age = pet.birthDate ? `${pet.dobIsApprox ? "About " : ""}${ageLabel(pet.birthDate, today)}` : undefined;
+  const hasFollowUp = !!s?.nextVisitOn;
   const sex = pet.sex ? `${cap(pet.sex)}${pet.neutered === undefined ? "" : pet.neutered ? (pet.sex === "female" ? ", spayed" : ", neutered") : ""}` : undefined;
   const kv = (rows: [string, string | undefined | null][]) => rows.filter((r): r is [string, string] => !!r[1]);
+  const at = visitTime(visit);
 
   const soap = visit.soap
-    ? (
-        [
-          ["Subjective", visit.soap.subjective],
-          ["Objective", visit.soap.objective],
-          ["Assessment", visit.soap.assessment],
-          ["Plan", visit.soap.plan],
-        ] as const
-      ).map(([label, text]) => ({ label, text: text?.trim() || "Not recorded" }))
+    ? NOTE_SECTIONS.map(({ key, label }) => {
+        const raw = visit.soap?.[key] ?? "";
+        const text = key === "plan" ? stripFollowUpSentences(raw, hasFollowUp) : raw.trim();
+        return { label, text: text || "Not recorded" };
+      })
     : [];
 
   return {
     fileName: soapFileName(pet.name, day, i.visitNumber),
+    title: REPORT_TITLE,
     clinicName: clinic.name,
-    clinicPhone: clinic.phone,
-    visitDate: formatDay(day, { day: "numeric", month: "long", year: "numeric" }),
+    clinicLines: clinicHeaderLines(clinic),
+    visitDate: `${formatReportDay(day)}${at ? `, ${at}` : ""}`,
     visitNumber: i.visitNumber,
     examinedBy: visit.examinedByName,
     status: visit.verification === "awaiting_vet" ? "Awaiting vet sign-off" : "Clinic-verified",
@@ -82,8 +89,8 @@ export function buildSoapPdfModel(i: VisitDocInput): SoapPdfModel {
     pet: kv([
       ["Name", pet.name],
       ["Species", [cap(pet.species), pet.breed].filter(Boolean).join(", ")],
-      ["Sex", sex],
-      ["Age", age],
+      ["Sex", sex ?? "Not recorded"],
+      ["Age", ageText(pet.birthDate, day, pet.dobIsApprox)],
       ["Weight", pet.weightKg ? `${pet.weightKg} kg` : undefined],
       ["Microchip", pet.microchip],
     ]),
@@ -95,15 +102,20 @@ export function buildSoapPdfModel(i: VisitDocInput): SoapPdfModel {
     allergies: pet.allergies ?? [],
     soap,
     summary: owner || !soap.length ? s?.whatHappened?.en?.trim() || undefined : undefined,
-    homeCare: (s?.homeCare ?? []).filter((x) => typeof x === "string" && x.trim()),
+    homeCare: dropFollowUpRepeats(s?.homeCare ?? [], hasFollowUp),
     prescriptionHeader: MED_COLUMNS.map((c) => c.label),
     prescriptions: visitMedicines(i.care, visit).map(prescriptionRow),
-    followUp: s?.nextVisitOn ? formatDay(s.nextVisitOn, { weekday: "short", day: "numeric", month: "long", year: "numeric" }) : undefined,
+    followUp: s?.nextVisitOn ? formatReportDay(s.nextVisitOn, true) : undefined,
     vaccines: visitVaccines(i.vaccines, visit).map((v) => ({
       name: v.title,
-      given: formatDay(v.occurredOn),
-      due: v.dueOn ? formatDay(v.dueOn) : "-",
+      due: v.dueOn ? formatReportDay(v.dueOn) : "No due date recorded",
     })),
     tests: (s?.tests ?? []).filter(Boolean),
   };
+}
+
+/** Clinic-local time of the visit ("4:30 pm") from the confirmed appointment, else when the visit was saved. */
+function visitTime(v: VisitDocInput["visit"]): string | undefined {
+  const iso = v.confirmedFor ?? v.summary?.savedAt;
+  return iso ? formatReportTime(iso) : undefined;
 }

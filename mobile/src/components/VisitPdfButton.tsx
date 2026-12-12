@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { fmtFull, fromISO } from '../dates';
 import { useToast } from '../feedback';
 import { useProfile } from '../profile';
 import { CLINIC, useData, type Visit } from '../store';
@@ -7,7 +6,7 @@ import { buildVisitPdfModel } from '../visitDetails';
 import { saveVisitPdf } from '../visitPdf';
 import { Btn } from './ui';
 
-/** "Download SOAP PDF" for a finished visit: the same clinic record the vet saved, as a PDF file (web and phone). */
+/** "Download visit report" for a finished visit: the same clinic record the vet saved, as a PDF file (web and phone). */
 export function VisitPdfButton({ visit, visitNumber, small = true }: { visit: Visit; visitNumber?: number; small?: boolean }) {
   const toast = useToast();
   const { profile } = useProfile();
@@ -22,13 +21,12 @@ export function VisitPdfButton({ visit, visitNumber, small = true }: { visit: Vi
       const model = buildVisitPdfModel({
         visit,
         visitNumber,
-        clinicName: clinics.find((c) => c.id === visit.clinicId)?.name ?? CLINIC.name,
+        clinic: clinics.find((c) => c.id === visit.clinicId) ?? { name: CLINIC.name, phone: CLINIC.phone },
         pet,
         owner: { name: profile.name, phone: profile.phone, whatsapp: profile.whatsapp },
         vaccinesDue: vaccines
           .filter((v) => v.petId === pet.id && v.nextDueISO)
           .map((v) => ({ name: v.name, dueISO: v.nextDueISO! })),
-        fmtDate: (iso) => fmtFull(fromISO(iso)),
       });
       await saveVisitPdf(model);
     } catch {
@@ -38,5 +36,5 @@ export function VisitPdfButton({ visit, visitNumber, small = true }: { visit: Vi
     }
   };
 
-  return <Btn label={busy ? 'Preparing PDF…' : 'Download SOAP PDF'} icon="document-text-outline" variant="secondary" small={small} disabled={busy} onPress={() => void download()} />;
+  return <Btn label={busy ? 'Preparing report…' : 'Download visit report'} icon="document-text-outline" variant="secondary" small={small} disabled={busy} onPress={() => void download()} />;
 }

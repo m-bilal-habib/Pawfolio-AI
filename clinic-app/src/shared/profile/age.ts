@@ -37,18 +37,51 @@ export function parseAge(text: string | undefined | null, today: string): { birt
   return { birthDate: ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()), approx: true };
 }
 
-/** "3y 4m", "8 months", "5 weeks". Used on the profile header. */
-export function ageLabel(birthDate: string | undefined, today: string): string | null {
-  if (!birthDate) return null;
-  const [by, bm, bd] = birthDate.split("-").map(Number);
-  const [ty, tm, td] = today.split("-").map(Number);
-  let months = (ty - by) * 12 + (tm - bm) - (td < bd ? 1 : 0);
-  if (months < 0) return null;
-  if (months < 2) {
-    const days = Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(by, bm - 1, bd)) / 86_400_000);
-    return `${Math.max(0, Math.floor(days / 7))}w`;
+const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate(); // m is 1-12
+const dayNumber = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d) / 86_400_000;
+const parseDay = (s: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s ?? "");
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+};
+
+/**
+ * Exact calendar age on a given day: whole years, then whole months, then days. A birthday on the 29th, 30th or 31st
+ * falls on the last day of shorter months (born 29 Feb: a year older on 28 Feb in other years). Null when the birth
+ * date is missing, unreadable or after the day.
+ */
+export function exactAge(birthDate: string | undefined | null, onDay: string): { years: number; months: number; days: number } | null {
+  const b = parseDay(birthDate ?? "");
+  const t = parseDay(onDay);
+  if (!b || !t) return null;
+  const [by, bm, bd] = b;
+  const [ty, tm, td] = t;
+  if (dayNumber(ty, tm, td) < dayNumber(by, bm, bd)) return null;
+  // The k-th monthly anniversary of the birth date, with the day kept inside the month.
+  const anniversary = (k: number) => {
+    const y = by + Math.floor((bm - 1 + k) / 12);
+    const m = ((bm - 1 + k) % 12) + 1;
+    return [y, m, Math.min(bd, daysIn(y, m))] as const;
+  };
+  let months = (ty - by) * 12 + (tm - bm);
+  let a = anniversary(months);
+  if (dayNumber(...a) > dayNumber(ty, tm, td)) a = anniversary(--months);
+  return { years: Math.floor(months / 12), months: months % 12, days: dayNumber(ty, tm, td) - dayNumber(...a) };
+}
+
+const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/**
+ * The age printed on reports, counted to the visit day: "1 year, 3 months, 2 days" (zero parts left out).
+ * A birth date estimated from an age the vet gave ("about 3 years") is shown in years and months with "(estimated)":
+ * days would be false precision. No birth date: "Not recorded".
+ */
+export function ageText(birthDate: string | undefined | null, onDay: string, estimated = false): string {
+  const a = exactAge(birthDate, onDay);
+  if (!a) return "Not recorded";
+  if (estimated) {
+    const parts = [a.years && unit(a.years, "year"), a.months && unit(a.months, "month")].filter(Boolean);
+    return `${parts.length ? parts.join(", ") : "Under 1 month"} (estimated)`;
   }
-  const years = Math.floor(months / 12);
-  months -= years * 12;
-  return years ? `${years}y${months ? ` ${months}m` : ""}` : `${months}m`;
+  const parts = [a.years && unit(a.years, "year"), a.months && unit(a.months, "month"), a.days && unit(a.days, "day")].filter(Boolean);
+  return parts.length ? parts.join(", ") : "0 days";
 }

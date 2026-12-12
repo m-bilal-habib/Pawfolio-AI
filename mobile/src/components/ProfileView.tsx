@@ -15,6 +15,7 @@ import { PawPrints } from './PawPrints';
 import { EditProfileSheet, HelpSheet, ThemeSheet } from './ProfileSheets';
 import { AboutSheet, GeneralSheet, LegalSheet, NotificationPrefsSheet, PrivacySheet, SubscriptionSheet } from './SettingsSheets';
 import { Card, ListRow, SectionTitle, ToggleRow } from './ui';
+import { appVersion } from '../appInfo';
 
 const THEME_SUBTITLE: Record<ThemeMode, string> = {
   light: 'Light · warm cream',
@@ -87,7 +88,7 @@ export function ProfileView({ onClose }: { onClose: () => void }) {
     const text = [
       `Pawfolio export · ${fmtFull(startOfToday())}`,
       `Owner: ${profile.name}`,
-      ...pets.map((p) => `• ${p.name} (${p.species}, ${p.breed}) — ${vaccines.filter((v) => v.petId === p.id).length} vaccines, ${visits.filter((v) => v.petId === p.id && v.status === 'completed').length} past visits, ${documents.filter((d) => d.petId === p.id).length} documents`),
+      ...pets.map((p) => `• ${p.name} (${[p.species, p.breed].filter(Boolean).join(', ')}) — ${vaccines.filter((v) => v.petId === p.id).length} vaccines, ${visits.filter((v) => v.petId === p.id && v.status === 'completed').length} past visits, ${documents.filter((d) => d.petId === p.id).length} documents`),
     ].join('\n');
     try { await Share.share({ message: text }); } catch { toast('Could not open sharing'); }
   };
@@ -182,7 +183,7 @@ export function ProfileView({ onClose }: { onClose: () => void }) {
             <ListRow emoji="❓" tint="#E2ECF2" title="Help & Support" subtitle="Get help and contact support" onPress={() => setSheet('help')} />
             <ListRow emoji="✋" tint="#F3E8DA" title="Privacy Policy" onPress={() => setSheet('policy')} />
             <ListRow emoji="📄" tint="#F3E8DA" title="Terms of Service" onPress={() => setSheet('terms')} />
-            <ListRow emoji="ℹ️" tint="#DFEBE8" title="About Pawfolio" subtitle="Version 1.3.0 · demo build" onPress={() => setSheet('about')} last />
+            <ListRow emoji="ℹ️" tint="#DFEBE8" title="About Pawfolio" subtitle={`Version ${appVersion}`} onPress={() => setSheet('about')} last />
           </Card>
         </FadeIn>
 

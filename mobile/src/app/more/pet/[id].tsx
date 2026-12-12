@@ -26,12 +26,12 @@ export default function PetProfile() {
 
   const facts: { label: string; value: string }[] = [
     { label: 'Species', value: pet.species },
-    { label: 'Breed', value: pet.breed || '—' },
-    { label: 'Sex', value: pet.sex },
-    { label: 'Age', value: ageText(pet.birthISO) },
-    { label: 'Born', value: fmtFull(fromISO(pet.birthISO)) },
-    { label: 'Weight', value: fmtWeight(pet.weightKg, settings.units) },
-    { label: 'Neutered', value: pet.neutered ? 'Yes' : 'No' },
+    { label: 'Breed', value: pet.breed || 'Not recorded' },
+    { label: 'Sex', value: pet.sex || 'Not recorded' },
+    { label: 'Age', value: ageText(pet.birthISO, pet.dobIsApprox) },
+    { label: 'Born', value: pet.birthISO ? `${fmtFull(fromISO(pet.birthISO))}${pet.dobIsApprox ? ' (estimated)' : ''}` : 'Not recorded' },
+    { label: 'Weight', value: pet.weightKg > 0 ? fmtWeight(pet.weightKg, settings.units) : 'Not recorded' },
+    { label: 'Neutered', value: pet.neutered == null ? 'Not recorded' : pet.neutered ? 'Yes' : 'No' },
     { label: 'Microchip', value: pet.microchip || 'Not added' },
   ];
 
@@ -54,7 +54,7 @@ export default function PetProfile() {
       <Card delay={0} style={{ alignItems: 'center', gap: 8 }}>
         <Avatar pet={pet} size={104} />
         <Text style={styles.name}>{pet.name}</Text>
-        <Text style={styles.sub}>{pet.breed} · {ageText(pet.birthISO)}</Text>
+        <Text style={styles.sub}>{[pet.breed, pet.birthISO ? ageText(pet.birthISO, pet.dobIsApprox) : ''].filter(Boolean).join(' · ') || pet.species}</Text>
         {pet.id === activePetId ? <Pill tone="sage" label="Showing on Today" /> : <Btn label="Show on Today" small variant="secondary" onPress={() => { setActivePetId(pet.id); toast(`Showing ${pet.name}`); }} />}
       </Card>
 

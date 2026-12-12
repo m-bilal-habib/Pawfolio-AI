@@ -70,7 +70,7 @@ export default function VaccinesScreen() {
           <Avatar pet={pet} size={58} />
           <View style={styles.flex}>
             <Text style={styles.petName}>{pet.name}</Text>
-            <Text style={styles.sub}>{pet.breed} · {pet.sex}</Text>
+            <Text style={styles.sub}>{[pet.breed, pet.sex].filter(Boolean).join(' · ') || pet.species}</Text>
             <Text style={styles.sub}>Chip: {pet.microchip || 'not added'}</Text>
           </View>
         </View>

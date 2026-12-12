@@ -9,6 +9,7 @@ import type { DocType, DocumentItem, Dose, Pet, ShareLink, Vaccine, Visit, Visit
 import { backendConfigured, SUPABASE_ANON_KEY, SUPABASE_URL, supabase } from './supabase';
 import { inList, ownerNotificationFilter, ownPetIds } from './ownerScope';
 import { contactFromRow, soapOf, suggestionOf, type OwnerContactInput } from './visitDetails';
+import { dropFollowUpRepeats, plainFrequency, stripFollowUpSentences, type ClinicDetails } from './report';
 
 export { backendConfigured };
 const URL_BASE = SUPABASE_URL;
@@ -158,11 +159,13 @@ function petFromRow(r: Row, doses: Dose[]): Pet {
     name: r.name,
     emoji: EMOJI[r.species] ?? '🐾',
     species: SPECIES_OUT[r.species] ?? 'Other',
-    breed: r.breed ?? 'Mixed',
-    sex: r.sex === 'female' ? 'Female' : 'Male',
-    birthISO: r.birth_date ?? toISO(new Date(new Date().getFullYear() - 1, new Date().getMonth(), 1)),
+    // Missing details stay empty (shown as "Not recorded"); nothing is made up.
+    breed: r.breed ?? '',
+    sex: r.sex === 'female' ? 'Female' : r.sex === 'male' ? 'Male' : '',
+    birthISO: r.birth_date ?? '',
+    dobIsApprox: Boolean(r.dob_is_approx),
     weightKg: Number(r.weight_kg ?? 0),
-    neutered: Boolean(r.neutered),
+    neutered: r.neutered == null ? null : Boolean(r.neutered),
     microchip: r.microchip ?? '',
     photoUri: null,
     allergies: r.allergies ?? [],
@@ -176,8 +179,9 @@ export function petPatchToDb(p: Partial<Pet>): Row {
   if (p.name !== undefined) o.name = p.name;
   if (p.species !== undefined) o.species = speciesToDb(p.species);
   if (p.breed !== undefined) o.breed = p.breed;
-  if (p.sex !== undefined) o.sex = p.sex.toLowerCase();
+  if (p.sex !== undefined) o.sex = p.sex ? p.sex.toLowerCase() : null;
   if (p.birthISO !== undefined) o.birth_date = p.birthISO || null;
+  if (p.dobIsApprox !== undefined) o.dob_is_approx = p.dobIsApprox;
   if (p.weightKg !== undefined) o.weight_kg = p.weightKg || null;
   if (p.neutered !== undefined) o.neutered = p.neutered;
   if (p.microchip !== undefined) o.microchip = p.microchip || null;
@@ -196,6 +200,8 @@ function visitFromRow(r: Row, clinicName: string, meds: Row[], userId: string, a
   const status = VISIT_STATUS[r.status] ?? 'upcoming';
   const s = r.summary as Row | null;
   const sug = suggestionOf(r);
+  // The follow-up date has its own place; lines that only repeat it are left out of home care and the plan.
+  const hasFollowUp = Boolean(s?.nextVisitOn);
   let summary: VisitSummary | undefined;
   // The summary reaches the owner only after a vet has signed it off.
   if (s && status === 'completed' && r.verification !== 'awaiting_vet') {
@@ -208,13 +214,14 @@ function visitFromRow(r: Row, clinicName: string, meds: Row[], userId: string, a
       headline: sentences[0] ?? 'Visit completed',
       whatHappened: sentences.length ? sentences : [String(text)].filter(Boolean),
       medicines: medsForVisit.map((m) => ({
-        id: m.id, name: m.title, dose: m.dose ?? '', frequency: m.instructions ?? '',
+        id: m.id, name: m.title, dose: m.dose ?? '', frequency: plainFrequency(m.instructions),
         duration: m.rule?.durationDays ? `${m.rule.durationDays} days` : '',
         times: (m.rule?.times ?? []).map((t: string) => minutesToTime(Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)))),
       })),
-      homeCare: (Array.isArray(s.homeCare) ? s.homeCare : []).map((h: unknown, i: number) => ({
-        id: `h${i + 1}`, text: typeof h === 'string' ? h : String((h as Row)?.text ?? (h as Row)?.title ?? ''),
-      })).filter((h: { text: string }) => h.text),
+      homeCare: dropFollowUpRepeats(
+        (Array.isArray(s.homeCare) ? s.homeCare : []).map((h: unknown) => (typeof h === 'string' ? h : String((h as Row)?.text ?? (h as Row)?.title ?? ''))),
+        hasFollowUp,
+      ).map((text, i) => ({ id: `h${i + 1}`, text })),
       warningSigns: [],
       nextVisit: s.nextVisitOn ? { dateISO: String(s.nextVisitOn), time: '', reason: 'Follow-up' } : undefined,
     };
@@ -227,9 +234,13 @@ function visitFromRow(r: Row, clinicName: string, meds: Row[], userId: string, a
     clinicId: r.clinic_id,
     examinedBy: r.examined_by_name ?? undefined,
     // The clinic's note is shown only for a vet-signed visit, like the summary.
-    soap: status === 'completed' && r.verification !== 'awaiting_vet' ? soapOf(r.soap) : undefined,
+    soap: status === 'completed' && r.verification !== 'awaiting_vet' ? withoutFollowUpRepeat(soapOf(r.soap), hasFollowUp) : undefined,
     suggestion: sug ? { ...clinicTimeOf(sug.iso), iso: sug.iso, note: sug.note, expired: sug.expired } : undefined,
   };
+}
+
+function withoutFollowUpRepeat(soap: ReturnType<typeof soapOf>, hasFollowUp: boolean) {
+  return soap ? { ...soap, plan: stripFollowUpSentences(soap.plan, hasFollowUp) } : undefined;
 }
 
 /** A stored instant as the clinic's date and clock label ("Fri 12 Dec", "3:30 PM"). */
@@ -243,7 +254,8 @@ export const docKindToDb = (t: DocType) =>
   t === 'lab' || t === 'xray' ? 'test_report' : t === 'prescription' ? 'prescription' : t === 'vaccination' ? 'vaccine_card' : 'other';
 
 // ---------------------------------------------------------- load all
-export type ClinicRef = { id: string; name: string; phone: string | null };
+/** A clinic the owner can see: its profile from Clinic settings (migration 0025). */
+export type ClinicRef = ClinicDetails & { id: string; name: string; phone: string | null };
 /** A reminder the clinic set (migration 0017): a vaccine due date or a follow-up visit date. */
 export type ClinicReminder = {
   id: string;
@@ -317,15 +329,18 @@ export async function loadLive(todayISO: string): Promise<LiveData> {
   const offerDefault = Boolean(DEFAULT_CLINIC_ID) && !s.user.demo;
   const ids = new Set<string>([...accessRows.map((a) => a.clinic_id), ...visitRows.map((v) => v.clinic_id)]);
   if (offerDefault) ids.add(DEFAULT_CLINIC_ID);
-  let clinicRows = ids.size ? await sb.select('clinics', `select=id,name,phone,accepts_new_patients&id=in.(${[...ids].join(',')})`) : [];
+  let clinicRows = ids.size ? await sb.select('clinics', `select=id,name,phone,whatsapp,email,address_line,city,website,registration_no,hours,accepts_new_patients&id=in.(${[...ids].join(',')})`) : [];
   // Clinics that switched on "Accepting new patients" in the clinic app (0021) can be chosen for any pet.
   // Demo owners only ever see the demo clinics, which never accept new patients.
-  const open = s.user.demo ? [] : await sb.select('clinics', 'select=id,name,phone,accepts_new_patients&accepts_new_patients=is.true&order=name&limit=8').catch(() => [] as Row[]);
+  const open = s.user.demo ? [] : await sb.select('clinics', 'select=id,name,phone,whatsapp,email,address_line,city,website,registration_no,hours,accepts_new_patients&accepts_new_patients=is.true&order=name&limit=8').catch(() => [] as Row[]);
   for (const c of open) if (!clinicRows.some((r) => r.id === c.id)) clinicRows.push(c);
   // The database only takes a request at a clinic the pet is linked to / has visited, or one that accepts new
   // patients (0019), so the default clinic is offered only when it does.
   const defaultOk = offerDefault && clinicRows.some((c) => c.id === DEFAULT_CLINIC_ID && c.accepts_new_patients);
-  const clinics = clinicRows.map((c) => ({ id: c.id, name: c.name, phone: c.phone ?? null })) as ClinicRef[];
+  const clinics: ClinicRef[] = clinicRows.map((c) => ({
+    id: c.id, name: c.name, phone: c.phone ?? null, whatsapp: c.whatsapp ?? null, email: c.email ?? null,
+    addressLine: c.address_line ?? null, city: c.city ?? null, website: c.website ?? null, registrationNo: c.registration_no ?? null, hours: c.hours ?? null,
+  }));
   const byId = new Map(clinics.map((c) => [c.id, c]));
   const petClinics: Record<string, string[]> = {};
   for (const p of petRows) {

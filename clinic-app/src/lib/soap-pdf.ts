@@ -1,7 +1,7 @@
 import { jsPDF } from "jspdf";
 import type { SoapPdfModel } from "@/shared/soap-pdf";
 
-// Draws the SOAP & Prescription PDF as real text (not a screenshot), so it is small, sharp, searchable and works the
+// Draws the visit report PDF ("Veterinary Visit Summary & Prescription") as real text (not a screenshot), so it is small, sharp, searchable and works the
 // same everywhere: no pop-ups, no stored files, no fonts to download. Uses the built-in Helvetica, which covers
 // Latin text; anything outside it (for example Urdu script) is replaced, which is why the PDF is English only.
 
@@ -31,7 +31,7 @@ export function pdfSafe(text: string | undefined | null): string {
 
 export function renderSoapPdf(m: SoapPdfModel): jsPDF {
   const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
-  doc.setProperties({ title: pdfSafe(`${m.clinicName} - SOAP & Prescription`), subject: "Veterinary visit", creator: "Pawfolio" });
+  doc.setProperties({ title: pdfSafe(`${m.clinicName} - ${m.title}`), subject: "Veterinary visit", creator: "Pawfolio" });
   let y = M;
 
   const color = (c: [number, number, number]) => doc.setTextColor(c[0], c[1], c[2]);
@@ -70,21 +70,40 @@ export function renderSoapPdf(m: SoapPdfModel): jsPDF {
   };
 
   // ---------------------------------------------------------------- header
-  font(17, "bold");
+  // Left: the clinic and its details from Clinic settings. Right: the report title, the visit date (the only place
+  // it is printed), the visit number and status.
+  const leftW = W * 0.58;
+  font(16, "bold");
   color(SAGE);
-  doc.text(pdfSafe(m.clinicName), M, y + 6);
-  font(9);
+  const nameLines = doc.splitTextToSize(pdfSafe(m.clinicName), leftW) as string[];
+  let ly = y + 6;
+  for (const l of nameLines) {
+    doc.text(l, M, ly);
+    ly += 6.2;
+  }
+  font(8.5);
   color(MUTED);
-  doc.text(pdfSafe(m.clinicPhone ? `Tel ${m.clinicPhone}` : "Veterinary clinic"), M, y + 11);
-  font(8, "bold");
-  doc.text("SOAP & PRESCRIPTION", M + W, y + 3, { align: "right" });
+  ly -= 1.6;
+  for (const line of m.clinicLines) {
+    for (const l of doc.splitTextToSize(pdfSafe(line), leftW) as string[]) {
+      doc.text(l, M, ly);
+      ly += 3.9;
+    }
+  }
+  font(7.5, "bold");
+  const titleLines = doc.splitTextToSize(pdfSafe(m.title.toUpperCase()), W - leftW - 4) as string[];
+  let ry = y + 3;
+  for (const l of titleLines) {
+    doc.text(l, M + W, ry, { align: "right" });
+    ry += 3.4;
+  }
   font(11, "bold");
   color(INK);
-  doc.text(pdfSafe(m.visitDate), M + W, y + 8.5, { align: "right" });
+  doc.text(pdfSafe(m.visitDate), M + W, ry + 2.6, { align: "right" });
   font(9);
   color(MUTED);
-  doc.text(pdfSafe([m.visitNumber ? `Visit #${m.visitNumber}` : null, m.status].filter(Boolean).join("  |  ")), M + W, y + 13, { align: "right" });
-  y += 17;
+  doc.text(pdfSafe([m.visitNumber ? `Visit #${m.visitNumber}` : null, m.status].filter(Boolean).join("  |  ")), M + W, ry + 7.2, { align: "right" });
+  y = Math.max(ly, ry + 9) + 1;
   doc.setDrawColor(SAGE[0], SAGE[1], SAGE[2]);
   doc.setLineWidth(0.9);
   doc.line(M, y, M + W, y);
@@ -147,9 +166,9 @@ export function renderSoapPdf(m: SoapPdfModel): jsPDF {
     para(m.reason);
   }
 
-  // ---------------------------------------------------------------- SOAP
+  // ---------------------------------------------------------------- clinical notes
   if (m.soap.length) {
-    heading("Clinical notes (SOAP)");
+    heading("Clinical notes");
     for (const s of m.soap) {
       ensure(10);
       font(10, "bold");
@@ -221,11 +240,11 @@ export function renderSoapPdf(m: SoapPdfModel): jsPDF {
   }
 
   // ---------------------------------------------------------------- follow-up and vaccines
-  heading("Follow-up and vaccines due");
+  heading("Follow-up & vaccines due");
   para(m.followUp ? `Next visit: ${m.followUp}` : "No follow-up date was set.", 10, m.followUp ? "bold" : "normal");
   if (m.vaccines.length) {
     y += 1;
-    for (const v of m.vaccines) para(`${v.name}: given ${v.given}, next due ${v.due}`);
+    for (const v of m.vaccines) para(`${v.name} (given at this visit): next dose due ${v.due}`);
   }
 
   // ---------------------------------------------------------------- footer on every page

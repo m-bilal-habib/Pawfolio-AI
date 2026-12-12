@@ -73,10 +73,11 @@ const med = (over: Partial<CareItem>): CareItem => ({
   rule: { kind: "scheduled", times: ["08:00", "20:00"], startDate: "2026-12-10", durationDays: 7 }, ...over,
 });
 
-describe("SOAP PDF", () => {
+describe("visit report PDF", () => {
   it("fills the four prescription columns", () => {
     expect(prescriptionRow(med({ dose: "250 mg" }))).toEqual(["Amoxicillin", "250 mg", "2", "7"]);
-    expect(prescriptionRow(med({ rule: { kind: "as_needed" } }))).toEqual(["Amoxicillin", "-", "As needed", "-"]);
+    expect(prescriptionRow(med({ rule: { kind: "as_needed" } }))).toEqual(["Amoxicillin", "-", "Only when needed", "-"]);
+    expect(prescriptionRow(med({ rule: { kind: "instruction" }, instructions: "BD" }))).toEqual(["Amoxicillin", "-", "Twice a day", "-"]);
     expect(prescriptionRow(med({ rule: { kind: "instruction" }, instructions: "Give until finished" }))).toEqual(["Amoxicillin", "-", "As directed", "Until finished"]);
   });
   it("names the file safely", () => {
@@ -84,14 +85,14 @@ describe("SOAP PDF", () => {
     expect(soapFileName("***", "2026-12-12")).toBe("pet-visit-2026-12-12.pdf");
   });
 
-  it("builds and draws a full record: doctor, owner contact, SOAP, prescriptions", () => {
+  it("builds and draws a full record: doctor, owner contact, clinical notes, prescriptions", () => {
     const v = visit({
       reason: "Skin check", examinedByName: "Dr. Salim",
       soap: { subjective: "Itchy for a week", objective: "Red patches", assessment: "Allergic dermatitis", plan: "Cream and recheck" },
       summary: { whatHappened: { en: "Skin allergy." }, homeCare: ["Keep dry"], careItemIds: [], nextVisitOn: "2026-12-24", savedAt: "2026-12-10T06:00:00Z" },
     });
     const m = buildSoapPdfModel({
-      audience: "clinic", clinic: { name: "My Clinic", phone: "042 111" }, visitNumber: 2,
+      audience: "clinic", clinic: { name: "My Clinic", phone: "042 111 2233" }, visitNumber: 2,
       pet: pet({ ownerName: "Ayesha", ownerPhone: "0300 1234567", ownerWhatsapp: "0321 7654321", weightKg: 21, allergies: ["Chicken"] }),
       visit: v, care: [med({ dose: "250 mg", visitId: v.id })], vaccines: [],
     });
@@ -99,7 +100,7 @@ describe("SOAP PDF", () => {
     expect(m.owner).toEqual([["Owner", "Ayesha"], ["Phone", "0300 1234567"], ["WhatsApp", "0321 7654321"]]);
     expect(m.prescriptionHeader).toEqual(["Medicine Name", "Dose per Time", "Doses per Day", "Duration (Days)"]);
     expect(m.prescriptions).toEqual([["Amoxicillin", "250 mg", "2", "7"]]);
-    expect(m.soap.map((s) => s.label)).toEqual(["Subjective", "Objective", "Assessment", "Plan"]);
+    expect(m.soap.map((s) => s.label)).toEqual(["History / Symptoms", "Examination Findings", "Diagnosis / Assessment", "Treatment Plan"]);
 
     const bytes = renderSoapPdf(m).output();
     expect(bytes.startsWith("%PDF")).toBe(true);
@@ -109,7 +110,7 @@ describe("SOAP PDF", () => {
     }
   });
 
-  it("handles a brand-new pet with a bare visit (no summary, SOAP, owner or doctor)", () => {
+  it("handles a brand-new pet with a bare visit (no summary, notes, owner or doctor)", () => {
     const m = buildSoapPdfModel({ audience: "owner", clinic: { name: "My Clinic" }, pet: pet(), visit: visit({}), care: [], vaccines: [] });
     expect(m.soap).toEqual([]);
     expect(m.prescriptions).toEqual([]);

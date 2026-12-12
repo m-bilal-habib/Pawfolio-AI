@@ -1,7 +1,6 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
-import { Loader2, MessageCircle, Phone, X } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { env } from "@/lib/env";
 import type { Provenance } from "@/shared/schemas";
 
 export function Card({ className, ...p }: HTMLAttributes<HTMLDivElement>) {
@@ -129,31 +128,5 @@ export function Field({ label, error, children }: { label: string; error?: strin
       {children}
       {error && <span className="block text-xs text-destructive">{error}</span>}
     </label>
-  );
-}
-
-/** Call and WhatsApp shortcuts. Hidden until the clinic number is configured. */
-export function ClinicContact({ message }: { message?: string }) {
-  const { clinicPhone, clinicWhatsapp } = env;
-  if (!clinicPhone && !clinicWhatsapp) return null;
-  const wa = clinicWhatsapp.replace(/\D/g, "");
-  return (
-    <div className="flex gap-2">
-      {clinicPhone && (
-        <a href={`tel:${clinicPhone}`} className="flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg border bg-secondary text-sm font-medium">
-          <Phone className="size-4" /> Call
-        </a>
-      )}
-      {wa && (
-        <a
-          href={`https://wa.me/${wa}${message ? `?text=${encodeURIComponent(message)}` : ""}`}
-          target="_blank"
-          rel="noreferrer"
-          className="flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg border bg-secondary text-sm font-medium"
-        >
-          <MessageCircle className="size-4" /> WhatsApp
-        </a>
-      )}
-    </div>
   );
 }

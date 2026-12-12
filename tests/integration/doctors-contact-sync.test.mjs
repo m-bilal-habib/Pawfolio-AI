@@ -67,9 +67,9 @@ describe("vet ↔ owner sync, owner contact and doctor profiles", () => {
   before(async () => {
     sql(USERS.map(userSql).join("\n"));
     [vet, owner, otherVet] = await Promise.all(USERS.map(signIn));
-    clinicId = ok(await vet.rpc("create_clinic", { p_name: `IT clinic ${tag}`, p_phone: null, p_timezone: "Asia/Karachi" }));
+    clinicId = ok(await vet.rpc("create_clinic", { p_name: `IT clinic ${tag}`, p_phone: "042 3500 1122", p_address: "1 Test Road, Block A", p_city: "Lahore", p_email: "clinic@pawfolio-tests.test", p_timezone: "Asia/Karachi" }));
     ok(await vet.rpc("set_clinic_accepts_new_patients", { p_clinic: clinicId, p_on: true }));
-    otherClinicId = ok(await otherVet.rpc("create_clinic", { p_name: `IT clinic ${tag} other`, p_phone: null, p_timezone: "Asia/Karachi" }));
+    otherClinicId = ok(await otherVet.rpc("create_clinic", { p_name: `IT clinic ${tag} other`, p_phone: "042 3500 1122", p_address: "1 Test Road, Block A", p_city: "Lahore", p_email: "clinic@pawfolio-tests.test", p_timezone: "Asia/Karachi" }));
     ok(await owner.from("pets").insert({ id: ownerPet, name: "Oreo", species: "dog", created_by: OWNER.id }));
     ok(await owner.from("pet_members").insert({ pet_id: ownerPet, user_id: OWNER.id, role: "owner", display_name: "Owner" }));
   });
