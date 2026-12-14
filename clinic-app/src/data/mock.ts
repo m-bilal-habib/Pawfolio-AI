@@ -617,6 +617,24 @@ export function createMockClient(): DataClient {
       doctors.splice(doctors.indexOf(from), 1);
       return { visits: n, sessions: 0 };
     },
+    stopMedicine: async (careItemId) => {
+      const item = careItems.find((x) => x.id === careItemId && x.type === "medicine");
+      if (!item) throw new Error("That medicine is not on a patient of your clinic.");
+      item.active = false;
+      item.stoppedOn = localDay();
+    },
+    removeClinicRecord: async (kind, id) => {
+      if (kind === "care") {
+        const i = careItems.findIndex((x) => x.id === id && x.type === "medicine");
+        if (i < 0) throw new Error("That record is not on a patient of your clinic.");
+        careItems.splice(i, 1);
+        return "removed";
+      }
+      const i = entries.findIndex((x) => x.id === id && ["vaccine", "weight", "medicine"].includes(x.kind));
+      if (i < 0) throw new Error("That record is not on a patient of your clinic.");
+      entries.splice(i, 1);
+      return "removed";
+    },
     deleteDoctor: async (id) => {
       const d = doctors.find((x) => x.id === id);
       if (!d) throw new Error("That doctor is not on this clinic's list.");

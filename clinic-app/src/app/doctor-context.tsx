@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useClinic } from "@/app/clinic-context";
 import { useData } from "@/app/providers";
-import { NO_DOCTOR, getActiveDoctorId, setActiveDoctorId } from "@/lib/active-doctor";
+import { NO_DOCTOR, clearActiveDoctorId, getActiveDoctorId, setActiveDoctorId } from "@/lib/active-doctor";
 import type { Doctor } from "@/shared/schemas";
 
 interface DoctorValue {
@@ -19,6 +19,8 @@ interface DoctorValue {
   choose: (doctorId: string) => void;
   /** Work without a doctor profile on this device (front desk). */
   skip: () => void;
+  /** Forget the doctor on duty (their profile was deleted or archived): the chooser asks again. */
+  forget: () => void;
   /** Find-or-add by name, then choose. */
   addAndChoose: (name: string) => Promise<Doctor>;
   /** Find-or-add by name without changing who is on duty (Scribe: a doctor heard in the recording). */
@@ -79,6 +81,10 @@ export function DoctorProvider({ children }: { children: ReactNode }) {
     closePicker: () => setPickerOpen(false),
     choose,
     skip: () => choose(NO_DOCTOR),
+    forget: () => {
+      clearActiveDoctorId(clinicId);
+      setChosen(null);
+    },
     ensure,
     addAndChoose: async (name) => {
       const d = await ensure(name);

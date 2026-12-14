@@ -99,12 +99,12 @@ end $$;`);
   it("explains a wrong password with the page's own message", async () => {
     const r = await pageSignIn(client(), VET.email, `${VET.pw}-wrong`);
     assert.equal(r.apiCalled, true);
-    assert.equal(r.message, "That email and password don't match. Try again, or sign in with an email link instead.");
+    assert.equal(r.message, "That email and password don't match. Try again, or sign in with an email code instead.");
   });
 
   it("gives the same message for an address with no account (no account discovery)", async () => {
     const r = await pageSignIn(client(), `it-${tag}-nobody@pawfolio-tests.test`, "whatever-password");
-    assert.equal(r.message, "That email and password don't match. Try again, or sign in with an email link instead.");
+    assert.equal(r.message, "That email and password don't match. Try again, or sign in with an email code instead.");
   });
 
   it("asks an unconfirmed account to confirm its email", async () => {

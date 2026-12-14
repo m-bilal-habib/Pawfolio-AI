@@ -190,6 +190,13 @@ export interface DataClient {
   addDoctor(name: string): Promise<Doctor>;
   /** Records who examined a visit (null clears it). The database copies the doctor's name onto the visit. */
   setVisitDoctor(visitId: string, doctorId: string | null): Promise<void>;
+  /** Vet only: stop a medicine the clinic prescribed, from today. It stays in the history as stopped. */
+  stopMedicine(careItemId: string): Promise<void>;
+  /**
+   * Vet only: remove a record the clinic entered by mistake ("care" = a medicine, "entry" = a vaccine or weight record).
+   * Resolves to "stopped" when the owner already logged doses of that medicine (the history is kept).
+   */
+  removeClinicRecord(kind: "care" | "entry", id: string): Promise<"removed" | "stopped">;
   /** Corrects who examined a saved visit (a vet or the clinic admin; set_visit_doctor). */
   assignVisitDoctor(visitId: string, doctorId: string): Promise<void>;
   /** Adds (no id) or edits a doctor profile with its letterhead details. Clinic admin only. */

@@ -20,6 +20,15 @@ export function setActiveDoctorId(clinicId: string, doctorId: string) {
   }
 }
 
+/** Forget the doctor chosen for this clinic on this device (the profile was deleted): the chooser asks again. */
+export function clearActiveDoctorId(clinicId: string) {
+  try {
+    localStorage.removeItem(PREFIX + clinicId);
+  } catch {
+    // nothing stored
+  }
+}
+
 /** Sign-out: forget the chosen doctor for every clinic, and the active clinic. */
 export function clearClinicDeviceChoices() {
   try {

@@ -87,7 +87,7 @@ export function SignInScreen() {
         </>
       ) : (
         <>
-          {codeSent && <Input label="Code from the email" value={code} onChangeText={setCode} placeholder="6-digit code" keyboardType="number-pad" onSubmit={submitCode} />}
+          {codeSent && <Input label="Code from the email" value={code} onChangeText={setCode} placeholder="Code from the email" keyboardType="number-pad" onSubmit={submitCode} />}
           <Button label={codeSent ? 'Verify code' : 'Email me a code'} onPress={submitCode} busy={busy} disabled={codeSent && code.trim().length < 6} />
           {codeSent && (
             <Pressable onPress={() => { setCodeSent(false); setCode(''); setInfo(''); }}>

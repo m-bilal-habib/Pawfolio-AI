@@ -12,4 +12,6 @@ export const env = {
   /** Demo sign-in buttons (see lib/demo.ts). Off unless explicitly turned on for a demo deployment. */
   enableDemoLogin: raw.VITE_ENABLE_DEMO_LOGIN === "true",
   demoPassword: (raw.VITE_DEMO_PASSWORD as string | undefined) ?? "",
+  /** Public address of the site (e.g. https://pawfolio-ai.vercel.app). Sign-in emails link here; empty = this page's own address. */
+  siteUrl: (raw.VITE_SITE_URL as string | undefined) ?? "",
 };

@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Check, Clock, KeyRound, Mail, Mic, PawPrint, ShieldCheck, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Clock, Hash, KeyRound, Mail, Mic, PawPrint, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { BrandLockup } from "@/components/BrandMark";
 import { useAuth } from "@/app/auth";
 import { Button } from "@/components/kit";
@@ -8,7 +8,23 @@ import { PawLoader } from "@/components/PawLoader";
 import { cn } from "@/lib/utils";
 import { env } from "@/lib/env";
 import { DEMO_VETS, demoLoginEnabled } from "@/lib/demo";
-import { AUTH_TIMEOUT_MS, friendlyAuthError, normalizeEmail, safeRedirect, validateLogin, withTimeout, type LoginMode } from "@/lib/login";
+import {
+  AUTH_TIMEOUT_MS,
+  authRedirectUrl,
+  checkCode,
+  cooldownLeft,
+  friendlyAuthError,
+  isEmailLimit,
+  MIN_PASSWORD,
+  normalizeCode,
+  normalizeEmail,
+  safeRedirect,
+  startCooldown,
+  validateLogin,
+  waitSeconds,
+  withTimeout,
+  type LoginMode,
+} from "@/lib/login";
 import { CONFIG_HELP, getSupabase, supabaseMisconfigured } from "@/lib/supabase";
 
 /** Photos in public/login (served under the app's base path). */
@@ -28,18 +44,108 @@ export default function Login() {
   const [mode, setMode] = useState<LoginMode>("link");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [sentTo, setSentTo] = useState("");
+  /** What the email that was sent confirms: a sign-in, or a new account. */
+  const [sentKind, setSentKind] = useState<"email" | "signup">("email");
+  const [code, setCode] = useState("");
   const [error, setError] = useState("");
-  const [invalid, setInvalid] = useState<"email" | "password" | null>(null);
+  /** The email limit was hit: offer password sign-in in one tap. */
+  const [emailLimited, setEmailLimited] = useState(false);
+  const [invalid, setInvalid] = useState<"email" | "password" | "code" | null>(null);
   const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useState(0);
+
+  // Resend countdown: one tick a second while it runs.
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait(cooldownLeft(sentTo || email)), 1000);
+    return () => clearTimeout(t);
+  }, [wait, sentTo, email]);
 
   if (enabled && loading) return <PawLoader label="Checking your session" fullScreen />;
   if (enabled && session) return <Navigate to={dest} replace />;
 
+  const redirectTo = authRedirectUrl(dest, { siteUrl: env.siteUrl, origin: window.location.origin });
+
   const switchMode = (next: LoginMode) => {
     setMode(next);
     setError("");
+    setEmailLimited(false);
     setInvalid(null);
+  };
+
+  /** Shows an auth error; an email limit or "wait N seconds" also starts the countdown so the next click cannot fail again. */
+  const showError = (err: unknown, address: string) => {
+    setError(friendlyAuthError(err));
+    if (isEmailLimit(err)) setEmailLimited(true);
+    const secs = waitSeconds(err);
+    if (secs !== null && address) {
+      startCooldown(address, secs);
+      setWait(secs);
+    }
+  };
+
+  /** Sends (or re-sends) the sign-in email with its link and code. */
+  const sendEmail = async (address: string, kind: "email" | "signup") => {
+    const sb = getSupabase();
+    if (!sb) return setError(CONFIG_HELP);
+    const left = cooldownLeft(address);
+    if (left > 0) {
+      setWait(left);
+      setError(`An email was sent a moment ago. You can ask for another in ${left} seconds; meanwhile, use the code from that email.`);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setEmailLimited(false);
+    try {
+      const { error: err } = await withTimeout(
+        kind === "signup"
+          ? sb.auth.resend({ type: "signup", email: address, options: { emailRedirectTo: redirectTo } })
+          : sb.auth.signInWithOtp({ email: address, options: { emailRedirectTo: redirectTo } }),
+        AUTH_TIMEOUT_MS,
+      );
+      if (err) throw err;
+      startCooldown(address);
+      setWait(cooldownLeft(address));
+      setSentKind(kind);
+      setSentTo(address);
+    } catch (err) {
+      showError(err, address);
+    }
+    setBusy(false);
+  };
+
+  const verify = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    const problem = checkCode(code);
+    setInvalid(problem ? "code" : null);
+    if (problem) return setError(problem);
+    const sb = getSupabase();
+    if (!sb) return setError(CONFIG_HELP);
+    setBusy(true);
+    setError("");
+    try {
+      const { error: err } = await withTimeout(
+        sb.auth.verifyOtp({ email: sentTo, token: normalizeCode(code), type: sentKind === "signup" ? "signup" : "email" }),
+        AUTH_TIMEOUT_MS,
+      );
+      if (err) throw err;
+      return; // signed in: the session listener opens the app
+    } catch (err) {
+      showError(err, sentTo);
+    }
+    setBusy(false);
+  };
+
+  const backToForm = (next?: LoginMode) => {
+    setSentTo("");
+    setCode("");
+    setError("");
+    setInvalid(null);
+    if (next) switchMode(next);
   };
 
   const tryDemo = async (demoEmail: string) => {
@@ -60,7 +166,7 @@ export default function Login() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    const problem = validateLogin({ mode, email, password });
+    const problem = validateLogin({ mode, email, password, confirm });
     setInvalid(problem?.field ?? null);
     if (problem) {
       setError(problem.message);
@@ -72,22 +178,29 @@ export default function Login() {
       return;
     }
     const address = normalizeEmail(email);
+    if (mode === "link") return sendEmail(address, "email");
     setBusy(true);
     setError("");
+    setEmailLimited(false);
     try {
       if (mode === "password") {
         const { error: err } = await withTimeout(sb.auth.signInWithPassword({ email: address, password }), AUTH_TIMEOUT_MS);
         if (err) throw err;
         return; // signed in: keep the button busy while the app opens
       }
-      const { error: err } = await withTimeout(
-        sb.auth.signInWithOtp({ email: address, options: { emailRedirectTo: `${window.location.origin}${dest}` } }),
+      // New account with a password. With email confirmation on, Supabase emails a code/link before the first sign-in.
+      const { data, error: err } = await withTimeout(
+        sb.auth.signUp({ email: address, password, options: { emailRedirectTo: redirectTo } }),
         AUTH_TIMEOUT_MS,
       );
       if (err) throw err;
+      if (data.session) return; // signed in straight away
+      startCooldown(address);
+      setWait(cooldownLeft(address));
+      setSentKind("signup");
       setSentTo(address);
     } catch (err) {
-      setError(friendlyAuthError(err));
+      showError(err, address);
     }
     setBusy(false);
   };
@@ -140,29 +253,73 @@ export default function Login() {
                     </Button>
                   </div>
                 ) : sentTo ? (
-                  <div role="status" aria-live="polite" className="space-y-4 text-center">
-                    <span className="mx-auto grid size-14 place-items-center rounded-full bg-sage-deep text-white">
-                      <Mail className="size-6" aria-hidden />
-                    </span>
-                    <h2 className="font-serif text-2xl font-bold">Check your email</h2>
-                    <p className="text-sm leading-relaxed text-muted-foreground">
-                      We sent a sign-in link to <b className="font-semibold break-all text-foreground">{sentTo}</b>. Open it on this device to continue.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setSentTo("")}
-                      className="inline-flex min-h-11 cursor-pointer items-center rounded-full px-4 text-sm font-semibold text-sage-deep hover:underline"
-                    >
-                      Use a different email
-                    </button>
+                  <div className="space-y-4">
+                    <div role="status" aria-live="polite" className="space-y-3 text-center">
+                      <span className="mx-auto grid size-14 place-items-center rounded-full bg-sage-deep text-white">
+                        <Mail className="size-6" aria-hidden />
+                      </span>
+                      <h2 className="font-serif text-2xl font-bold">Check your email</h2>
+                      <p className="text-sm leading-relaxed text-muted-foreground">
+                        We sent {sentKind === "signup" ? "a confirmation email" : "a sign-in email"} to{" "}
+                        <b className="font-semibold break-all text-foreground">{sentTo}</b>. Open its link on this device, or type the code from
+                        the email below (works on any device).
+                      </p>
+                    </div>
+                    <form onSubmit={verify} noValidate className="space-y-3">
+                      <label className="block space-y-1.5">
+                        <span className="text-sm font-semibold">Code from the email</span>
+                        <span className="relative block">
+                          <Hash className="pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2 text-muted-foreground" aria-hidden />
+                          <input
+                            name="code"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            maxLength={14}
+                            placeholder="e.g. 12345678"
+                            value={code}
+                            onChange={(e) => setCode(e.target.value)}
+                            aria-invalid={invalid === "code" || undefined}
+                            aria-describedby={errorId}
+                            className={cn(inputClass, "tracking-[.2em]")}
+                          />
+                        </span>
+                      </label>
+                      {error && (
+                        <p id="login-error" role="alert" className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                          {error}
+                        </p>
+                      )}
+                      <Button type="submit" loading={busy} className={primaryButton}>
+                        {busy ? "Checking…" : sentKind === "signup" ? "Confirm and open the clinic" : "Sign in with code"}
+                        {!busy && <ArrowRight className="size-4" aria-hidden />}
+                      </Button>
+                    </form>
+                    <div className="flex flex-wrap items-center justify-center gap-x-2 text-sm">
+                      <button
+                        type="button"
+                        disabled={busy || wait > 0}
+                        onClick={() => void sendEmail(sentTo, sentKind)}
+                        className="inline-flex min-h-11 cursor-pointer items-center rounded-full px-3 font-semibold text-sage-deep hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
+                      >
+                        {wait > 0 ? `Send again in ${wait} s` : "Send the email again"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => backToForm()}
+                        className="inline-flex min-h-11 cursor-pointer items-center rounded-full px-3 font-semibold text-sage-deep hover:underline"
+                      >
+                        Use a different email
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <form onSubmit={submit} noValidate className="space-y-4">
-                    <div role="group" aria-label="Sign-in method" className="grid grid-cols-2 gap-1 rounded-full bg-secondary p-1">
+                    <div role="group" aria-label="Sign-in method" className="grid grid-cols-3 gap-1 rounded-full bg-secondary p-1">
                       {(
                         [
-                          ["link", "Email link", Mail],
+                          ["link", "Email code", Mail],
                           ["password", "Password", KeyRound],
+                          ["signup", "New account", UserPlus],
                         ] as const
                       ).map(([key, label, Icon]) => (
                         <button
@@ -171,11 +328,11 @@ export default function Login() {
                           aria-pressed={mode === key}
                           onClick={() => switchMode(key)}
                           className={cn(
-                            "inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full text-sm font-semibold transition",
+                            "inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full px-1.5 text-[13px] leading-tight font-semibold whitespace-nowrap transition sm:text-sm",
                             mode === key ? "bg-primary text-primary-foreground shadow-sm" : "text-foreground hover:bg-background/70",
                           )}
                         >
-                          <Icon className="size-4" aria-hidden />
+                          <Icon className="hidden size-4 shrink-0 sm:block" aria-hidden />
                           {label}
                         </button>
                       ))}
@@ -199,16 +356,16 @@ export default function Login() {
                         />
                       </span>
                     </label>
-                    {mode === "password" && (
+                    {mode !== "link" && (
                       <label className="block space-y-1.5">
-                        <span className="text-sm font-semibold">Password</span>
+                        <span className="text-sm font-semibold">{mode === "signup" ? "Choose a password" : "Password"}</span>
                         <span className="relative block">
                           <KeyRound className="pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2 text-muted-foreground" aria-hidden />
                           <input
                             name="password"
                             type="password"
-                            autoComplete="current-password"
-                            placeholder="Your password"
+                            autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                            placeholder={mode === "signup" ? `At least ${MIN_PASSWORD} characters` : "Your password"}
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             aria-invalid={invalid === "password" || undefined}
@@ -219,21 +376,54 @@ export default function Login() {
                       </label>
                     )}
 
-                    {error && (
-                      <p id="login-error" role="alert" className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                        {error}
-                      </p>
+                    {mode === "signup" && (
+                      <label className="block space-y-1.5">
+                        <span className="text-sm font-semibold">Type the password again</span>
+                        <span className="relative block">
+                          <KeyRound className="pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2 text-muted-foreground" aria-hidden />
+                          <input
+                            name="confirm"
+                            type="password"
+                            autoComplete="new-password"
+                            placeholder="Same password"
+                            value={confirm}
+                            onChange={(e) => setConfirm(e.target.value)}
+                            aria-invalid={invalid === "password" || undefined}
+                            aria-describedby={errorId}
+                            className={inputClass}
+                          />
+                        </span>
+                      </label>
                     )}
 
-                    <Button type="submit" loading={busy} className={primaryButton}>
-                      {busy ? (mode === "password" ? "Signing in…" : "Sending link…") : mode === "password" ? "Sign in" : "Email me a sign-in link"}
+                    {error && (
+                      <div id="login-error" role="alert" className="space-y-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                        <p>{error}</p>
+                        {emailLimited && mode !== "password" && (
+                          <button
+                            type="button"
+                            onClick={() => switchMode("password")}
+                            className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-card px-4 font-semibold text-foreground shadow-sm hover:bg-secondary"
+                          >
+                            <KeyRound className="size-4" aria-hidden /> Sign in with a password instead
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    <Button type="submit" loading={busy} disabled={mode === "link" && wait > 0} className={primaryButton}>
+                      {busy
+                        ? mode === "password" ? "Signing in…" : mode === "signup" ? "Creating account…" : "Sending email…"
+                        : mode === "password" ? "Sign in" : mode === "signup" ? "Create clinic account" : wait > 0 ? `Email me a code (${wait} s)` : "Email me a code"}
                       {!busy && <ArrowRight className="size-4" aria-hidden />}
                     </Button>
                     <p className="flex items-start gap-2 text-[13px] leading-snug text-muted-foreground">
                       <Clock className="mt-px size-4 flex-none text-sage-deep" aria-hidden />
                       {mode === "link"
-                        ? "We email you a one-time link. A new email opens clinic setup, which takes about 2 minutes."
-                        : "Use the password set for your account, or switch to an email link."}
+                        ? "We email you a code and a link. A new email opens clinic setup, which takes about 2 minutes."
+                        : mode === "signup"
+                          ? "Creates your login. We email one code to confirm the address, then clinic setup opens."
+                          : "Use the password for your account. No password yet? Sign in with an email code, then set one in Settings › Account."}
                     </p>
                   </form>
                 )}

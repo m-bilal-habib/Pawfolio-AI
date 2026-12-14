@@ -4,10 +4,23 @@ import { PawPrint } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 // Owner sign-in by email link for the app served at /owner (the app also has its own sign-in screen). This page signs the
-// owner in with Supabase Auth (email magic link or 6-digit code), stores the session where the app reads it
+// owner in with Supabase Auth (email magic link or the code from the email), stores the session where the app reads it
 // (same origin localStorage), optionally claims a clinic passport link (?claim=<token>), and opens /owner.
 const SUPABASE_URL = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
 const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
+// Public address sign-in emails link back to (e.g. https://pawfolio-ai.vercel.app); empty = the page's own address.
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "";
+
+/** The site's origin from NEXT_PUBLIC_SITE_URL when it is a valid http(s) URL, else this page's origin. */
+function siteOrigin(): string {
+  try {
+    const u = new URL(SITE_URL);
+    if (u.protocol === "https:" || u.protocol === "http:") return u.origin;
+  } catch {
+    // not set or not a URL
+  }
+  return window.location.origin;
+}
 const SESSION_KEY = "pawfolio.owner.session"; // keep in sync with mobile/src/supabase.ts
 const CLAIM_KEY = "pawfolio.owner.claim";
 
@@ -204,13 +217,23 @@ export default function OwnerLogin() {
     if (!email.includes("@")) return setError("Enter a valid email address.");
     setBusy(true);
     try {
-      const redirect = encodeURIComponent(`${window.location.origin}/owner-login`);
+      const redirect = encodeURIComponent(`${siteOrigin()}/owner-login`);
       const r = await fetch(`${SUPABASE_URL}/auth/v1/otp?redirect_to=${redirect}`, {
         method: "POST",
         headers: authHeaders,
         body: JSON.stringify({ email: email.trim(), create_user: true }),
       });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).msg ?? "Could not send the email.");
+      if (!r.ok) {
+        const body = (await r.json().catch(() => ({}))) as { msg?: string; error_code?: string };
+        if (r.status === 429 || body.error_code === "over_email_send_rate_limit") {
+          throw new Error(
+            /after \d+ seconds?/i.test(body.msg ?? "")
+              ? "An email was sent a moment ago. Wait a minute before asking for another, and use the code from that email."
+              : "The sign-in email limit for this hour has been reached. If an email already arrived, use its code; otherwise try again in about an hour.",
+          );
+        }
+        throw new Error(body.msg ?? "Could not send the email.");
+      }
       setSent(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send the email.");
@@ -306,7 +329,7 @@ export default function OwnerLogin() {
       ) : sent ? (
         <form onSubmit={verify} className="space-y-3">
           <p className="text-sm text-muted">
-            We emailed {email}. Open the link on this device, or type the 6-digit code from the email if it has one.
+            We emailed {email}. Open the link on this device, or type the code from the email.
           </p>
           <input
             value={code}

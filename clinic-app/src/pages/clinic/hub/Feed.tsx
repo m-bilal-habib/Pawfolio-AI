@@ -20,6 +20,66 @@ const kindIcon = { visit: Stethoscope, medicine: PillIcon, vaccine: Syringe, wei
 
 const Empty = ({ children }: { children: string }) => <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
 
+const CLINIC_WRITTEN = new Set(["clinic_verified", "clinic_draft"]);
+
+/**
+ * Vet-only corrections on a record the clinic wrote: stop a medicine, or remove a record entered by mistake. Each asks
+ * to confirm first; the server checks the vet role again (migration 0028) and keeps an audit copy.
+ */
+export function RecordActions({ kind, id, title, canStop }: { kind: "care" | "entry"; id: string; title: string; canStop?: boolean }) {
+  const data = useData();
+  const qc = useQueryClient();
+  const [asking, setAsking] = useState<"stop" | "remove" | null>(null);
+  const [message, setMessage] = useState<string>();
+  const run = useMutation({
+    mutationFn: async (action: "stop" | "remove") => {
+      if (action === "stop") {
+        await data.stopMedicine(id);
+        return `${title} was stopped from today.`;
+      }
+      const r = await data.removeClinicRecord(kind, id);
+      return r === "stopped" ? `Doses of ${title} were already logged, so it was stopped instead of removed.` : `${title} was removed.`;
+    },
+    onSuccess: (msg) => {
+      setAsking(null);
+      setMessage(msg);
+      void qc.invalidateQueries();
+    },
+  });
+
+  if (asking) {
+    return (
+      <span role="group" aria-label={`Confirm: ${asking} ${title}`} className="flex flex-wrap items-center justify-end gap-1.5 text-xs">
+        <span className="font-medium">{asking === "stop" ? `Stop ${title}?` : `Remove ${title}?`}</span>
+        <Button type="button" variant="soft" loading={run.isPending} onClick={() => run.mutate(asking)} className="h-8 px-3 text-xs">
+          {asking === "stop" ? "Yes, stop" : "Yes, remove"}
+        </Button>
+        <Button type="button" variant="ghost" disabled={run.isPending} onClick={() => { setAsking(null); run.reset(); }} className="h-8 px-2 text-xs">Cancel</Button>
+        {run.isError && <span role="alert" className="w-full text-right text-destructive">{(run.error as Error).message || "That did not work. Try again."}</span>}
+      </span>
+    );
+  }
+  return (
+    <span className="flex items-center gap-1 text-xs">
+      {message && <span role="status" className="sr-only">{message}</span>}
+      {canStop && (
+        <button type="button" onClick={() => setAsking("stop")} className="rounded-md px-2 py-1 font-medium text-primary hover:bg-secondary" aria-label={`Stop ${title}`}>
+          Stop
+        </button>
+      )}
+      <button type="button" onClick={() => setAsking("remove")} className="rounded-md px-2 py-1 font-medium text-destructive hover:bg-destructive/10" aria-label={`Remove ${title} (entered by mistake)`}>
+        Remove
+      </button>
+    </span>
+  );
+}
+
+/** Vets of the clinic (not demo accounts) may correct the clinic's records. */
+function useCanCorrect() {
+  const { role, isDemo } = useClinic();
+  return role === "vet" && !isDemo;
+}
+
 export function OpenDocument({ documentId, children }: { documentId: string; children: string }) {
   const data = useData();
   const open = useMutation({
@@ -34,7 +94,10 @@ export function OpenDocument({ documentId, children }: { documentId: string; chi
   );
 }
 
+const REMOVABLE_KINDS = new Set(["vaccine", "weight", "medicine"]);
+
 function Timeline({ entries, highlight }: { entries: HealthEntry[]; highlight?: string }) {
+  const canCorrect = useCanCorrect();
   if (entries.length === 0) return <Empty>No history yet. The first visit fills this in.</Empty>;
   return (
     <ol className="divide-y">
@@ -50,7 +113,10 @@ function Timeline({ entries, highlight }: { entries: HealthEntry[]; highlight?: 
               </div>
               {e.detail && <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{e.detail}</p>}
             </div>
-            <span className="shrink-0 text-xs text-muted-foreground">{formatDay(e.occurredOn, { day: "numeric", month: "short" })}</span>
+            <span className="flex shrink-0 flex-col items-end gap-1 text-xs text-muted-foreground">
+              {formatDay(e.occurredOn, { day: "numeric", month: "short" })}
+              {canCorrect && CLINIC_WRITTEN.has(e.provenance) && REMOVABLE_KINDS.has(e.kind) && <RecordActions kind="entry" id={e.id} title={e.title} />}
+            </span>
           </li>
         );
       })}
@@ -103,18 +169,23 @@ function Soap({ profile }: { profile: PatientProfile }) {
 
 function Meds({ care }: { care: PatientProfile["care"] }) {
   const today = localDay();
+  const canCorrect = useCanCorrect();
   const meds = care.filter((c) => c.type === "medicine");
   if (meds.length === 0) return <Empty>No medicines recorded.</Empty>;
   const live = meds.filter((c) => c.active && !hasEnded(c, today));
   const past = meds.filter((c) => !live.includes(c));
   const row = (c: (typeof meds)[number], ended: boolean) => (
-    <li key={c.id} className={`flex items-center justify-between gap-2 py-2.5 text-sm ${ended ? "opacity-60" : ""}`}>
-      <div className="min-w-0">
+    <li key={c.id} className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-2.5 text-sm ${ended ? "opacity-60" : ""}`}>
+      <div className="min-w-0 flex-1 basis-40">
         <span className="font-medium">{c.title}</span>
         <span className="text-muted-foreground"> {c.dose}</span>
         {c.instructions && <div className="truncate text-xs text-muted-foreground">{c.instructions}</div>}
+        {ended && c.stoppedOn && <div className="text-xs text-muted-foreground">Stopped {formatDay(c.stoppedOn)}</div>}
       </div>
-      <ProvenanceBadge value={c.provenance} />
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+        <ProvenanceBadge value={c.provenance} />
+        {canCorrect && CLINIC_WRITTEN.has(c.provenance) && <RecordActions kind="care" id={c.id} title={c.title} canStop={!ended} />}
+      </div>
     </li>
   );
   return (
@@ -131,6 +202,7 @@ function Meds({ care }: { care: PatientProfile["care"] }) {
 }
 
 function Vaccines({ vaccines }: { vaccines: HealthEntry[] }) {
+  const canCorrect = useCanCorrect();
   if (vaccines.length === 0) return <Empty>No vaccines recorded.</Empty>;
   return (
     <ul className="divide-y">
@@ -142,9 +214,10 @@ function Vaccines({ vaccines }: { vaccines: HealthEntry[] }) {
               <div className="font-medium">{v.title}</div>
               <div className="text-xs text-muted-foreground">Given {formatDay(v.occurredOn)}</div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <ProvenanceBadge value={v.provenance} />
               {left !== null && <Pill tone={left < 0 ? "warn" : left <= 30 ? "tan" : "sage"}>{left < 0 ? `Overdue ${-left}d` : left <= 30 ? `Due in ${left}d` : `Due ${formatDay(v.dueOn!, { month: "short", year: "numeric" })}`}</Pill>}
+              {canCorrect && CLINIC_WRITTEN.has(v.provenance) && <RecordActions kind="entry" id={v.id} title={v.title} />}
             </div>
           </li>
         );

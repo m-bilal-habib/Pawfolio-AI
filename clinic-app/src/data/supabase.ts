@@ -622,6 +622,16 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
       return { visits: Number(r?.visits ?? 0), sessions: Number(r?.sessions ?? 0) };
     },
 
+    stopMedicine: async (careItemId) => {
+      // The clinic's own day (the database clock is UTC, a day behind in the early hours in Pakistan).
+      ok(await sb.rpc("stop_clinic_medicine", { p_item: careItemId, p_on: localDay() }));
+    },
+
+    removeClinicRecord: async (kind, id) => {
+      const r = ok(await sb.rpc("remove_clinic_record", { p_kind: kind, p_id: id }));
+      return r === "stopped" ? "stopped" : "removed";
+    },
+
     deleteDoctor: async (id) => {
       const clinic = await myClinic();
       const r = ok(await sb.rpc("delete_clinic_doctor", { p_clinic: clinic.clinic_id, p_doctor: id }));

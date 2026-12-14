@@ -222,6 +222,16 @@ end $$;`);
     assert.equal(Number(n.n), 0, "the merged profile is gone");
   });
 
+  it("never merges or deletes across clinics, and the moved visit shows the kept doctor's name", async () => {
+    assert.match((await admin.rpc("merge_clinic_doctors", { p_clinic: clinicId, p_from: otherClinicDoctor, p_into: salimId })).error?.message ?? "", /on this clinic's list/);
+    assert.match((await stranger.rpc("merge_clinic_doctors", { p_clinic: clinicId, p_from: salimId, p_into: otherClinicDoctor })).error?.message ?? "", /Only a clinic admin/);
+    assert.match((await admin.rpc("delete_clinic_doctor", { p_clinic: clinicId, p_doctor: otherClinicDoctor })).error?.message ?? "", /not on this clinic's list/);
+    const [still] = sql(`select count(*) as n from public.clinic_doctors where id = '${otherClinicDoctor}'`);
+    assert.equal(Number(still.n), 1, "the other clinic's doctor is untouched");
+    const [v] = sql(`select v.examined_by_name, d.name from public.visits v join public.clinic_doctors d on d.id = v.doctor_id where v.id = '${visitId}'`);
+    assert.equal(v.examined_by_name, v.name, "the visit's examiner name follows the kept profile");
+  });
+
   it("deletes a doctor with no visits, archives one with visits, and restores it", async () => {
     const temp = ok(await admin.rpc("save_clinic_doctor", doctorArgs({ p_name: "Dr. Temp" }))).id;
     assert.match((await staff.rpc("delete_clinic_doctor", { p_clinic: clinicId, p_doctor: temp })).error?.message ?? "", /Only a clinic admin/);

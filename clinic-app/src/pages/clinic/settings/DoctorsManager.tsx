@@ -132,9 +132,12 @@ export function DoctorsManager() {
           choices={active.filter((d) => d.id !== merging.id)}
           usage={used}
           onClose={() => setMerging(null)}
-          onMerged={async (msg) => {
+          onMerged={async (msg, keptId) => {
+            // The merged-away profile was on duty here: the kept profile takes over, so nothing breaks.
+            const wasOnDuty = onDuty?.doctor?.id === merging.id;
+            if (wasOnDuty) onDuty?.choose(keptId);
             setMerging(null);
-            setNotice(msg);
+            setNotice(wasOnDuty ? `${msg} It is now the doctor on duty on this device.` : msg);
             await refresh();
           }}
         />
@@ -145,8 +148,11 @@ export function DoctorsManager() {
           visits={used[deleting.id]?.visits ?? 0}
           onClose={() => setDeleting(null)}
           onDone={async (msg) => {
+            // The deleted profile was on duty here: forget it, so the next page asks who is examining.
+            const wasOnDuty = onDuty?.doctor?.id === deleting.id;
+            if (wasOnDuty) onDuty?.forget();
             setDeleting(null);
-            setNotice(msg);
+            setNotice(wasOnDuty ? `${msg} Choose who is on duty when you leave this page.` : msg);
             await refresh();
           }}
         />
@@ -159,7 +165,7 @@ function DoctorRow({ d, usage, onDuty, children }: { d: Doctor; usage?: { visits
   const details = [d.qualifications, d.specialization, d.designation].filter(Boolean).join(" · ");
   return (
     <div className="flex flex-wrap items-start gap-3 rounded-xl border bg-card p-3">
-      <div className="min-w-0 flex-1 space-y-0.5">
+      <div className="min-w-0 flex-1 basis-60 space-y-0.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold">{d.name}</span>
           {d.urduName && <span dir="rtl" lang="ur" className="text-sm">{d.urduName}</span>}
@@ -290,7 +296,7 @@ function MergeSheet({ from, choices, usage, onClose, onMerged }: {
   choices: Doctor[];
   usage: Usage;
   onClose: () => void;
-  onMerged: (message: string) => void;
+  onMerged: (message: string, keptId: string) => void;
 }) {
   const data = useData();
   const close = similarDoctors(from.name, choices);
@@ -306,7 +312,7 @@ function MergeSheet({ from, choices, usage, onClose, onMerged }: {
     setError(undefined);
     try {
       const r = await data.mergeDoctors(from.id, target.id);
-      onMerged(`${from.name} was merged into ${target.name}: ${r.visits} visit${r.visits === 1 ? "" : "s"} moved.`);
+      onMerged(`${from.name} was merged into ${target.name}: ${r.visits} visit${r.visits === 1 ? "" : "s"} moved.`, target.id);
     } catch (e) {
       setError((e as Error).message || "Could not merge. Try again.");
     } finally {

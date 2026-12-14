@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { AlertTriangle, Plus, Settings, Stethoscope, X } from "lucide-react";
 import { useDoctor } from "@/app/doctor-context";
 import { useClinic } from "@/app/clinic-context";
@@ -16,6 +16,7 @@ export function DoctorChooser() {
   const d = useDoctor();
   const { clinicName, isAdmin, isDemo } = useClinic();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const canAdd = isAdmin && !isDemo;
   const [similar, setSimilar] = useState<Doctor[]>([]);
   const [name, setName] = useState("");
@@ -24,7 +25,14 @@ export function DoctorChooser() {
   const [error, setError] = useState<string>();
 
   if (!d.needsChoice && !d.pickerOpen) return null;
+  // On Clinic settings the doctor list is being managed: the "who is on duty?" question waits until the user leaves,
+  // so it never covers the page that fixes the list (a deleted or duplicate profile).
+  if (d.needsChoice && !d.pickerOpen && pathname.startsWith("/clinic/settings")) return null;
   const canClose = !d.needsChoice;
+  const manage = () => {
+    d.closePicker();
+    navigate("/clinic/settings?tab=doctors");
+  };
 
   const add = async (e?: FormEvent, confirmed = false) => {
     e?.preventDefault();
@@ -117,13 +125,14 @@ export function DoctorChooser() {
           <Button variant="soft" className="w-full" onClick={() => setAdding(true)}><Plus className="size-4" /> Add Doctor Profile</Button>
         )}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {canClose && (
+        {(canClose || canAdd) && (
           <button
             type="button"
-            onClick={() => { d.closePicker(); navigate("/clinic/settings?tab=doctors"); }}
-            className="flex w-full items-center justify-center gap-1.5 text-center text-xs text-primary underline-offset-2 hover:underline"
+            onClick={manage}
+            className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg text-center text-sm font-medium text-primary underline-offset-2 hover:underline"
           >
-            <Settings className="size-3.5" aria-hidden /> Manage doctors (names, Urdu names, qualifications)
+            <Settings className="size-4" aria-hidden />
+            {canAdd ? "Manage, edit or delete doctors →" : "View doctor profiles →"}
           </button>
         )}
 
