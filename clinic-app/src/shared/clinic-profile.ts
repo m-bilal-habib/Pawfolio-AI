@@ -15,6 +15,12 @@ export interface ClinicProfile {
   hours?: string;
   website?: string;
   registrationNo?: string;
+  /** Letterhead line under the clinic name ("Veterinary Clinic & Pet Hospital"). */
+  tagline?: string;
+  /** The clinic's own ID / registration code ("VC-1024"), printed as "Clinic ID". */
+  clinicCode?: string;
+  /** False: visit reports leave out the Urdu summary. */
+  reportUrdu?: boolean;
 }
 
 /** Required fields, in form order. The same keys the database returns in clinics.profile_missing. */
@@ -82,6 +88,8 @@ export const ClinicProfileInput = z.object({
     .transform(normalizeWebsite)
     .refine((v) => !v || websiteOk(v), "Enter a website like greenpaws.pk, or leave it empty."),
   registrationNo: optional(60, "Keep the registration number under 60 characters."),
+  tagline: optional(120, "Keep the tagline under 120 characters."),
+  clinicCode: optional(40, "Keep the clinic ID under 40 characters."),
   /** Optional attending vet: becomes a doctor profile (same rules as "Add Doctor Profile"). */
   doctor: optional(60, "Keep the doctor's name under 60 characters.").refine(
     (v) => !v || v.replace(/^(dr\.?|doctor)\s*/i, "").trim().length >= 2,
@@ -123,27 +131,8 @@ export function listMissing(fields: readonly ClinicField[]): string {
   return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }
 
-/** "12 Main Boulevard, Gulberg III, Lahore" (the city is not repeated when the address already ends with it). */
-export function clinicAddress(p: ClinicProfile): string {
-  const address = clean(p.addressLine).replace(/[,\s]+$/, "");
-  const city = clean(p.city);
-  if (!address) return city;
-  if (!city || address.toLowerCase().endsWith(city.toLowerCase())) return address;
-  return `${address}, ${city}`;
-}
-
-/** The lines under the clinic name on a report: address, phones, email and website, registration number. */
-export function clinicHeaderLines(p: ClinicProfile): string[] {
-  const wa = clean(p.whatsapp);
-  const phone = clean(p.phone);
-  const site = clean(p.website).replace(/^https?:\/\//i, "").replace(/\/$/, "");
-  return [
-    clinicAddress(p),
-    [phone && `Tel ${phone}`, wa && wa.replace(/\D/g, "") !== phone.replace(/\D/g, "") && `WhatsApp ${wa}`].filter(Boolean).join("  |  "),
-    [clean(p.email), site].filter(Boolean).join("  |  "),
-    clean(p.registrationNo) ? `Reg. No. ${clean(p.registrationNo)}` : "",
-  ].filter(Boolean);
-}
+// Address and header lines come from the shared report kit, so the apps and the printed report agree.
+export { clinicAddress, clinicHeaderLines } from "./report-kit/rules.ts";
 
 /** Database row (clinics) to profile. */
 export function clinicFromRow(r: {
@@ -156,6 +145,9 @@ export function clinicFromRow(r: {
   hours?: string | null;
   website?: string | null;
   registration_no?: string | null;
+  tagline?: string | null;
+  clinic_code?: string | null;
+  report_urdu?: boolean | null;
 }): ClinicProfile {
   const v = (s: string | null | undefined) => clean(s) || undefined;
   return {
@@ -168,6 +160,9 @@ export function clinicFromRow(r: {
     hours: v(r.hours),
     website: v(r.website),
     registrationNo: v(r.registration_no),
+    tagline: v(r.tagline),
+    clinicCode: v(r.clinic_code),
+    reportUrdu: r.report_urdu !== false,
   };
 }
 
@@ -183,6 +178,8 @@ export function profileToValues(p: ClinicProfile, fallbackEmail?: string): Clini
     hours: p.hours ?? "",
     website: p.website ?? "",
     registrationNo: p.registrationNo ?? "",
+    tagline: p.tagline ?? "",
+    clinicCode: p.clinicCode ?? "",
     doctor: "",
   };
 }
@@ -202,4 +199,12 @@ export function profileRpcArgs(d: ClinicProfileClean) {
     p_registration: n(d.registrationNo),
     p_doctor: n(d.doctor),
   };
+}
+
+/**
+ * update_clinic_profile also takes the letterhead tagline and the clinic ID. They are always sent: an empty value
+ * clears the field (the database keeps the old value only when the argument is left out).
+ */
+export function profileUpdateArgs(clinicId: string, d: ClinicProfileClean) {
+  return { p_clinic: clinicId, ...profileRpcArgs(d), p_tagline: d.tagline ?? "", p_clinic_code: d.clinicCode ?? "" };
 }

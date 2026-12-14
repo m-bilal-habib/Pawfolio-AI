@@ -8,6 +8,7 @@ import { PawLoader } from "@/components/PawLoader";
 import { livePoll, useVisitsRealtime } from "@/hooks/useVisitsRealtime";
 import { formatDay, formatTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import { petIdentityLine } from "@/shared/profile";
 import type { QueueRow } from "@/data/client";
 import type { VisitStatus } from "@/shared/schemas";
 import { PreVisitCard } from "./PreVisitCard";
@@ -149,7 +150,7 @@ function RequestCard({
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="font-medium">
-            {pet.name} <span className="text-sm font-normal capitalize text-muted-foreground">{pet.breed ?? pet.species}</span>
+            {pet.name} <span className="text-sm font-normal text-muted-foreground">{petIdentityLine(pet)}</span>
           </div>
           <div className="text-sm text-muted-foreground">{[pet.ownerName, pet.ownerPhone].filter(Boolean).join(" · ")}</div>
         </div>

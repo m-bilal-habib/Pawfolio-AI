@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../../components/BrandText';
 import { CalendarPickerModal } from '../../components/CalendarPickerModal';
 import { QRCode } from '../../components/QRCode';
 import { SheetModal } from '../../components/SheetModal';

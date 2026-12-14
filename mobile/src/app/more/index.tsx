@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/BrandText';
 import { Avatar, Card, ListRow, Pill, RoundButton, Screen, ScreenHeader, SectionTitle } from '../../components/ui';
 import { useProfile } from '../../profile';
 import { BADGES, CLINIC, useData } from '../../store';

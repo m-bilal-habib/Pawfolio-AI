@@ -40,10 +40,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!sb) return;
-    sb.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setLoading(false);
-    });
+    sb.auth
+      .getSession()
+      .then(({ data }) => setSession(data.session))
+      // A broken stored session must not leave the app on the loading screen: treat it as signed out.
+      .catch(() => setSession(null))
+      .finally(() => setLoading(false));
     const { data } = sb.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => data.subscription.unsubscribe();
   }, [sb]);

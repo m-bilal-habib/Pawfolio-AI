@@ -61,6 +61,8 @@ export const ScribeSoapDraft = z.object({
             name: z.string(),
             dose_text: optText,
             route: optText,
+            // What it is for, only as the vet said it ("for the eye infection").
+            indication: optText,
             times_per_day: optNum,
             times: z.array(z.string()).optional(), // ["08:00", "20:00"]
             duration_days: optNum,

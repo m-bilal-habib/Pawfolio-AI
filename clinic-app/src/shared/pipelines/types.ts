@@ -9,6 +9,10 @@ export interface PlannedMedicine {
   name: string;
   dose?: string;
   instructions?: string;
+  /** Form and route as said: "Oral suspension", "Eye drops, right eye". */
+  route?: string;
+  /** What it is for, as the vet said it. */
+  indication?: string;
   /** One line for the timeline, e.g. "1 tablet, 2× a day, 7 days". */
   detail: string;
   rule: CareRule;

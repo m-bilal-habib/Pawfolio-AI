@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './components/BrandText';
 import { Palette, useStyles } from './theme';
 
 export const shadow = {

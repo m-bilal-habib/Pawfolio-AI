@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/BrandText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FadeIn } from '../components/FadeIn';
 import { PawAssistant } from '../components/PawAssistant';

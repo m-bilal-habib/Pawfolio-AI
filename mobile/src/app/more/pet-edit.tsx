@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/BrandText';
 import { CalendarPickerModal } from '../../components/CalendarPickerModal';
 import { Btn, Chip, ChipRow, Field, Screen, ScreenHeader, ToggleRow } from '../../components/ui';
 import { fmtFull, fromISO, startOfToday, toISO } from '../../dates';
@@ -96,7 +97,7 @@ export default function PetEdit() {
       <View style={{ gap: 8 }}>
         <Text style={styles.label}>Date of birth</Text>
         <Pressable onPress={() => setCalOpen(true)} style={styles.dateBtn} accessibilityRole="button" accessibilityLabel="Choose the date of birth">
-          <Text style={styles.dateText}>📅 {birth ? `${fmtFull(fromISO(birth))}${existing?.dobIsApprox && birth === existing.birthISO ? ' (estimated by the clinic)' : ''}` : 'Not set: tap to choose'}</Text>
+          <Text style={styles.dateText}>📅 {birth && !(existing?.dobIsApprox && birth === existing.birthISO) ? fmtFull(fromISO(birth)) : 'Not recorded: tap to choose the exact date'}</Text>
         </Pressable>
         <Text style={styles.hint}>Your vet's reports show the exact age from this date.</Text>
       </View>

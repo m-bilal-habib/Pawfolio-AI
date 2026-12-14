@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/BrandText';
 import { Card, Chip, ChipRow, EmptyState, IconTile, RoundButton, Screen, ScreenHeader } from '../../components/ui';
 import { fmtStamp } from '../../dates';
 import { useToast } from '../../feedback';

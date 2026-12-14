@@ -1,8 +1,10 @@
 import { useRouter } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../../components/BrandText';
 import { Avatar, Btn, Card, EmptyState, Pill, Screen, ScreenHeader } from '../../components/ui';
 import { ageText, fmtShort, fromISO } from '../../dates';
 import { fmtWeight, useData } from '../../store';
+import { speciesBreed } from '../../report-kit/model.ts';
 import { Palette, useStyles } from '../../theme';
 
 export default function PetsScreen() {
@@ -20,7 +22,7 @@ export default function PetsScreen() {
               <Avatar pet={p} size={64} />
               <View style={styles.flex}>
                 <Text style={styles.name}>{p.name}</Text>
-                <Text style={styles.sub}>{[p.breed || p.species, p.birthISO ? ageText(p.birthISO, p.dobIsApprox) : 'Age not recorded'].join(' · ')}</Text>
+                <Text style={styles.sub}>{[speciesBreed(p.species, p.breed), p.birthISO && !p.dobIsApprox ? ageText(p.birthISO) : 'Age not recorded'].join(' · ')}</Text>
                 <Text style={styles.sub}>{[p.sex, p.weightKg > 0 ? fmtWeight(p.weightKg, settings.units) : ''].filter(Boolean).join(' · ') || 'Add sex and weight in Edit'}</Text>
               </View>
               {p.id === activePetId ? <Pill tone="sage" label="Showing now" /> : <Btn label="Switch" small variant="secondary" onPress={() => setActivePetId(p.id)} />}

@@ -21,6 +21,10 @@ export const CareItem = z.object({
   type: z.enum(["medicine", "vaccine", "instruction", "recheck"]),
   title: z.string().min(1),
   dose: z.string().optional(),
+  /** Form and route as the vet said it ("Oral suspension", "Eye drops, right eye"). */
+  route: z.string().optional(),
+  /** What the medicine is for, only when the vet said it. */
+  indication: z.string().optional(),
   instructions: z.string().optional(),
   rule: CareRule,
   visitId: Id.optional(),

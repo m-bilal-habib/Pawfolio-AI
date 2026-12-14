@@ -92,19 +92,29 @@ export function missingFields(pet: Pet): MissingField[] {
   if (!pet.breed) m.push({ key: "breed", label: "Breed" });
   if (!pet.sex) m.push({ key: "sex", label: "Sex" });
   if (pet.neutered === undefined) m.push({ key: "neutered", label: "Neutered?" });
-  if (!pet.birthDate) m.push({ key: "birthDate", label: "Date of birth" });
+  // An estimated date (from an old spoken age) is not a date of birth: ask for the exact one.
+  if (!pet.birthDate || pet.dobIsApprox) m.push({ key: "birthDate", label: "Exact date of birth" });
   if (!pet.microchip) m.push({ key: "microchip", label: "Microchip" });
   return m;
 }
 
 export interface VaccineStatus {
-  status: "overdue" | "due_soon" | "up_to_date" | "none";
+  status: "overdue" | "due_soon" | "up_to_date" | "booked" | "none";
   /** The vaccine that decides the status, with days until (negative when overdue). */
   worst?: { title: string; days: number };
+  /** An upcoming visit booked for a vaccination. */
+  booked?: { on: string; reason?: string };
 }
 
-/** One word for the profile tile: the most urgent vaccine decides. */
-export function vaccineStatus(vaccines: HealthEntry[], today: string): VaccineStatus {
+/** A visit reason that is a vaccination ("Vaccination", "Rabies booster", "2nd shot"). */
+export const VACCINATION_REASON = /vaccin|booster|\bshot|rabies|dhpp|dapp|fvrcp|parvo|distemper|leptospir|\bjab/i;
+
+/**
+ * One word for the profile tile: the most urgent vaccine decides. A booked vaccination visit counts, so a pet with
+ * no vaccine on record yet but a vaccination booked reads "Booked", not "None recorded".
+ */
+export function vaccineStatus(vaccines: HealthEntry[], today: string, nextVisit?: { on: string; reason?: string }): VaccineStatus {
+  const booked = nextVisit && nextVisit.on >= today && VACCINATION_REASON.test(nextVisit.reason ?? "") ? nextVisit : undefined;
   const latest = new Map<string, HealthEntry>();
   for (const v of vaccines) {
     const k = v.title.trim().toLowerCase();
@@ -112,10 +122,10 @@ export function vaccineStatus(vaccines: HealthEntry[], today: string): VaccineSt
     if (!cur || v.occurredOn > cur.occurredOn) latest.set(k, v);
   }
   const dated = [...latest.values()].filter((v) => v.dueOn).map((v) => ({ title: v.title, days: daysUntil(v.dueOn!, today) }));
-  if (latest.size === 0) return { status: "none" };
-  if (dated.length === 0) return { status: "up_to_date" };
+  if (latest.size === 0) return booked ? { status: "booked", booked } : { status: "none" };
+  if (dated.length === 0) return { status: "up_to_date", booked };
   const worst = dated.sort((a, b) => a.days - b.days)[0];
-  if (worst.days < 0) return { status: "overdue", worst };
-  if (worst.days <= 30) return { status: "due_soon", worst };
-  return { status: "up_to_date", worst };
+  if (worst.days < 0) return { status: "overdue", worst, booked };
+  if (worst.days <= 30) return { status: "due_soon", worst, booked };
+  return { status: "up_to_date", worst, booked };
 }

@@ -43,3 +43,8 @@
 @media (prefers-reduced-motion: reduce) {
   .login-rise, .login-bob, .login-bars > i { animation: none; }
 }
+
+/* Vet dashboard: Geist's tabular figures keep times, doses and weights lined up in lists and tables. */
+[data-mode="clinic"] {
+  font-variant-numeric: tabular-nums;
+}

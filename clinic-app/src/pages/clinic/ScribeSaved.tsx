@@ -29,7 +29,7 @@ export function ScribeSaved({ session }: { session: ScribeSession }) {
   // Same read the patient hub uses, so the care plan and vaccines of this visit are on the printed summary.
   const { data: profile } = useQuery({ queryKey: ["snapshot", session.petId, "hub"], queryFn: () => data.patientProfile(session.petId!), enabled: !!session.petId });
   const docInput = useMemo<VisitDocInput | null>(
-    () => (visit && pet && profile ? { audience: "clinic", clinic: clinic.profile, pet: profile.pet, visit, care: profile.care, vaccines: profile.vaccines, visitNumber: visitNumberOf(profile.visits, visit.id) } : null),
+    () => (visit && pet && profile ? { clinic: clinic.profile, pet: profile.pet, visit, care: profile.care, vaccines: profile.vaccines, weights: profile.weights, visitNumber: visitNumberOf(profile.visits, visit.id) } : null),
     [visit, pet, profile, clinic.profile],
   );
 
@@ -59,8 +59,8 @@ export function ScribeSaved({ session }: { session: ScribeSession }) {
       </Card>
       {docInput && (
         <Card className="space-y-2">
-          <div className="font-semibold">Visit summary document</div>
-          <p className="text-sm text-muted-foreground">A clean, printable summary with the care plan, medicines and next visit.</p>
+          <div className="font-semibold">Visit report</div>
+          <p className="text-sm text-muted-foreground">The printable patient report with the findings, treatment, Urdu summary and follow-up.</p>
           <VisitDocActions input={docInput} allowPrint />
         </Card>
       )}

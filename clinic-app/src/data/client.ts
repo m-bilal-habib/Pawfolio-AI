@@ -2,6 +2,7 @@ import type { DoseSlot } from "@/shared/care-engine";
 import type { ScribeSession, ScribeSoapDraft } from "@/shared/scribe";
 import type { ScribePlan } from "@/shared/pipelines";
 import type { PetIdentity } from "@/shared/profile";
+import type { DoctorProfileInput } from "@/shared/doctors";
 import type {
   CalendarEvent,
   FollowUps,
@@ -183,12 +184,26 @@ export interface DataClient {
   declineVisit(visitId: string, reason: string): Promise<Visit>;
   /** Propose another time for a pending request. The owner is told and can accept it. */
   suggestVisitTime(visitId: string, time: string, note?: string): Promise<Visit>;
-  /** Doctor profiles of the active clinic ("Who's examining?"), active ones only, by name. */
-  listDoctors(): Promise<Doctor[]>;
+  /** Doctor profiles of the active clinic ("Who's examining?"), active ones only unless includeArchived, by name. */
+  listDoctors(opts?: { includeArchived?: boolean }): Promise<Doctor[]>;
   /** Finds the doctor by name (ignoring "Dr.", case and spacing) or adds them to the active clinic. */
   addDoctor(name: string): Promise<Doctor>;
   /** Records who examined a visit (null clears it). The database copies the doctor's name onto the visit. */
   setVisitDoctor(visitId: string, doctorId: string | null): Promise<void>;
+  /** Corrects who examined a saved visit (a vet or the clinic admin; set_visit_doctor). */
+  assignVisitDoctor(visitId: string, doctorId: string): Promise<void>;
+  /** Adds (no id) or edits a doctor profile with its letterhead details. Clinic admin only. */
+  saveDoctor(input: DoctorProfileInput & { id?: string }): Promise<Doctor>;
+  /** Moves every visit and recording of `fromId` to `intoId`, then removes `fromId`. One transaction. Admin only. */
+  mergeDoctors(fromId: string, intoId: string): Promise<{ visits: number; sessions: number }>;
+  /** Deletes a doctor with no visits; one with visits is archived instead (kept on its reports). Admin only. */
+  deleteDoctor(id: string): Promise<"deleted" | "archived">;
+  /** Brings an archived doctor back to the "Who's examining?" list. Admin only. */
+  restoreDoctor(id: string): Promise<Doctor>;
+  /** Visits per doctor at the active clinic. */
+  doctorUsage(): Promise<Record<string, { visits: number; lastVisit?: string }>>;
+  /** Clinic report setting: print the Urdu summary on visit reports. Admin only. */
+  setReportUrdu(on: boolean): Promise<void>;
   /** Pets this doctor has examined at the active clinic ("My cases"). */
   doctorPetIds(doctorId: string): Promise<string[]>;
   /** Light read for the queue's pre-visit card (no AI call). */

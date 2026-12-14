@@ -58,18 +58,90 @@ export type ExaminerChoice = { kind: "doctor"; id: string } | { kind: "new"; nam
 /**
  * The default "Examined by" for a Scribe recording:
  *  1. a doctor named in the recording who is already a profile at this clinic;
- *  2. a doctor named in the recording who is not a profile yet (added when the visit is saved);
+ *  2. a doctor named in the recording who is not a profile yet (added when the visit is saved; only for the clinic
+ *     admin, who alone can add doctor profiles);
  *  3. the doctor chosen on the recording, then the doctor on duty;
  *  4. nobody.
  */
-export function defaultExaminer(input: { heard?: string | null; doctors: Doctor[]; sessionDoctorId?: string | null; onDutyId?: string | null }): ExaminerChoice {
+export function defaultExaminer(input: { heard?: string | null; doctors: Doctor[]; sessionDoctorId?: string | null; onDutyId?: string | null; canAdd?: boolean }): ExaminerChoice {
   const { heard, doctors } = input;
   const match = matchDoctor(heard, doctors);
   if (match) return { kind: "doctor", id: match.id };
   const display = heard ? doctorDisplayName(heard) : "";
-  if (doctorKey(display) && display.length <= 60) return { kind: "new", name: display };
+  if (input.canAdd !== false && doctorKey(display) && display.length <= 60) return { kind: "new", name: display };
   for (const id of [input.sessionDoctorId, input.onDutyId]) {
     if (id && doctors.some((d) => d.id === id)) return { kind: "doctor", id };
   }
   return { kind: "none" };
+}
+
+// ------------------------------------------------------------------ duplicate and typo guard
+
+/** Sound-alike key: "Saleem" and "Salim" give "slm"; "Faisal" and "Faysal" give "fsl". */
+export function doctorSoundKey(name: string | null | undefined): string | null {
+  const k = doctorKey(name);
+  if (!k || /[؀-ۿ]/.test(k)) return k;
+  const s = k
+    .replace(/ph/g, "f")
+    .replace(/ck|q/g, "k")
+    .replace(/w/g, "v")
+    .replace(/z/g, "s")
+    .replace(/(.)\1+/g, "$1");
+  // First letter, then the consonants (vowels and "y" spelled differently are the usual slips).
+  return s[0] + s.slice(1).replace(/[aeiouy]/g, "").replace(/(.)\1+/g, "$1");
+}
+
+/**
+ * Doctors already on the list whose name is the same or close to `name` ("Dr. Saleem" vs "Dr. Salim"), so the
+ * clinic edits or merges instead of adding a duplicate. Archived profiles count too.
+ */
+export function similarDoctors(name: string, doctors: Doctor[], excludeId?: string): Doctor[] {
+  const key = doctorKey(name);
+  const sound = doctorSoundKey(name);
+  if (!key) return [];
+  return doctors.filter((d) => {
+    if (d.id === excludeId) return false;
+    const k = doctorKey(d.name);
+    if (!k) return false;
+    if (k === key) return true;
+    const limit = Math.min(k.length, key.length) <= 5 ? 1 : 2;
+    return distance(k, key) <= limit || (!!sound && sound.length >= 2 && doctorSoundKey(d.name) === sound);
+  });
+}
+
+/** Letterhead details of a doctor profile, checked like save_clinic_doctor (migration 0026). */
+export interface DoctorProfileInput {
+  name: string;
+  urduName?: string;
+  urduDetails?: string;
+  qualifications?: string;
+  specialization?: string;
+  designation?: string;
+  registrationNo?: string;
+}
+export type DoctorProfileErrors = Partial<Record<keyof DoctorProfileInput, string>>;
+
+const URDU = /[؀-ۿ]/;
+const tidy = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+
+export function checkDoctorProfile(v: DoctorProfileInput): { ok: true; data: Required<DoctorProfileInput> } | { ok: false; errors: DoctorProfileErrors } {
+  const data = {
+    name: doctorDisplayName(tidy(v.name)),
+    urduName: tidy(v.urduName),
+    urduDetails: tidy(v.urduDetails),
+    qualifications: tidy(v.qualifications),
+    specialization: tidy(v.specialization),
+    designation: tidy(v.designation),
+    registrationNo: tidy(v.registrationNo),
+  };
+  const e: DoctorProfileErrors = {};
+  const bare = data.name.replace(/^Dr\.\s*/, "");
+  if (bare.length < 2 || data.name.length > 60) e.name = "Enter the doctor's name (2 to 60 characters).";
+  if (data.urduName && (!URDU.test(data.urduName) || data.urduName.length > 60)) e.urduName = "Write the Urdu name in Urdu script (up to 60 characters), or leave it empty.";
+  if (data.urduDetails && (!URDU.test(data.urduDetails) || data.urduDetails.length > 160)) e.urduDetails = "Write the Urdu line in Urdu script (up to 160 characters), or leave it empty.";
+  if (data.qualifications.length > 120) e.qualifications = "Keep the qualifications under 120 characters.";
+  if (data.specialization.length > 120) e.specialization = "Keep the specialization under 120 characters.";
+  if (data.designation.length > 80) e.designation = "Keep the designation under 80 characters.";
+  if (data.registrationNo.length > 60) e.registrationNo = "Keep the registration number under 60 characters.";
+  return Object.keys(e).length ? { ok: false, errors: e } : { ok: true, data };
 }

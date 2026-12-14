@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Image, Linking, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Linking, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../components/BrandText';
 import { SheetModal } from '../components/SheetModal';
 import { Btn, Card, Chip, ChipRow, EmptyState, IconTile, PetSwitcher, Pill, Screen, ScreenHeader, Trust } from '../components/ui';
 import { fmtFull, fmtMonthYear, fmtShort, fromISO } from '../dates';

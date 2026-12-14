@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './BrandText';
 import { fmtWeekday, fromISO, relativeDay } from '../dates';
 import { useData, type Visit } from '../store';
 import { Palette, useStyles } from '../theme';

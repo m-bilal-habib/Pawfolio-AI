@@ -1,10 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { describeRouteError } from "@/components/RouteError";
 import { clearReloadGuard, installPreloadRecovery, isChunkLoadError, lazyWithRetry, reloadOnce } from "@/lib/lazy-retry";
-import { pdfSafe, renderSoapPdf } from "@/lib/soap-pdf";
 import { defaultExaminer, doctorDisplayName, doctorKey, matchDoctor } from "./doctors";
-import type { CareItem, Doctor, Pet, Visit } from "./schemas";
-import { buildSoapPdfModel, prescriptionRow, soapFileName } from "./soap-pdf";
+import type { Doctor, Visit } from "./schemas";
 import { visitNumberOf, visitSequence } from "./visit-history";
 
 const CLINIC = "11111111-1111-4111-8111-111111111111";
@@ -64,65 +62,6 @@ describe("visit sequence", () => {
     expect(visitNumberOf([c, b, a], c.id)).toBe(3);
     expect(visitNumberOf([c, req], req.id)).toBeUndefined();
     expect(visitSequence([])).toEqual([]);
-  });
-});
-
-const pet = (over: Partial<Pet> = {}): Pet => ({ id: PET, name: "Oreo", species: "dog", allergies: [], ownerLinked: false, ...over });
-const med = (over: Partial<CareItem>): CareItem => ({
-  id: id(), petId: PET, type: "medicine", title: "Amoxicillin", provenance: "clinic_verified", active: true, remind: true,
-  rule: { kind: "scheduled", times: ["08:00", "20:00"], startDate: "2026-12-10", durationDays: 7 }, ...over,
-});
-
-describe("visit report PDF", () => {
-  it("fills the four prescription columns", () => {
-    expect(prescriptionRow(med({ dose: "250 mg" }))).toEqual(["Amoxicillin", "250 mg", "2", "7"]);
-    expect(prescriptionRow(med({ rule: { kind: "as_needed" } }))).toEqual(["Amoxicillin", "-", "Only when needed", "-"]);
-    expect(prescriptionRow(med({ rule: { kind: "instruction" }, instructions: "BD" }))).toEqual(["Amoxicillin", "-", "Twice a day", "-"]);
-    expect(prescriptionRow(med({ rule: { kind: "instruction" }, instructions: "Give until finished" }))).toEqual(["Amoxicillin", "-", "As directed", "Until finished"]);
-  });
-  it("names the file safely", () => {
-    expect(soapFileName("Oreo / Jr", "2026-12-12", 3)).toBe("Oreo-Jr-visit-3-2026-12-12.pdf");
-    expect(soapFileName("***", "2026-12-12")).toBe("pet-visit-2026-12-12.pdf");
-  });
-
-  it("builds and draws a full record: doctor, owner contact, clinical notes, prescriptions", () => {
-    const v = visit({
-      reason: "Skin check", examinedByName: "Dr. Salim",
-      soap: { subjective: "Itchy for a week", objective: "Red patches", assessment: "Allergic dermatitis", plan: "Cream and recheck" },
-      summary: { whatHappened: { en: "Skin allergy." }, homeCare: ["Keep dry"], careItemIds: [], nextVisitOn: "2026-12-24", savedAt: "2026-12-10T06:00:00Z" },
-    });
-    const m = buildSoapPdfModel({
-      audience: "clinic", clinic: { name: "My Clinic", phone: "042 111 2233" }, visitNumber: 2,
-      pet: pet({ ownerName: "Ayesha", ownerPhone: "0300 1234567", ownerWhatsapp: "0321 7654321", weightKg: 21, allergies: ["Chicken"] }),
-      visit: v, care: [med({ dose: "250 mg", visitId: v.id })], vaccines: [],
-    });
-    expect(m.examinedBy).toBe("Dr. Salim");
-    expect(m.owner).toEqual([["Owner", "Ayesha"], ["Phone", "0300 1234567"], ["WhatsApp", "0321 7654321"]]);
-    expect(m.prescriptionHeader).toEqual(["Medicine Name", "Dose per Time", "Doses per Day", "Duration (Days)"]);
-    expect(m.prescriptions).toEqual([["Amoxicillin", "250 mg", "2", "7"]]);
-    expect(m.soap.map((s) => s.label)).toEqual(["History / Symptoms", "Examination Findings", "Diagnosis / Assessment", "Treatment Plan"]);
-
-    const bytes = renderSoapPdf(m).output();
-    expect(bytes.startsWith("%PDF")).toBe(true);
-    // PDF strings escape parentheses, so the label is stored as Duration \(Days\).
-    for (const t of ["Dr. Salim", "Medicine Name", "Doses per Day", "Duration \\(Days\\)", "Amoxicillin", "Visit #2", "Allergic dermatitis"]) {
-      expect(bytes, t).toContain(t);
-    }
-  });
-
-  it("handles a brand-new pet with a bare visit (no summary, notes, owner or doctor)", () => {
-    const m = buildSoapPdfModel({ audience: "owner", clinic: { name: "My Clinic" }, pet: pet(), visit: visit({}), care: [], vaccines: [] });
-    expect(m.soap).toEqual([]);
-    expect(m.prescriptions).toEqual([]);
-    expect(m.owner).toEqual([]);
-    expect(m.examinedBy).toBeUndefined();
-    expect(renderSoapPdf(m).output().startsWith("%PDF")).toBe(true);
-  });
-
-  it("replaces characters the PDF font cannot draw instead of failing", () => {
-    expect(pdfSafe("Dr. Salim — “ok” · 5")).not.toMatch(/[—“”]/);
-    expect(pdfSafe(null)).toBe("");
-    expect(pdfSafe("کتا")).not.toMatch(/[؀-ۿ]/);
   });
 });
 

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { renderSoapPdf } from "@/lib/soap-pdf";
 import {
   checkClinicProfile,
   clinicAddress,
@@ -10,12 +9,12 @@ import {
   normalizeWebsite,
   profileRpcArgs,
   profileToValues,
+  profileUpdateArgs,
 } from "./clinic-profile";
-import { dropFollowUpRepeats, frequencyCodeWords, isFollowUpOnly, NOTE_SECTIONS, plainFrequency, REPORT_TITLE, stripFollowUpSentences } from "./clinical-notes";
+import { dropFollowUpRepeats, frequencyCodeWords, isFollowUpOnly, plainFrequency, REPORT_TITLE, stripFollowUpSentences } from "./clinical-notes";
 import { ageText, exactAge } from "./profile";
 import type { CareItem, HealthEntry, Pet, Visit } from "./schemas";
-import { buildSoapPdfModel } from "./soap-pdf";
-import { buildVisitDocument } from "./visit-document";
+import { buildVisitReportFor, reportInputOf, visitReportPage } from "./visit-document";
 
 const CLINIC_ID = "11111111-1111-4111-8111-111111111111";
 const PET = "22222222-2222-4222-8222-222222222222";
@@ -57,10 +56,9 @@ describe("exact age", () => {
     expect(ageText("2027-01-01", "2026-12-13")).toBe("Not recorded"); // born after the visit: a data error
     expect(exactAge("2027-01-01", "2026-12-13")).toBeNull();
   });
-  it("shows an estimated birth date in years and months, never days or 'About'", () => {
-    expect(ageText("2025-09-11", "2026-12-13", true)).toBe("1 year, 3 months (estimated)");
-    expect(ageText("2026-12-01", "2026-12-13", true)).toBe("Under 1 month (estimated)");
-    expect(ageText("2025-09-11", "2026-12-13", true)).not.toMatch(/about/i);
+  it("never shows an age from an estimated birth date", () => {
+    expect(ageText("2025-09-11", "2026-12-13", true)).toBe("Not recorded");
+    expect(ageText("2026-12-01", "2026-12-13", true)).toBe("Not recorded");
   });
 });
 
@@ -125,6 +123,8 @@ describe("clinic profile", () => {
       p_email: "hello@greenpaws.pk", p_whatsapp: undefined, p_hours: "Mon to Sat, 10 am to 8 pm", p_website: "https://greenpaws.pk",
       p_registration: undefined, p_doctor: "salim",
     });
+    // Updating always sends the letterhead fields, so clearing them works.
+    expect(profileUpdateArgs("c1", { ...r.data, tagline: "", clinicCode: "VC-1" })).toMatchObject({ p_clinic: "c1", p_tagline: "", p_clinic_code: "VC-1" });
   });
   it("names every invalid field with the server's message", () => {
     const r = checkClinicProfile({ ...good, name: "A", addressLine: "x", city: "", phone: "12", email: "nope", whatsapp: "abc", website: "not a site", doctor: "Dr." });
@@ -135,9 +135,9 @@ describe("clinic profile", () => {
     expect(r.errors.phone).toBe("Enter the clinic phone number (7 to 15 digits).");
   });
   it("rejects over-long optional fields", () => {
-    const r = checkClinicProfile({ ...good, hours: "x".repeat(121), registrationNo: "y".repeat(61) });
+    const r = checkClinicProfile({ ...good, hours: "x".repeat(121), registrationNo: "y".repeat(61), tagline: "t".repeat(121), clinicCode: "c".repeat(41) });
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(Object.keys(r.errors).sort()).toEqual(["hours", "registrationNo"]);
+    if (!r.ok) expect(Object.keys(r.errors).sort()).toEqual(["clinicCode", "hours", "registrationNo", "tagline"]);
   });
   it("lists missing required fields like the database column", () => {
     expect(missingClinicFields({ name: "My Clinic" })).toEqual(["address", "city", "phone", "email"]);
@@ -151,18 +151,22 @@ describe("clinic profile", () => {
     expect(normalizeWebsite("  ")).toBe("");
   });
   it("prints the header lines without repeating the city or the same number twice", () => {
-    expect(clinicAddress({ name: "C", addressLine: "45 Mall Road, Lahore", city: "Lahore" })).toBe("45 Mall Road, Lahore");
+    expect(clinicAddress({ addressLine: "45 Mall Road, Lahore", city: "Lahore" })).toBe("45 Mall Road, Lahore");
     expect(clinicHeaderLines({ name: "C", addressLine: "12 Main Blvd", city: "Lahore", phone: "042 111 2233", whatsapp: "042-111-2233", email: "a@b.pk", website: "https://b.pk/", registrationNo: "PVMC-1" })).toEqual([
       "12 Main Blvd, Lahore",
       "Tel 042 111 2233",
       "a@b.pk  |  b.pk",
-      "Reg. No. PVMC-1",
+      "PVMC Reg. # PVMC-1",
     ]);
     expect(clinicHeaderLines({ name: "C" })).toEqual([]);
   });
   it("maps database rows and pre-fills the form with the sign-in email", () => {
-    const p = clinicFromRow({ name: "My Clinic", phone: null, city: " Lahore ", registration_no: "" });
-    expect(p).toEqual({ name: "My Clinic", city: "Lahore", addressLine: undefined, phone: undefined, whatsapp: undefined, email: undefined, hours: undefined, website: undefined, registrationNo: undefined });
+    const p = clinicFromRow({ name: "My Clinic", phone: null, city: " Lahore ", registration_no: "", tagline: " Pet care ", clinic_code: null, report_urdu: null });
+    expect(p).toEqual({
+      name: "My Clinic", city: "Lahore", addressLine: undefined, phone: undefined, whatsapp: undefined, email: undefined, hours: undefined,
+      website: undefined, registrationNo: undefined, tagline: "Pet care", clinicCode: undefined, reportUrdu: true,
+    });
+    expect(clinicFromRow({ name: "C", report_urdu: false }).reportUrdu).toBe(false);
     expect(profileToValues(p, "vet@clinic.pk").email).toBe("vet@clinic.pk");
   });
 });
@@ -187,54 +191,97 @@ function sampleVisit() {
 }
 
 describe("visit report", () => {
-  it("uses the clinic's real details, plain headings, the exact age and one follow-up date", () => {
+  const DOCTOR = {
+    id: id(), clinicId: CLINIC_ID, name: "Dr. Salim", active: true, urduName: "ڈاکٹر سلیم",
+    qualifications: "D.V.M., R.V.M.P. (PVMC)", specialization: "Small Animal Medicine & Surgery", registrationNo: "RVMP-2231",
+  };
+  const input = (over: Record<string, unknown> = {}) => {
     const v = sampleVisit();
-    const m = buildSoapPdfModel({
-      audience: "clinic", clinic: CLINIC, visitNumber: 3,
-      pet: pet({ birthDate: "2025-09-11", sex: "male", ownerName: "Ayesha", ownerPhone: "0300 1234567" }),
-      visit: v, care: [med(v.id)], vaccines: [vaccine(v.id)],
+    return {
+      clinic: { ...CLINIC, tagline: "Compassionate care", clinicCode: "VC-1024" },
+      pet: pet({ species: "cat", breed: "Persian", sex: "male", neutered: false, birthDate: "2025-09-11", ownerName: "Ayesha", ownerPhone: "0300 1234567", allergies: ["Penicillin"] }),
+      visit: { ...v, doctorId: DOCTOR.id },
+      care: [{ ...med(v.id), route: "Oral", indication: "Ear infection" }],
+      vaccines: [vaccine(v.id)],
+      weights: [{ date: "2026-11-01", kg: 4.1 }, { date: "2026-12-13", kg: 4.15 }, { date: "2026-12-20", kg: 4.4 }],
+      doctor: DOCTOR,
+      visitNumber: 3,
+      ...over,
+    };
+  };
+
+  it("fills every field from the saved records, with exact age, species and breed, and the weight on the visit day", () => {
+    const i = input();
+    const r = buildVisitReportFor(i, new Date("2026-12-14T10:00:00"));
+    const v = i.visit;
+    expect(r.title).toBe(REPORT_TITLE);
+    expect(r.title).toBe("Veterinary Patient Report & Visit Summary");
+    expect(r.ref).toBe(v.id.replace(/-/g, "").slice(0, 8).toUpperCase());
+    expect(r.clinic).toMatchObject({ name: "Green Paws Clinic", tagline: "Compassionate care", regNo: "PVMC-12345", clinicId: "VC-1024" });
+    expect(r.doctor).toEqual({
+      name: "Dr. Salim", urduName: "ڈاکٹر سلیم", urduDetails: undefined,
+      lines: ["D.V.M., R.V.M.P. (PVMC)", "Small Animal Medicine & Surgery", "PVMC Reg. # RVMP-2231"],
     });
-    expect(m.title).toBe(REPORT_TITLE);
-    expect(m.clinicName).toBe("Green Paws Clinic");
-    expect(m.clinicLines).toEqual(["12 Main Boulevard, Gulberg III, Lahore", "Tel +92 42 3500 1122", "hello@greenpaws.pk", "Reg. No. PVMC-12345"]);
-    expect(m.soap.map((s) => s.label)).toEqual(NOTE_SECTIONS.map((s) => s.label));
-    expect(m.soap.find((s) => s.label === "Treatment Plan")?.text).toBe("Ear drops twice a day.");
-    expect(m.homeCare).toEqual(["Keep the ear dry", "Come back if it gets worse"]);
-    expect(m.pet).toContainEqual(["Age", "1 year, 3 months, 2 days"]);
-    expect(m.visitDate).toMatch(/^13 December 2026, \d{1,2}:\d{2} (am|pm)$/);
-    expect(m.followUp).toBe("Wed, 23 December 2026");
-    expect(m.vaccines).toEqual([{ name: "Rabies", due: "13 December 2027" }]);
-    expect(JSON.stringify(m)).not.toMatch(/SOAP|Subjective|Objective|About /);
-
-    const bytes = renderSoapPdf(m).output();
-    expect(bytes.startsWith("%PDF")).toBe(true);
-    for (const t of ["VETERINARY VISIT SUMMARY & PRESCRIPTION", "Green Paws Clinic", "12 Main Boulevard, Gulberg III, Lahore", "hello@greenpaws.pk", "Reg. No. PVMC-12345", "History / Symptoms", "Treatment Plan", "Wed, 23 December 2026"]) {
-      expect(bytes, t).toContain(t);
-    }
-    expect(bytes).not.toContain("SOAP");
-    expect(bytes).not.toContain("Veterinary clinic");
-    // The follow-up date is printed once.
-    expect(bytes.split("23 December 2026").length - 1).toBe(1);
+    expect(Object.fromEntries(r.patient.map((x) => [x.label, x.value]))).toEqual({
+      "Patient Name": "Oreo",
+      "Species / Breed": "Cat · Persian",
+      "Sex / Age": "Male, intact / 1 year, 3 months, 2 days",
+      "Body Weight": "4.15 kg",
+      "Owner / Phone": "Ayesha · 0300 1234567",
+    });
+    expect(Object.fromEntries(r.visit.map((x) => [x.label, x.value]))).toMatchObject({ "Visit Date": "December 13, 2026", Consultant: "Dr. Salim" });
+    expect(r.allergies).toEqual(["Penicillin"]);
+    expect(r.reason).toBe("Head shaking for 3 days");
+    expect(r.examination).toBe("Red ear canal");
+    expect(r.diagnosis).toBe("Otitis externa");
+    expect(r.plan).toBe("Ear drops twice a day.");
+    expect(r.treatmentHeader).toEqual(["Medication / Item", "Form / Route", "Indication", "Dosage & Instructions"]);
+    expect(r.treatment).toEqual([["Amoxicillin", "Oral", "Ear infection", "250 mg, twice a day, for 7 days"]]);
+    expect(r.homeCare).toEqual(["Keep the ear dry", "Come back if it gets worse"]);
+    expect(r.vaccines).toEqual([{ name: "Rabies", due: "Next dose December 13, 2027" }]);
+    expect(r.followUp).toBe("Next visit: Wednesday, December 23, 2026.");
+    expect(r.printedOn).toBe("December 14, 2026");
+    expect(r.signature).toEqual({ name: "Dr. Salim", label: "Veterinarian Signature & Clinic Stamp" });
+    expect(r.fileName).toBe("Oreo-visit-3-2026-12-13.pdf");
+    expect(JSON.stringify(r)).not.toMatch(/SOAP|Subjective|Objective|About |estimated|\[X+\]/i);
   });
 
-  it("says Not recorded for a pet without a birth date or sex, and marks an estimate", () => {
-    const v = sampleVisit();
-    const bare = buildSoapPdfModel({ audience: "clinic", clinic: CLINIC, pet: pet(), visit: v, care: [], vaccines: [] });
-    expect(bare.pet).toContainEqual(["Age", "Not recorded"]);
-    expect(bare.pet).toContainEqual(["Sex", "Not recorded"]);
-    const est = buildSoapPdfModel({ audience: "clinic", clinic: CLINIC, pet: pet({ birthDate: "2025-12-13", dobIsApprox: true }), visit: v, care: [], vaccines: [] });
-    expect(est.pet).toContainEqual(["Age", "1 year (estimated)"]);
+  it("says Not recorded instead of guessing, and never shows an estimated age", () => {
+    const bare = buildVisitReportFor(input({ pet: pet(), weights: [], doctor: null, care: [], vaccines: [] }));
+    const p = Object.fromEntries(bare.patient.map((x) => [x.label, x.value]));
+    expect(p["Sex / Age"]).toBe("Not recorded");
+    expect(p["Body Weight"]).toBe("Not recorded");
+    expect(p["Owner / Phone"]).toBe("Not recorded");
+    expect(p["Species / Breed"]).toBe("Dog");
+    expect(bare.doctor).toBeUndefined();
+    // Without a profile the saved name is still the consultant and signature.
+    expect(bare.signature.name).toBe("Dr. Salim");
+    const est = buildVisitReportFor(input({ pet: pet({ sex: "female", neutered: true, birthDate: "2025-12-13", dobIsApprox: true }) }));
+    expect(est.patient.find((x) => x.label === "Sex / Age")?.value).toBe("Female, spayed / Not recorded");
   });
 
-  it("builds the printable page the same way", () => {
+  it("uses only the doctor profile linked to the visit", () => {
+    const other = { ...input().doctor, id: id(), name: "Dr. Other" };
+    expect(reportInputOf(input({ doctor: other }) as never).doctor).toBeNull();
+  });
+
+  it("adds the Urdu summary only when one was saved and the clinic prints it", () => {
     const v = sampleVisit();
-    const doc = buildVisitDocument({ audience: "clinic", clinic: CLINIC, pet: pet({ birthDate: "2025-09-11" }), visit: v, care: [med(v.id)], vaccines: [vaccine(v.id)], visitNumber: 3 });
-    for (const t of ["Veterinary Visit Summary &amp; Prescription", "12 Main Boulevard, Gulberg III, Lahore", "Reg. No. PVMC-12345", "History / Symptoms", "Examination Findings", "Diagnosis / Assessment", "Treatment Plan", "1 year, 3 months, 2 days", "Next dose due"]) {
-      expect(doc.html, t).toContain(t);
+    const withUr = { ...v, summary: { ...v.summary!, whatHappened: { en: "Ear infection.", ur: "کان میں انفیکشن ہے۔" }, homeCareUr: ["کان خشک رکھیں"] } };
+    const r = buildVisitReportFor(input({ visit: withUr }));
+    expect(r.urdu).toEqual({ heading: "معائنے اور علاج کا اردو خلاصہ", paragraphs: ["کان میں انفیکشن ہے۔", "• کان خشک رکھیں"] });
+    expect(buildVisitReportFor(input({ visit: withUr, clinic: { ...CLINIC, reportUrdu: false } })).urdu).toBeUndefined();
+    expect(buildVisitReportFor(input()).urdu).toBeUndefined();
+  });
+
+  it("builds the printable page from the same report, escaped and without scripts", () => {
+    const r = buildVisitReportFor(input({ pet: pet({ name: "<b>Oreo</b>" }) }));
+    const html = visitReportPage(r, "https://app.test/font.ttf");
+    for (const t of ["Veterinary Patient Report &amp; Visit Summary", "Green Paws Clinic", "PVMC Reg. #", "VC-1024", "Clinical Assessment &amp; Findings",
+      "Prescribed Treatment &amp; Care Plan", "Form / Route", "Indication", "Dosage &amp; Instructions", "Veterinarian Signature &amp; Clinic Stamp", "&lt;b&gt;Oreo&lt;/b&gt;"]) {
+      expect(html, t).toContain(t);
     }
-    expect(doc.html).not.toMatch(/SOAP|Veterinary clinic|About \d/);
-    expect(doc.html.split("23 December 2026").length - 1).toBe(1);
-    expect(doc.html).not.toContain("Recheck in 10 days");
-    expect(doc.html).toContain("Come back if it gets worse");
+    expect(html).not.toMatch(/<script|<b>Oreo/i);
+    expect(html.split("December 23, 2026").length - 1).toBe(1);
   });
 });

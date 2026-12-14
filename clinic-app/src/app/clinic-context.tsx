@@ -53,7 +53,7 @@ export function useClinicMembership() {
       if (!enabled || !sb) return DEMO;
       const { data, error } = await sb
         .from("clinic_members")
-        .select("clinic_id, role, is_admin, clinics(name, accepts_new_patients, address_line, city, phone, whatsapp, email, hours, website, registration_no, profile_missing)");
+        .select("clinic_id, role, is_admin, clinics(name, accepts_new_patients, address_line, city, phone, whatsapp, email, hours, website, registration_no, tagline, clinic_code, report_urdu, profile_missing)");
       if (error) throw new Error(error.message);
       if (!data?.length) return null;
       const all = data

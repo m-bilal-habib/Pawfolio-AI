@@ -1,8 +1,8 @@
-// Owner app: suggested times, clinical notes and visit numbers, contact checks, and the visit report PDF model.
+// Owner app: suggested times, clinical notes and visit numbers, and contact checks.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  buildVisitPdfModel, contactFromRow, pdfRxRow, phoneOk, soapOf, suggestionOf, validateOwnerContact, visitNumbers, visitPdfHtml,
+  contactFromRow, phoneOk, soapOf, suggestionOf, validateOwnerContact, visitNumbers,
 } from "../../mobile/src/visitDetails.ts";
 
 const NOW = Date.parse("2026-12-12T09:00:00Z");
@@ -68,80 +68,5 @@ describe("owner contact", () => {
     assert.equal(contactFromRow(null).confirmed, false);
     const c = contactFromRow({ display_name: "Ayesha", phone: "0300", whatsapp: null, address: null, contact_confirmed_at: "2026-12-12" });
     assert.deepEqual(c, { name: "Ayesha", phone: "0300", whatsapp: "", address: "", confirmed: true });
-  });
-});
-
-describe("visit report PDF model", () => {
-  const med = { name: "Amoxicillin", dose: "250 mg", frequency: "Twice daily", duration: "7 days", times: ["8:00 AM", "8:00 PM"] };
-  const clinic = { name: "Green Paws Clinic", addressLine: "12 Main Boulevard, Gulberg III", city: "Lahore", phone: "042 3500 1122", email: "hello@greenpaws.pk", registrationNo: "PVMC-12345" };
-  it("fills the four prescription columns in plain words", () => {
-    assert.deepEqual(pdfRxRow(med), ["Amoxicillin", "250 mg", "2", "7"]);
-    assert.deepEqual(pdfRxRow({ ...med, times: [], frequency: "BD" }), ["Amoxicillin", "250 mg", "Twice a day", "7"]);
-    assert.deepEqual(pdfRxRow({ name: "", dose: "", frequency: "", duration: "", times: [] }), ["Medicine", "As directed", "As directed", "Until finished"]);
-  });
-  it("builds the owner copy: clinic details, plain headings, exact age, one follow-up date", () => {
-    const m = buildVisitPdfModel({
-      visit: {
-        reason: "Skin check", dateISO: "2026-12-13", time: "11:00 AM", examinedBy: "Dr. Salim",
-        soap: { subjective: "Itchy", objective: "Red skin", assessment: "Dermatitis", plan: "Cream twice a day. Recheck in 10 days." },
-        summary: { headline: "Mild dermatitis", whatHappened: ["Mild dermatitis", "Skin checked"], medicines: [med], homeCare: [{ text: "Keep dry" }, { text: "Recheck in 10 days" }], nextVisit: { dateISO: "2026-12-23", reason: "Follow-up" } },
-      },
-      visitNumber: 3,
-      clinic,
-      pet: { name: "Bruno <3", species: "Dog", breed: "Lab", sex: "Male", weightKg: 21, allergies: ["Chicken"], birthISO: "2025-09-11" },
-      owner: { name: "Ayesha", phone: "0300 1234567", whatsapp: "0300 1234567" },
-      vaccinesDue: [{ name: "Rabies", dueISO: "2027-01-05" }],
-    });
-    assert.equal(m.fileName, "bruno-3-visit-3-2026-12-13.pdf");
-    assert.equal(m.title, "Veterinary Visit Summary & Prescription");
-    assert.equal(m.clinic, "Green Paws Clinic");
-    assert.deepEqual(m.clinicLines, ["12 Main Boulevard, Gulberg III, Lahore", "Tel 042 3500 1122", "hello@greenpaws.pk", "Reg. No. PVMC-12345"]);
-    assert.equal(m.dateLabel, "13 December 2026, 11:00 am");
-    assert.equal(m.pet.age, "1 year, 3 months, 2 days");
-    assert.equal(m.examinedBy, "Dr. Salim");
-    assert.equal(m.owner.whatsapp, undefined, "same as phone, not repeated");
-    assert.deepEqual(m.notes.map((n) => n.label), ["History / Symptoms", "Examination Findings", "Diagnosis / Assessment", "Treatment Plan"]);
-    assert.equal(m.notes[3].text, "Cream twice a day.", "the follow-up is not repeated in the plan");
-    assert.deepEqual(m.homeCare, ["Keep dry"], "nor in home care");
-    assert.deepEqual(m.summary, ["Mild dermatitis", "Skin checked"]);
-    assert.deepEqual(m.prescriptions, [["Amoxicillin", "250 mg", "2", "7"]]);
-    assert.equal(m.followUp, "Wed, 23 December 2026");
-    assert.deepEqual(m.vaccinesDue, ["Rabies: next dose due 5 January 2027"]);
-    const html = visitPdfHtml(m);
-    assert.match(html, /Veterinary Visit Summary &amp; Prescription/);
-    assert.match(html, /12 Main Boulevard, Gulberg III, Lahore/);
-    assert.match(html, /Visit #3/);
-    assert.match(html, /Examined by:<\/b> Dr\. Salim/);
-    assert.match(html, /<th>Medicine Name<\/th><th>Dose per Time<\/th><th>Doses per Day<\/th><th>Duration \(Days\)<\/th>/);
-    assert.match(html, /Bruno &lt;3/, "text is escaped");
-    assert.doesNotMatch(html, /Bruno <3/);
-    assert.doesNotMatch(html, /SOAP|Subjective|Objective/);
-    assert.equal(html.split("23 December 2026").length - 1, 1, "the follow-up date is printed once");
-  });
-  it("works for a visit with no summary, notes, doctor or birth date", () => {
-    const m = buildVisitPdfModel({
-      visit: { reason: "Walk-in", dateISO: "2026-12-10", time: "" },
-      clinic: { name: "My Clinic" },
-      pet: { name: "Mimi", species: "Cat", breed: "", sex: "", weightKg: 0, allergies: [], birthISO: "" },
-      owner: { name: "", phone: "" },
-      vaccinesDue: [],
-    });
-    assert.deepEqual([m.prescriptions, m.summary, m.notes, m.examinedBy, m.followUp, m.clinicLines], [[], [], [], undefined, undefined, []]);
-    assert.equal(m.pet.age, "Not recorded");
-    assert.equal(m.pet.details, "Cat · Sex not recorded");
-    assert.equal(m.dateLabel, "10 December 2026");
-    const html = visitPdfHtml(m);
-    assert.doesNotMatch(html, /Examined by/);
-    assert.match(html, /Not recorded/);
-  });
-  it("marks a birth date the clinic estimated", () => {
-    const m = buildVisitPdfModel({
-      visit: { reason: "Check", dateISO: "2026-12-13", time: "" },
-      clinic: { name: "My Clinic" },
-      pet: { name: "Mimi", species: "Cat", breed: "", sex: "Female", weightKg: 4, allergies: [], birthISO: "2023-12-13", dobIsApprox: true },
-      owner: { name: "", phone: "" },
-      vaccinesDue: [],
-    });
-    assert.equal(m.pet.age, "3 years (estimated)");
   });
 });

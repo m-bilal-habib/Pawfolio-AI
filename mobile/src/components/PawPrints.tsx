@@ -1,4 +1,5 @@
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { Text } from './BrandText';
 import { Palette, useStyles } from '../theme';
 
 // Very light paw-print decorations in the background.

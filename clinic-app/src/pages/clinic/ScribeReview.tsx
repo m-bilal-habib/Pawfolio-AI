@@ -12,7 +12,7 @@ import type { ScribeMedication, ScribeSoapDraft, ScribeVaccination } from "@/sha
 import { isTransientError, useAutoRetry } from "@/hooks/useAutoRetry";
 import { drugAllergyAlerts } from "@/shared/safety";
 import { isConditionalFollowUp } from "@/shared/pipelines";
-import { candidateLabel, classifyMatch, nameSimilarity, type GuardResult } from "@/shared/profile";
+import { candidateLabel, classifyMatch, nameSimilarity, petIdentityLine, type GuardResult } from "@/shared/profile";
 import type { Pet } from "@/shared/schemas";
 import { LocalFallback } from "./LocalFallback";
 import { PipelinePreview } from "./PipelinePreview";
@@ -482,7 +482,7 @@ function GuardPrompt({
   onPick: (id: string) => void;
   onNew: () => void;
 }) {
-  const who = (p: Pet) => `${p.name} (${p.species})`;
+  const who = (p: Pet) => `${p.name} (${petIdentityLine(p)})`;
   const title =
     guard.reason === "same_owner_other_pet"
       ? `This owner already has ${guard.candidates.map(who).join(" and ")}. Is this a new pet?`
@@ -603,6 +603,16 @@ function MedicineRow({ m, onChange, onRemove }: { m: ScribeMedication; onChange:
         <MedField label={MED_COLUMNS[3].label}>
           <input type="number" min={1} max={365} inputMode="numeric" placeholder="e.g. 7" className={fieldClass} value={m.duration_days ?? ""} onChange={(e) => onChange({ ...m, duration_days: num(e.target.value) })} />
         </MedField>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="block min-w-0 space-y-1">
+          <span className="text-xs font-medium text-muted-foreground">Form / Route</span>
+          <input placeholder="e.g. Oral suspension, eye drops (right eye)" maxLength={80} className={fieldClass} value={m.route ?? ""} onChange={(e) => onChange({ ...m, route: e.target.value || undefined })} />
+        </label>
+        <label className="block min-w-0 space-y-1">
+          <span className="text-xs font-medium text-muted-foreground">Indication</span>
+          <input placeholder="What it is for, e.g. ear infection" maxLength={160} className={fieldClass} value={m.indication ?? ""} onChange={(e) => onChange({ ...m, indication: e.target.value || undefined })} />
+        </label>
       </div>
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <label className="flex items-center gap-1.5">

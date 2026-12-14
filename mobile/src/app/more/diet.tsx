@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../../components/BrandText';
 import { BREED_NOTES, DIET, EDU_DISCLAIMER } from '../../content';
 import { Btn, Card, Pill, PetSwitcher, Screen, ScreenHeader, SectionTitle } from '../../components/ui';
 import { useData } from '../../store';

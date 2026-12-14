@@ -88,6 +88,8 @@ const care = (r: R): CareItem => ({
   type: r.type,
   title: r.title,
   dose: orUndef(r.dose),
+  route: orUndef(r.route),
+  indication: orUndef(r.indication),
   instructions: orUndef(r.instructions),
   rule: r.rule,
   visitId: orUndef(r.visit_id),
@@ -119,7 +121,19 @@ const dose = (r: R): DoseLog => ({
   loggedAt: r.logged_at,
 });
 
-const doctor = (r: R): Doctor => ({ id: r.id, clinicId: r.clinic_id, name: r.name, active: r.active !== false });
+const doctor = (r: R): Doctor => ({
+  id: r.id,
+  clinicId: r.clinic_id,
+  name: r.name,
+  active: r.active !== false,
+  urduName: orUndef(r.urdu_name),
+  urduDetails: orUndef(r.urdu_details),
+  qualifications: orUndef(r.qualifications),
+  specialization: orUndef(r.specialization),
+  designation: orUndef(r.designation),
+  registrationNo: orUndef(r.registration_no),
+  updatedAt: orUndef(r.updated_at),
+});
 
 const scribe = (r: R): ScribeSession => {
   const parse = (v: unknown) => {
@@ -164,9 +178,11 @@ async function toBase64(file: File): Promise<string> {
 export function createSupabaseClient(client: SupabaseClient): DataClient {
   // Untyped on purpose: rows are mapped by hand above.
   const sb = client as unknown as SupabaseClient<any, "public", any>;
-  const invoke = async <T,>(name: string, body: unknown): Promise<T> => {
-    const { data, error } = await sb.functions.invoke(name, { body: body as Record<string, unknown> });
+  const invoke = async <T,>(name: string, body: unknown, timeoutMs?: number): Promise<T> => {
+    const { data, error } = await sb.functions.invoke(name, { body: body as Record<string, unknown>, ...(timeoutMs ? { timeout: timeoutMs } : {}) });
     if (error) {
+      const raw = `${(error as Error).name ?? ""} ${error.message ?? ""} ${String((error as { context?: unknown }).context ?? "")}`;
+      if (/abort|timeout|timed out/i.test(raw)) throw new Error("This took too long. Check the connection and try again.");
       // Edge Function errors carry a JSON body with a friendly message.
       const ctx = (error as { context?: Response }).context;
       const msg = ctx ? await ctx.json().then((j: { error?: string }) => j.error).catch(() => undefined) : undefined;
@@ -453,7 +469,8 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
       };
     },
 
-    previsitSummary: (petId) => invoke<{ points: { text: string; entryId?: string }[] }>("previsit-summary", { petId }),
+    // The AI brief waits at most 25 seconds; the record below it never depends on it.
+    previsitSummary: (petId) => invoke<{ points: { text: string; entryId?: string }[] }>("previsit-summary", { petId }, 25_000),
 
     saveVisit: async ({ petId, visitId, draft }) => {
       const clinic = await myClinic();
@@ -557,10 +574,12 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
       ok(await sb.from("scribe_sessions").update(patch).eq("id", id).select("id"));
     },
 
-    listDoctors: async () => {
+    listDoctors: async (opts) => {
       const cid = await activeClinicId();
       if (!cid) return [];
-      return ok(await sb.from("clinic_doctors").select("*").eq("clinic_id", cid).eq("active", true).order("name")).map(doctor);
+      let q = sb.from("clinic_doctors").select("*").eq("clinic_id", cid);
+      if (!opts?.includeArchived) q = q.eq("active", true);
+      return ok(await q.order("name")).map(doctor);
     },
 
     addDoctor: async (name) => {
@@ -570,6 +589,60 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
 
     setVisitDoctor: async (visitId, doctorId) => {
       ok(await sb.from("visits").update({ doctor_id: doctorId }).eq("id", visitId).select("id"));
+    },
+
+    assignVisitDoctor: async (visitId, doctorId) => {
+      ok(await sb.rpc("set_visit_doctor", { p_visit: visitId, p_doctor: doctorId }));
+    },
+
+    saveDoctor: async (d) => {
+      const clinic = await myClinic();
+      const n = (s?: string) => s?.trim() || undefined;
+      return doctor(
+        ok(
+          await sb.rpc("save_clinic_doctor", {
+            p_clinic: clinic.clinic_id,
+            // null adds a new profile
+            p_doctor: (d.id ?? null) as string,
+            p_name: d.name,
+            p_urdu_name: n(d.urduName),
+            p_urdu_details: n(d.urduDetails),
+            p_qualifications: n(d.qualifications),
+            p_specialization: n(d.specialization),
+            p_designation: n(d.designation),
+            p_registration: n(d.registrationNo),
+          }),
+        ),
+      );
+    },
+
+    mergeDoctors: async (fromId, intoId) => {
+      const clinic = await myClinic();
+      const r = ok(await sb.rpc("merge_clinic_doctors", { p_clinic: clinic.clinic_id, p_from: fromId, p_into: intoId })) as { visits?: number; sessions?: number };
+      return { visits: Number(r?.visits ?? 0), sessions: Number(r?.sessions ?? 0) };
+    },
+
+    deleteDoctor: async (id) => {
+      const clinic = await myClinic();
+      const r = ok(await sb.rpc("delete_clinic_doctor", { p_clinic: clinic.clinic_id, p_doctor: id }));
+      return r === "deleted" ? "deleted" : "archived";
+    },
+
+    restoreDoctor: async (id) => {
+      const clinic = await myClinic();
+      return doctor(ok(await sb.rpc("restore_clinic_doctor", { p_clinic: clinic.clinic_id, p_doctor: id })));
+    },
+
+    doctorUsage: async () => {
+      const cid = await activeClinicId();
+      if (!cid) return {};
+      const rows = ok(await sb.rpc("clinic_doctor_usage", { p_clinic: cid })) as { doctor_id: string; visits: number; last_visit: string | null }[];
+      return Object.fromEntries((rows ?? []).map((r) => [r.doctor_id, { visits: Number(r.visits), lastVisit: r.last_visit ?? undefined }]));
+    },
+
+    setReportUrdu: async (on) => {
+      const clinic = await myClinic();
+      ok(await sb.rpc("update_clinic_report_settings", { p_clinic: clinic.clinic_id, p_report_urdu: on }));
     },
 
     doctorPetIds: async (doctorId) => {

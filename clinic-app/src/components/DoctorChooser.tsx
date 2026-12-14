@@ -1,9 +1,12 @@
 import { useState, type FormEvent } from "react";
-import { Plus, Stethoscope, X } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { AlertTriangle, Plus, Settings, Stethoscope, X } from "lucide-react";
 import { useDoctor } from "@/app/doctor-context";
 import { useClinic } from "@/app/clinic-context";
 import { Button, fieldClass } from "@/components/kit";
 import { cn } from "@/lib/utils";
+import { similarDoctors } from "@/shared/doctors";
+import type { Doctor } from "@/shared/schemas";
 
 /**
  * "Who's examining?" One clinic login is shared by its doctors; whoever is on duty picks their profile in one tap.
@@ -11,7 +14,10 @@ import { cn } from "@/lib/utils";
  */
 export function DoctorChooser() {
   const d = useDoctor();
-  const { clinicName } = useClinic();
+  const { clinicName, isAdmin, isDemo } = useClinic();
+  const navigate = useNavigate();
+  const canAdd = isAdmin && !isDemo;
+  const [similar, setSimilar] = useState<Doctor[]>([]);
   const [name, setName] = useState("");
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -20,9 +26,13 @@ export function DoctorChooser() {
   if (!d.needsChoice && !d.pickerOpen) return null;
   const canClose = !d.needsChoice;
 
-  const add = async (e: FormEvent) => {
-    e.preventDefault();
+  const add = async (e?: FormEvent, confirmed = false) => {
+    e?.preventDefault();
     if (name.trim().replace(/^(dr\.?|doctor)\s*/i, "").length < 2) return setError("Enter the doctor's name.");
+    // Typo guard: "Dr. Saleem" when "Dr. Salim" is already on the list.
+    const close = confirmed ? [] : similarDoctors(name, d.doctors);
+    if (close.length) return setSimilar(close);
+    setSimilar([]);
     setBusy(true);
     setError(undefined);
     try {
@@ -55,7 +65,7 @@ export function DoctorChooser() {
         {d.loading && <p className="text-sm text-muted-foreground">Loading doctors…</p>}
         {d.error && <p role="alert" className="text-sm text-destructive">Could not load the doctors: {d.error}</p>}
         {!d.loading && !d.error && d.doctors.length === 0 && (
-          <p className="rounded-lg bg-secondary px-3 py-2 text-sm text-muted-foreground">No doctor profiles yet. Add the first one below.</p>
+          <p className="rounded-lg bg-secondary px-3 py-2 text-sm text-muted-foreground">No doctor profiles yet.{canAdd ? " Add the first one below." : " Ask the clinic admin to add them."}</p>
         )}
 
         <ul className="grid gap-2">
@@ -79,18 +89,43 @@ export function DoctorChooser() {
           ))}
         </ul>
 
-        {adding || d.doctors.length === 0 ? (
+        {!canAdd ? (
+          <p className="text-xs text-muted-foreground">Only the clinic admin can add doctor profiles.</p>
+        ) : adding || d.doctors.length === 0 ? (
           <form onSubmit={add} className="space-y-2">
             <label className="block space-y-1">
               <span className="text-xs font-medium text-muted-foreground">Doctor's name</span>
-              <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="e.g. Dr. Salim" className={fieldClass} />
+              <input autoFocus value={name} onChange={(e) => { setName(e.target.value); setSimilar([]); }} maxLength={60} placeholder="e.g. Dr. Salim" className={fieldClass} />
             </label>
+            {similar.length > 0 && (
+              <div role="alert" className="space-y-2 rounded-lg border border-warn bg-warn/15 p-3 text-sm">
+                <p className="flex items-start gap-2 font-medium">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  {similar.map((x) => x.name).join(", ")} {similar.length === 1 ? "is" : "are"} already on the list. Same doctor?
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {similar.map((x) => (
+                    <Button key={x.id} type="button" variant="soft" onClick={() => { d.choose(x.id); setName(""); setSimilar([]); setAdding(false); }}>Select {x.name}</Button>
+                  ))}
+                  <Button type="button" variant="soft" loading={busy} onClick={() => add(undefined, true)}>Add as a new doctor</Button>
+                </div>
+              </div>
+            )}
             <Button type="submit" loading={busy} className="w-full"><Plus className="size-4" /> Add and select</Button>
           </form>
         ) : (
           <Button variant="soft" className="w-full" onClick={() => setAdding(true)}><Plus className="size-4" /> Add Doctor Profile</Button>
         )}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {canClose && (
+          <button
+            type="button"
+            onClick={() => { d.closePicker(); navigate("/clinic/settings?tab=doctors"); }}
+            className="flex w-full items-center justify-center gap-1.5 text-center text-xs text-primary underline-offset-2 hover:underline"
+          >
+            <Settings className="size-3.5" aria-hidden /> Manage doctors (names, Urdu names, qualifications)
+          </button>
+        )}
 
         {d.needsChoice && (
           <button type="button" onClick={d.skip} className="w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline">

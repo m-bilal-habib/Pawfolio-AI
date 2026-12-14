@@ -1,10 +1,12 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, diffDays, fromISO, isoFromToday, minutesToTime, nowTimeLabel, startOfToday, timeToMinutes, toISO, fmtShort, fmtWeekday } from './dates';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from './components/BrandText';
 import { useToast } from './feedback';
 import type { ActivityTypeId, ScheduleEvent, ScheduleReminder } from './components/ScheduleModals';
 import { supabase } from './supabase';
 import { useOwnerRealtime } from './useOwnerRealtime';
+import { clearActivePet, pickActivePet, readActivePet, writeActivePet } from './activePet';
 import { useProfile } from './profile';
 import { ContactScreen, SignInScreen, WelcomeScreen } from './components/AuthScreens';
 import type { OwnerContactInput } from './visitDetails';
@@ -590,7 +592,8 @@ function useBuildData() {
         setHidden(hid);
         setOverrides(ovr);
         setPets(data.pets);
-        setActivePetId((prev) => (preferPetId && data.pets.some((p) => p.id === preferPetId) ? preferPetId : data.pets.some((p) => p.id === prev) ? prev : data.pets[0].id));
+        const savedPet = await readActivePet(data.userId);
+        setActivePetId((prev) => pickActivePet(data.pets.map((p) => p.id), [preferPetId, prev, savedPet]));
         setVisits(data.visits.map((v) => (ovr[v.id] ? { ...v, ...ovr[v.id] } : v)));
         setVaccines(data.vaccines.filter((v) => !hid.includes(v.id)));
         setDocuments(data.documents.filter((d) => !hid.includes(d.id)));
@@ -641,6 +644,8 @@ function useBuildData() {
           return old ? { ...old, doses: np.doses, weightKg: np.weightKg, allergies: np.allergies } : np;
         })
       );
+      // A pet that left the account (removed on another device) is no longer shown: fall back to the first pet.
+      setActivePetId((prev) => pickActivePet(data.pets.map((p) => p.id), [prev]));
       setVisits(data.visits.map((v) => (ovr[v.id] ? { ...v, ...ovr[v.id] } : v)));
       setVaccines(data.vaccines.filter((v) => !hid.includes(v.id)));
       setDocuments(data.documents.filter((d) => !hid.includes(d.id)));
@@ -658,6 +663,10 @@ function useBuildData() {
   // While the owner has no pet yet (Welcome screen) a change reloads the account, so a pet added or claimed on
   // another device opens the app here too.
   const liveUserId = (liveMode === 'live' || auth === 'needs-pet') && liveRef.current ? liveRef.current.userId : null;
+  // Remember the chosen pet for this account on this device.
+  useEffect(() => {
+    if (liveUserId && activePetId) void writeActivePet(liveUserId, activePetId);
+  }, [liveUserId, activePetId]);
   useOwnerRealtime(liveUserId, () => void (auth === 'needs-pet' ? loadBackend() : refreshLive()), () => pullAndPush());
   // Sign-in state drives everything: signed in -> load this account's data; signed out -> clear it and show sign-in.
   const loadedFor = useRef<string | null>(null);
@@ -665,8 +674,10 @@ function useBuildData() {
     if (!supabase) return;
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (!session) {
+        if (liveRef.current) void clearActivePet(liveRef.current.userId);
         loadedFor.current = null;
         liveRef.current = null;
+        setActivePetId('');
         setPets([]);
         setVisits([]);
         setVaccines([]);

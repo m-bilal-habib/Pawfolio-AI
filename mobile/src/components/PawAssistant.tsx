@@ -6,10 +6,10 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from 'react-native';
+import { Text } from './BrandText';
 import { shadow } from '../pawfolio';
 import { Palette, useStyles } from '../theme';
 

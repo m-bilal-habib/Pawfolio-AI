@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../../components/BrandText';
 import { callClinic, CheckupSheet, ChecklistCard, QuickNoteSheet } from '../../components/PreVisit';
 import { Btn, Card, EmptyState, IconTile, PetSwitcher, Pill, Screen, ScreenHeader, SectionTitle } from '../../components/ui';
 import { diffDays, fmtShort, fmtWeekday, fromISO, relativeDay, startOfToday } from '../../dates';

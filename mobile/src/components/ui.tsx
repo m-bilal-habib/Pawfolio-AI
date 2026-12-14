@@ -11,11 +11,10 @@ import {
   StyleProp,
   StyleSheet,
   Switch,
-  Text,
-  TextInput,
   View,
   ViewStyle,
 } from 'react-native';
+import { Text, TextInput } from './BrandText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { shadow } from '../pawfolio';
 import { Pet, useData } from '../store';

@@ -7,7 +7,7 @@ import { Button, Field, fieldClass, Sheet } from "@/components/kit";
 import type { PetPatch } from "@/data/client";
 import { localDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { parseAge, ageText, missingFields, type MissingField } from "@/shared/profile";
+import { ageText, missingFields, parseBirthDate, type MissingField } from "@/shared/profile";
 import type { Pet } from "@/shared/schemas";
 
 const SPECIES: Pet["species"][] = ["dog", "cat", "bird", "rabbit", "other"];
@@ -17,7 +17,7 @@ const NUDGE_EXAMPLE: Partial<Record<MissingField["key"], string>> = {
   ownerPhone: "e.g. 0300 1234567",
   ownerName: "e.g. Ayesha Khan",
   breed: "e.g. Labrador Retriever",
-  birthDate: "e.g. 2024-05-14, or 3 years 4 months",
+  birthDate: "e.g. 14 May 2024",
   microchip: "e.g. 985112345678901",
 };
 
@@ -57,17 +57,19 @@ export function MissingNudges({ pet }: { pet: Pet }) {
   const save = usePetSave(pet.id);
   const [open, setOpen] = useState<MissingField["key"] | null>(null);
   const [text, setText] = useState("");
+  const [hint, setHint] = useState<string>();
   const missing = missingFields(pet).slice(0, 5);
   if (missing.length === 0) return null;
 
-  const commit = (patch: PetPatch) => save.mutate(patch, { onSuccess: () => { setOpen(null); setText(""); } });
+  const commit = (patch: PetPatch) => save.mutate(patch, { onSuccess: () => { setOpen(null); setText(""); setHint(undefined); } });
   const textSave = (key: MissingField["key"]) => {
     const v = text.trim();
     if (!v) return;
     if (key === "birthDate") {
-      const a = parseAge(v, localDay());
-      if (!a) return;
-      return commit({ birthDate: a.birthDate, dobIsApprox: a.approx });
+      // Only a full date: an age ("3 years") is never saved as a birth date.
+      const born = parseBirthDate(v, localDay());
+      if (!born) return setHint("Enter the full date of birth (day, month and year), or leave it for now.");
+      return commit({ birthDate: born, dobIsApprox: false });
     }
     commit({ [key]: v } as PetPatch);
   };
@@ -77,7 +79,7 @@ export function MissingNudges({ pet }: { pet: Pet }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-muted-foreground">Add:</span>
         {missing.map((m) => (
-          <button key={m.key} type="button" onClick={() => { setOpen(open === m.key ? null : m.key); setText(""); }}
+          <button key={m.key} type="button" onClick={() => { setOpen(open === m.key ? null : m.key); setText(""); setHint(undefined); }}
             className={cn("inline-flex min-h-8 items-center gap-1 rounded-full border px-3 text-xs font-medium transition hover:bg-secondary", open === m.key && "border-primary bg-secondary")}>
             <Plus className="size-3" aria-hidden /> {m.label}
           </button>
@@ -93,9 +95,11 @@ export function MissingNudges({ pet }: { pet: Pet }) {
             <>
               <input
                 autoFocus
+                type={open === "birthDate" ? "date" : "text"}
+                max={open === "birthDate" ? localDay() : undefined}
                 className={cn(fieldClass, "min-w-48 flex-1")}
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => { setText(e.target.value); setHint(undefined); }}
                 onKeyDown={(e) => e.key === "Enter" && textSave(open)}
                 placeholder={NUDGE_EXAMPLE[open] ?? "e.g. Bruno"}
                 inputMode={open === "ownerPhone" ? "tel" : "text"}
@@ -106,6 +110,7 @@ export function MissingNudges({ pet }: { pet: Pet }) {
           )}
         </div>
       )}
+      {hint && <p role="alert" className="text-xs text-destructive">{hint}</p>}
       {save.error && <p role="alert" className="text-xs text-destructive">{(save.error as Error).message}</p>}
     </div>
   );
@@ -153,7 +158,6 @@ export function EditPetSheet({ pet, open, onClose }: { pet: Pet; open: boolean; 
     sex: pet.sex ?? null,
     neutered: pet.neutered ?? null,
     dob: pet.birthDate && !pet.dobIsApprox ? pet.birthDate : "",
-    ageText: "",
     colorMarkings: pet.colorMarkings ?? "",
     microchip: pet.microchip ?? "",
     ownerName: pet.ownerName ?? "",
@@ -163,7 +167,6 @@ export function EditPetSheet({ pet, open, onClose }: { pet: Pet; open: boolean; 
     allergies: pet.allergies,
     reviewed: !!pet.allergiesReviewedAt,
   }));
-  const age = f.ageText.trim() ? parseAge(f.ageText, localDay()) : null;
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
 
   const submit = () => {
@@ -179,13 +182,10 @@ export function EditPetSheet({ pet, open, onClose }: { pet: Pet; open: boolean; 
       ownerPhone: f.ownerPhone,
       ownerWhatsapp: f.ownerWhatsapp,
     };
-    // An exact date of birth wins over an age; an age is saved as an estimated birth date.
-    if (f.dob && f.dob !== pet.birthDate) {
+    // Only an exact date of birth is saved (an estimate from an age is never made).
+    if (f.dob && (f.dob !== pet.birthDate || pet.dobIsApprox)) {
       patch.birthDate = f.dob;
       patch.dobIsApprox = false;
-    } else if (!f.dob && age) {
-      patch.birthDate = age.birthDate;
-      patch.dobIsApprox = age.approx;
     }
     if (isVet) {
       patch.conditions = f.conditions;
@@ -206,16 +206,14 @@ export function EditPetSheet({ pet, open, onClose }: { pet: Pet; open: boolean; 
           <Choice value={f.sex} options={[{ v: "male", label: "Male" }, { v: "female", label: "Female" }]} onChange={(v) => set("sex", v)} /></div>
         <div className="space-y-1"><div className="text-xs font-medium text-muted-foreground">Neutered / spayed</div>
           <Choice value={f.neutered} options={[{ v: true, label: "Yes" }, { v: false, label: "No" }]} onChange={(v) => set("neutered", v)} /></div>
-        <Field label={`Date of birth${pet.birthDate ? ` (age today: ${ageText(pet.birthDate, localDay(), pet.dobIsApprox)})` : ""}`}>
+        <Field label={`Exact date of birth${pet.birthDate && !pet.dobIsApprox ? ` (age today: ${ageText(pet.birthDate, localDay())})` : ""}`}>
           <input type="date" max={localDay()} className={fieldClass} value={f.dob} onChange={(e) => set("dob", e.target.value)} />
-          <span className="block text-xs text-muted-foreground">Gives the exact age on visit reports.</span>
+          <span className="block text-xs text-muted-foreground">
+            {pet.dobIsApprox
+              ? "Not recorded: the saved date was an estimate from an age. Enter the exact date to show the age on reports."
+              : "Gives the exact age on visit reports. Leave it empty if the date is not known."}
+          </span>
         </Field>
-        {!f.dob && (
-          <Field label="Or the age, if the date of birth is unknown">
-            <input className={fieldClass} placeholder="e.g. 3 years 4 months" value={f.ageText} onChange={(e) => set("ageText", e.target.value)} />
-            {f.ageText.trim() && <span className="block text-xs text-muted-foreground">{age ? `Saved as an estimate (born around ${age.birthDate}).` : "Could not read that age."}</span>}
-          </Field>
-        )}
         <Field label="Colour or markings"><input placeholder="e.g. Golden with a white chest" className={fieldClass} value={f.colorMarkings} onChange={(e) => set("colorMarkings", e.target.value)} /></Field>
         <Field label="Microchip"><input placeholder="e.g. 985112345678901" className={fieldClass} value={f.microchip} onChange={(e) => set("microchip", e.target.value)} /></Field>
         <div className="grid gap-3 sm:grid-cols-2">

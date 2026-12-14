@@ -10,10 +10,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from 'react-native';
+import { Text, TextInput } from './BrandText';
 import { FadeIn } from './FadeIn';
 import { ModalScreen } from './ModalScreen';
 import { PawPrints } from './PawPrints';
@@ -136,8 +135,8 @@ export function AssistantView({ onClose }: { onClose: () => void }) {
 
   const router = useRouter();
   const data = useData();
-  const { pets, activePetId } = data;
-  const [selectedPetId, setSelectedPetId] = useState(activePetId);
+  // Ask Paw answers about the pet chosen anywhere in the app; choosing one here changes it everywhere.
+  const { pets, activePetId: selectedPetId, setActivePetId: setSelectedPetId } = data;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [isTyping, setIsTyping] = useState(false);

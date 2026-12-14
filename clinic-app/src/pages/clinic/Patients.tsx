@@ -6,6 +6,7 @@ import { useData } from "@/app/providers";
 import { Button, Card, Field, fieldClass, Pill, Segmented, Sheet } from "@/components/kit";
 import { useDoctor } from "@/app/doctor-context";
 import { formatDay } from "@/lib/dates";
+import { petIdentityLine } from "@/shared/profile";
 import { PatientForm } from "./PatientForm";
 
 function useDebounced<T>(value: T, ms = 250): T {
@@ -93,7 +94,7 @@ export default function Patients() {
             <Card className="mb-2 flex items-center justify-between hover:bg-secondary">
               <div>
                 <div className="font-medium">
-                  {p.name} <span className="text-sm font-normal capitalize text-muted-foreground">{p.breed ?? p.species}</span>
+                  {p.name} <span className="text-sm font-normal text-muted-foreground">{petIdentityLine(p)}</span>
                 </div>
                 <div className="text-sm text-muted-foreground">{[p.ownerName, p.ownerPhone].filter(Boolean).join(" · ")}</div>
                 {p.lastVisitOn && (

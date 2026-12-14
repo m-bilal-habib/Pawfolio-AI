@@ -15,7 +15,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { clinicFromRow, clinicHeaderLines, missingClinicFields } from "../../clinic-app/src/shared/clinic-profile.ts";
-import { buildVisitPdfModel, visitPdfHtml } from "../../mobile/src/visitDetails.ts";
+import { buildVisitReport } from "../../mobile/src/report-kit/model.ts";
+import { visitReportHtml } from "../../mobile/src/report-kit/html.ts";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const require = createRequire(join(ROOT, "mobile/package.json"));
@@ -210,24 +211,26 @@ end $$;`);
       "45 Mall Road, Lahore",
       "Tel 042 111 2233",
       `clinic-${tag}@pawfolio-tests.test  |  pawfolio-tests.test`,
-      "Reg. No. PVMC-777",
+      "PVMC Reg. # PVMC-777",
     ]);
-    const m = buildVisitPdfModel({
-      visit: {
-        reason: "Ear check", dateISO: "2026-12-13", time: "11:00 AM",
-        soap: { subjective: "Head shaking", objective: "Red ear canal", assessment: "Otitis externa", plan: "Ear drops twice a day. Recheck in 10 days." },
-        summary: { headline: "Ear infection", whatHappened: ["Ear infection"], medicines: [], homeCare: [{ text: "Keep the ear dry" }, { text: "Recheck in 10 days" }], nextVisit: { dateISO: "2026-12-23", reason: "Follow-up" } },
-      },
+    const r = buildVisitReport({
       clinic: profile,
-      pet: { name: "Bruno", species: "Dog", breed: "Labrador", sex: "Male", weightKg: 21, allergies: [], birthISO: "2025-09-11" },
+      pet: { name: "Bruno", species: "dog", breed: "Labrador", sex: "male", birthDate: "2025-09-11", allergies: [] },
+      weightKg: 21,
       owner: { name: "Ayesha", phone: "0300 7654321" },
-      vaccinesDue: [],
+      visit: {
+        id: randomUUID(), day: "2026-12-13", reason: "Ear check", verified: true,
+        notes: { subjective: "Head shaking", objective: "Red ear canal", assessment: "Otitis externa", plan: "Ear drops twice a day. Recheck in 10 days." },
+        summaryEn: "Ear infection.", homeCare: ["Keep the ear dry", "Recheck in 10 days"], nextVisitOn: "2026-12-23",
+      },
+      medicines: [],
+      vaccines: [],
+      printedAt: new Date("2026-12-13T08:00:00Z"),
     });
-    const html = visitPdfHtml(m);
-    for (const t of [`IT clinic ${tag}`, "45 Mall Road, Lahore", "Reg. No. PVMC-777", "Veterinary Visit Summary &amp; Prescription", "1 year, 3 months, 2 days", "Treatment Plan"]) {
+    const html = visitReportHtml(r);
+    for (const t of [`IT clinic ${tag}`, "45 Mall Road", "Lahore", "PVMC-777", "Veterinary Patient Report &amp; Visit Summary", "1 year, 3 months, 2 days", "Dog · Labrador", "Ayesha"]) {
       assert.ok(html.includes(t), t);
     }
     assert.doesNotMatch(html, /SOAP|Veterinary clinic|My Clinic/);
-    assert.equal(html.split("23 December 2026").length - 1, 1);
   });
 });

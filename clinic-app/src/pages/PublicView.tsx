@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { PawPrint } from "lucide-react";
+import { BrandLockup } from "@/components/BrandMark";
 import { useAuth } from "@/app/auth";
 import { useClinicMembership } from "@/app/clinic-context";
 import { useData } from "@/app/providers";
 import { Button, Card, Pill, ProvenanceBadge } from "@/components/kit";
 import { formatDay } from "@/lib/dates";
+import { petIdentityLine } from "@/shared/profile";
 import { env } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase";
 import type { Provenance } from "@/shared/schemas";
@@ -51,8 +52,8 @@ export default function PublicView() {
 
   return (
     <main data-mode="owner" className="mx-auto min-h-full max-w-md space-y-4 bg-background p-4">
-      <Link to="/" className="inline-flex items-center gap-2 text-sm font-semibold">
-        <PawPrint className="size-5 text-sage-deep" aria-hidden /> Pawfolio AI
+      <Link to="/" aria-label="Pawfolio AI home" className="inline-flex min-h-11 items-center">
+        <BrandLockup />
       </Link>
 
       {!sb && <Card className="text-sm text-muted-foreground">Share links need the Supabase backend.</Card>}
@@ -64,7 +65,7 @@ export default function PublicView() {
           <div>
             <h1 className="text-xl font-semibold">{data.pet.name}</h1>
             <p className="text-sm capitalize text-muted-foreground">
-              {[data.pet.breed ?? data.pet.species, data.pet.weight_kg && `${data.pet.weight_kg} kg`].filter(Boolean).join(" · ")}
+              {[petIdentityLine(data.pet), data.pet.weight_kg && `${data.pet.weight_kg} kg`].filter(Boolean).join(" · ")}
             </p>
           </div>
           {data.pet.allergies?.length > 0 && <Card className="bg-warn/30 text-sm font-medium">Allergies: {data.pet.allergies.join(", ")}</Card>}

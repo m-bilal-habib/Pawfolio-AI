@@ -60,8 +60,8 @@ export const relativeDay = (d: Date): string => {
 };
 
 /**
- * The pet's age today, exact from the date of birth: "3 years, 2 months, 5 days". A birth date the clinic estimated
- * from an age shows years and months with "(estimated)"; none shows "Not recorded". Same rule as the visit reports.
+ * The pet's age today, exact from the date of birth: "3 years, 2 months, 5 days". No date, or one estimated from a
+ * spoken age, shows "Not recorded". Same rule as the visit reports.
  */
 export const ageText = (birthISO: string, estimated = false): string => reportAge(birthISO, toISO(startOfToday()), estimated);
 

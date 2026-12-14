@@ -1,78 +1,39 @@
-// Web: draw the visit straight into a PDF with jsPDF (text, not a screenshot) and download it.
-import { PDF_RX_HEADERS, type VisitPdfModel } from './visitDetails';
+// Web: the shared report kit draws the PDF (real text; the Urdu summary in Noto Naskh Arabic) and the browser
+// downloads it. The font is fetched once, only for reports with Urdu.
+import { Asset } from 'expo-asset';
+import { reportNeedsUrduFont, type VisitReport } from './report-kit/model.ts';
+import { renderVisitReportPdf } from './report-kit/pdf.ts';
 
-/** jsPDF's built-in fonts are Latin-1 only: keep common punctuation, replace other scripts so nothing breaks. */
-const safe = (t: string) =>
-  t.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/…/g, '...').replace(/·/g, '-').replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, '?');
+const FONT_TIMEOUT_MS = 20_000;
+let font: Promise<Uint8Array> | undefined;
 
-export async function saveVisitPdf(m: VisitPdfModel): Promise<void> {
-  const { jsPDF } = await import('jspdf');
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  const W = 210, M = 16, CW = W - M * 2, BOTTOM = 282;
-  let y = 18;
-  const room = (h: number) => {
-    if (y + h > BOTTOM) { doc.addPage(); y = 18; }
-  };
-  const text = (t: string, size = 10, bold = false, color: [number, number, number] = [43, 58, 47]) => {
-    doc.setFont('helvetica', bold ? 'bold' : 'normal').setFontSize(size).setTextColor(...color);
-    const lines = doc.splitTextToSize(safe(t), CW) as string[];
-    lines.forEach((l) => { room(size * 0.45); doc.text(l, M, y); y += size * 0.45; });
-    y += 1.2;
-  };
-  const heading = (t: string) => { y += 3; room(10); text(t.toUpperCase(), 10, true, [78, 122, 85]); };
+async function fetchFont(): Promise<Uint8Array> {
+  const uri = Asset.fromModule(require('@expo-google-fonts/noto-naskh-arabic/400Regular/NotoNaskhArabic_400Regular.ttf')).uri;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), FONT_TIMEOUT_MS);
+  try {
+    const res = await fetch(uri, { signal: ctl.signal });
+    if (!res.ok) throw new Error(`Urdu font: HTTP ${res.status}`);
+    return new Uint8Array(await res.arrayBuffer());
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
-  text(m.clinic, 17, true);
-  m.clinicLines.forEach((l) => text(l, 9, false, [94, 107, 96]));
-  y += 1;
-  text(m.title.toUpperCase(), 9, true, [94, 107, 96]);
-  text(`${m.dateLabel}${m.visitNumber ? ` - Visit #${m.visitNumber}` : ''}`, 11, true);
-  doc.setDrawColor(78, 122, 85).setLineWidth(0.6).line(M, y, M + CW, y);
-  y += 4;
-  if (m.examinedBy) text(`Examined by: ${m.examinedBy}`, 11, true);
-  heading('Patient');
-  text(`${m.pet.name} - ${m.pet.details}`);
-  text(`Age: ${m.pet.age}`);
-  if (m.pet.allergies.length) text(`Allergies: ${m.pet.allergies.join(', ')}`);
-  heading('Owner');
-  text(`${m.owner.name || 'Not recorded'} - Phone: ${m.owner.phone || 'Not recorded'}${m.owner.whatsapp ? ` - WhatsApp: ${m.owner.whatsapp}` : ''}`);
-  heading('Reason for visit');
-  text(m.reason);
-  if (m.notes.length) {
-    heading('Clinical notes');
-    m.notes.forEach((n) => {
-      text(n.label, 10, true, [78, 122, 85]);
-      text(n.text);
-    });
-  }
-  if (m.summary.length) { heading('Summary'); m.summary.forEach((s) => text(`- ${s}`)); }
-  if (m.prescriptions.length) {
-    heading('Prescriptions');
-    const cols = [70, 40, 34, 34];
-    const row = (cells: readonly string[], bold: boolean) => {
-      doc.setFont('helvetica', bold ? 'bold' : 'normal').setFontSize(9.5).setTextColor(43, 58, 47);
-      const wrapped = cells.map((c, i) => doc.splitTextToSize(safe(c), cols[i] - 3) as string[]);
-      const h = Math.max(...wrapped.map((w) => w.length)) * 4.3 + 3;
-      room(h);
-      let x = M;
-      wrapped.forEach((w, i) => {
-        if (bold) { doc.setFillColor(243, 232, 218); doc.rect(x, y - 4, cols[i], h, 'F'); }
-        doc.setDrawColor(229, 220, 207).rect(x, y - 4, cols[i], h);
-        doc.text(w, x + 1.5, y);
-        x += cols[i];
-      });
-      y += h;
-    };
-    row(PDF_RX_HEADERS, true);
-    m.prescriptions.forEach((r) => row(r, false));
-    y += 2;
-  }
-  if (m.homeCare.length) { heading('Care at home'); m.homeCare.forEach((h) => text(`- ${h}`)); }
-  if (m.followUp || m.vaccinesDue.length) {
-    heading('Follow-up & vaccines due');
-    if (m.followUp) text(`Next visit: ${m.followUp}`, 10, true);
-    m.vaccinesDue.forEach((v) => text(v));
-  }
-  y += 4;
-  text(`Prepared by ${m.clinic} and shared through Pawfolio. Pawfolio does not add medical advice.`, 8, false, [94, 107, 96]);
-  doc.save(m.fileName);
+const urduFont = (): Promise<Uint8Array> =>
+  (font ??= fetchFont().catch((e) => {
+    font = undefined;
+    throw e;
+  }));
+
+export async function saveVisitPdf(report: VisitReport): Promise<void> {
+  const bytes = await renderVisitReportPdf(report, { urduFont: reportNeedsUrduFont(report) ? await urduFont() : undefined });
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = report.fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }

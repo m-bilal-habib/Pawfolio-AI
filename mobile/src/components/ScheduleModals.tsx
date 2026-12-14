@@ -9,10 +9,9 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
-  TextInput,
   View,
 } from 'react-native';
+import { Text, TextInput } from './BrandText';
 import { shadow } from '../pawfolio';
 import { useData } from '../store';
 import {

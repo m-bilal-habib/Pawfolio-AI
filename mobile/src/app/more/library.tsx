@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../../components/BrandText';
 import { Article, EDU_DISCLAIMER, LIBRARY } from '../../content';
 import { Card, Chip, ChipRow, EmptyState, IconTile, Pill, PetSwitcher, Screen, ScreenHeader } from '../../components/ui';
 import { useData } from '../../store';

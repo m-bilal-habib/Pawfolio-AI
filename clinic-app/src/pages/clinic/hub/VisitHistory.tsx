@@ -1,7 +1,10 @@
-import { useMemo } from "react";
-import { CalendarClock, Syringe } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { CalendarClock, Syringe, UserRoundPen } from "lucide-react";
 import { useClinic } from "@/app/clinic-context";
-import { Pill } from "@/components/kit";
+import { useOptionalDoctor } from "@/app/doctor-context";
+import { useData } from "@/app/providers";
+import { Button, fieldClass, Pill } from "@/components/kit";
 import { VisitDocActions } from "@/components/VisitDocActions";
 import type { PatientProfile } from "@/data/client";
 import { formatDay } from "@/lib/dates";
@@ -49,6 +52,7 @@ export function VisitHistory({ profile }: { profile: PatientProfile }) {
                 <span className="text-sm font-semibold">Visit #{number}</span>
                 <span className="text-sm text-muted-foreground">{formatDay(day, { day: "numeric", month: "short", year: "numeric" })}</span>
                 {visit.examinedByName ? <Pill tone="sage">Examined by {visit.examinedByName}</Pill> : <Pill>Doctor not recorded</Pill>}
+                <AssignDoctor visitId={visit.id} current={visit.doctorId} named={!!visit.examinedByName} />
                 {visit.verification === "awaiting_vet" && <Pill tone="tan">Awaiting vet</Pill>}
               </div>
               {visit.reason && <p className="mt-1 text-sm">{visit.reason}</p>}
@@ -81,12 +85,12 @@ export function VisitHistory({ profile }: { profile: PatientProfile }) {
                 className="mt-3"
                 allowPrint
                 input={{
-                  audience: "clinic",
                   clinic: clinic.profile,
                   pet: profile.pet,
                   visit,
                   care: profile.care,
                   vaccines: profile.vaccines,
+                  weights: profile.weights,
                   visitNumber: number,
                 }}
               />
@@ -95,5 +99,59 @@ export function VisitHistory({ profile }: { profile: PatientProfile }) {
         })}
       </ol>
     </section>
+  );
+}
+
+/**
+ * "Who examined?" for a saved visit: a vet or the clinic admin can set or correct it (set_visit_doctor checks the
+ * same rule on the server). The report and the visit list then show the doctor.
+ */
+function AssignDoctor({ visitId, current, named }: { visitId: string; current?: string; named: boolean }) {
+  const clinic = useClinic();
+  const doctors = useOptionalDoctor();
+  const data = useData();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [choice, setChoice] = useState(current ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const allowed = (clinic.role === "vet" || clinic.isAdmin) && !clinic.isDemo && !!doctors && doctors.doctors.length > 0;
+  if (!allowed) return null;
+
+  const save = async () => {
+    if (!choice) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await data.assignVisitDoctor(visitId, choice);
+      setOpen(false);
+      // Refresh in the background: waiting would also wait for slow queries such as the AI brief.
+      void qc.invalidateQueries();
+    } catch (e) {
+      setError((e as Error).message || "Could not save. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline">
+        <UserRoundPen className="size-3.5" aria-hidden /> {named ? "Change doctor" : "Assign doctor"}
+      </button>
+    );
+  }
+  return (
+    <span className="flex w-full flex-wrap items-center gap-2">
+      <select aria-label="Doctor who examined" value={choice} onChange={(e) => setChoice(e.target.value)} className={`${fieldClass} w-auto min-w-44 py-1.5`}>
+        <option value="">Choose the doctor…</option>
+        {doctors!.doctors.map((d) => (
+          <option key={d.id} value={d.id}>{d.name}</option>
+        ))}
+      </select>
+      <Button variant="soft" loading={busy} disabled={!choice || choice === current} onClick={save}>Save</Button>
+      <Button variant="soft" onClick={() => { setOpen(false); setError(undefined); }}>Cancel</Button>
+      {error && <span role="alert" className="w-full text-xs text-destructive">{error}</span>}
+    </span>
   );
 }

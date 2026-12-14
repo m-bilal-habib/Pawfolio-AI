@@ -6,9 +6,9 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { Text } from './BrandText';
 import { shadow } from '../pawfolio';
 import { Palette, useStyles, useTheme } from '../theme';
 
@@ -119,9 +119,12 @@ export function CalendarPickerModal({
   selectedDate,
   title = 'Calendar',
   disablePastDates = false,
+  markedDays,
   onSelectDate,
   onClose,
 }: {
+  /** Days (YYYY-MM-DD) that have calendar items: they get a dot. */
+  markedDays?: ReadonlySet<string>;
   visible: boolean;
   selectedDate: Date;
   title?: string;
@@ -288,6 +291,7 @@ export function CalendarPickerModal({
                         {cell.date.getDate()}
                       </Text>
                     </View>
+                    <View style={[styles.cellDot, markedDays?.has(toDateKey(cell.date)) && styles.cellDotOn]} />
                   </Pressable>
                 );
               })}
@@ -407,6 +411,8 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 4,
   },
+  cellDot: { width: 5, height: 5, borderRadius: 2.5, marginTop: 2, backgroundColor: 'transparent' },
+  cellDotOn: { backgroundColor: colors.terracotta },
   cellCircle: {
     width: 38,
     height: 38,

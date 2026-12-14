@@ -5,7 +5,7 @@ import { Building2, ClipboardCheck } from "lucide-react";
 import { ClinicProfileForm } from "@/components/ClinicProfileForm";
 import { setActiveClinicId } from "@/lib/active-clinic";
 import { getSupabase } from "@/lib/supabase";
-import { listMissing, profileRpcArgs, profileToValues, type ClinicField, type ClinicProfile } from "@/shared/clinic-profile";
+import { listMissing, profileRpcArgs, profileToValues, profileUpdateArgs, type ClinicField, type ClinicProfile } from "@/shared/clinic-profile";
 
 function Shell({ icon, title, intro, children }: { icon: ReactNode; title: string; intro: ReactNode; children: ReactNode }) {
   return (
@@ -107,7 +107,7 @@ export function CompleteClinicProfile({
         onSubmit={async (d) => {
           const sb = getSupabase();
           if (!sb) throw new Error("The clinic app is not connected to its database.");
-          const { error } = await sb.rpc("update_clinic_profile", { p_clinic: clinicId, ...profileRpcArgs(d) });
+          const { error } = await sb.rpc("update_clinic_profile", profileUpdateArgs(clinicId, d));
           if (error) throw new Error(error.message);
           await qc.invalidateQueries({ queryKey: ["clinic-member"] });
         }}

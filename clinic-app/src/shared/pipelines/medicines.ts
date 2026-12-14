@@ -41,5 +41,7 @@ export function planMedicine(m: ScribeMedication, visitDate: string): { med: Pla
 
   const detail = [m.dose_text, m.route, scheduleText].filter(Boolean).join(", ");
   const instructions = m.instructions_en?.trim() || (m.until_finished ? "Until finished" : undefined);
-  return { med: { name, dose: m.dose_text?.trim() || undefined, instructions, detail, rule, scheduleText }, warnings };
+  const route = m.route?.trim() || undefined;
+  const indication = m.indication?.trim() || undefined;
+  return { med: { name, dose: m.dose_text?.trim() || undefined, route, indication, instructions, detail, rule, scheduleText }, warnings };
 }

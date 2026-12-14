@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../../components/BrandText';
 import { CalendarPickerModal } from '../../components/CalendarPickerModal';
 import { SheetModal } from '../../components/SheetModal';
 import { Btn, Card, Chip, ChipRow, Field, IconTile, PetSwitcher, Pill, Screen, ScreenHeader, SectionTitle, Trust } from '../../components/ui';

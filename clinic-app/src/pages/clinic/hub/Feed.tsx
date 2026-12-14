@@ -64,12 +64,12 @@ function Soap({ profile }: { profile: PatientProfile }) {
   const withNotes = visits.filter((v) => v.soap || v.summary);
   if (withNotes.length === 0) return <Empty>No clinical notes yet. Record a visit with the scribe.</Empty>;
   const docFor = (v: (typeof visits)[number]): VisitDocInput => ({
-    audience: "clinic",
     clinic: clinic.profile,
     pet: profile.pet,
     visit: v,
     care: profile.care,
     vaccines: profile.vaccines,
+    weights: profile.weights,
     visitNumber: visitNumberOf(visits, v.id),
   });
   return (

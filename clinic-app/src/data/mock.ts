@@ -16,7 +16,7 @@ import type {
   WeightPoint,
 } from "@/shared/schemas";
 import { ScribeSoapDraft, type ScribeSession } from "@/shared/scribe";
-import { doctorDisplayName, doctorKey } from "@/shared/doctors";
+import { checkDoctorProfile, doctorDisplayName, doctorKey } from "@/shared/doctors";
 import type { DataClient, QueueRow } from "./client";
 
 const CLINIC_ID = "clinic-1";
@@ -244,7 +244,7 @@ export function createMockClient(): DataClient {
       const careItemIds: string[] = [];
       for (const m of plan.medicines) {
         const id = `care-${++seq}`;
-        careItems.push({ id, petId: pid, type: "medicine", title: m.name, dose: m.dose, instructions: m.instructions, rule: m.rule, provenance: "clinic_verified", active: true, remind: true });
+        careItems.push({ id, petId: pid, type: "medicine", title: m.name, dose: m.dose, route: m.route, indication: m.indication, instructions: m.instructions, rule: m.rule, provenance: "clinic_verified", active: true, remind: true });
         careItemIds.push(id);
         entries.push({ id: `e-${++seq}`, petId: pid, kind: "medicine", title: m.name, detail: m.detail, occurredOn: visitDate, provenance: "clinic_verified" });
       }
@@ -466,7 +466,7 @@ export function createMockClient(): DataClient {
       for (const m of draft.medicines.filter((x) => x.name.trim())) {
         const id = `care-${++seq}`;
         careItems.push({
-          id, petId, type: "medicine", title: m.name, dose: m.dose,
+          id, petId, type: "medicine", title: m.name, dose: m.dose, route: m.route, indication: m.indication,
           rule: ruleFromDraft(m, day), visitId: visit.id, provenance: "clinic_verified", active: true, remind: true,
         });
         careItemIds.push(id);
@@ -558,7 +558,7 @@ export function createMockClient(): DataClient {
       return v;
     },
 
-    listDoctors: async () => doctors.filter((d) => d.active).sort((a, b) => a.name.localeCompare(b.name)),
+    listDoctors: async (opts) => doctors.filter((d) => opts?.includeArchived || d.active).sort((a, b) => a.name.localeCompare(b.name)),
     addDoctor: async (name) => {
       const display = doctorDisplayName(name);
       if (!doctorKey(display) || display.length > 60) throw new Error("Enter the doctor's name (2 to 60 characters)");
@@ -575,6 +575,76 @@ export function createMockClient(): DataClient {
       v.examinedByName = doctors.find((d) => d.id === doctorId)?.name;
     },
     doctorPetIds: async (doctorId) => [...new Set(visits.filter((v) => v.doctorId === doctorId).map((v) => v.petId))],
+    assignVisitDoctor: async (visitId, doctorId) => {
+      const v = visits.find((x) => x.id === visitId);
+      const d = doctors.find((x) => x.id === doctorId);
+      if (!v) throw new Error("Visit not found");
+      if (!d) throw new Error("Choose a doctor from this clinic's list.");
+      v.doctorId = d.id;
+      v.examinedByName = d.name;
+    },
+    saveDoctor: async (input) => {
+      const r = checkDoctorProfile(input);
+      if (!r.ok) throw new Error(Object.values(r.errors)[0]);
+      const dup = doctors.find((d) => d.id !== input.id && doctorKey(d.name) === doctorKey(r.data.name));
+      if (dup) throw new Error(`${r.data.name} is already on the doctor list. Edit that profile, or merge the two.`);
+      const fields = {
+        name: r.data.name,
+        urduName: r.data.urduName || undefined,
+        urduDetails: r.data.urduDetails || undefined,
+        qualifications: r.data.qualifications || undefined,
+        specialization: r.data.specialization || undefined,
+        designation: r.data.designation || undefined,
+        registrationNo: r.data.registrationNo || undefined,
+      };
+      if (!input.id) {
+        const d: Doctor = { id: `doctor-${++seq}`, clinicId: "clinic-1", active: true, ...fields };
+        doctors.push(d);
+        return d;
+      }
+      const d = doctors.find((x) => x.id === input.id);
+      if (!d) throw new Error("That doctor is not on this clinic's list.");
+      Object.assign(d, fields);
+      for (const v of visits) if (v.doctorId === d.id) v.examinedByName = d.name;
+      return d;
+    },
+    mergeDoctors: async (fromId, intoId) => {
+      const from = doctors.find((d) => d.id === fromId);
+      const into = doctors.find((d) => d.id === intoId);
+      if (!from || !into || from === into) throw new Error("Choose two different doctors from this clinic's list.");
+      let n = 0;
+      for (const v of visits) if (v.doctorId === fromId) { v.doctorId = intoId; v.examinedByName = into.name; n++; }
+      doctors.splice(doctors.indexOf(from), 1);
+      return { visits: n, sessions: 0 };
+    },
+    deleteDoctor: async (id) => {
+      const d = doctors.find((x) => x.id === id);
+      if (!d) throw new Error("That doctor is not on this clinic's list.");
+      if (visits.some((v) => v.doctorId === id)) {
+        d.active = false;
+        return "archived";
+      }
+      doctors.splice(doctors.indexOf(d), 1);
+      return "deleted";
+    },
+    restoreDoctor: async (id) => {
+      const d = doctors.find((x) => x.id === id);
+      if (!d) throw new Error("That doctor is not on this clinic's list.");
+      d.active = true;
+      return d;
+    },
+    doctorUsage: async () => {
+      const out: Record<string, { visits: number; lastVisit?: string }> = {};
+      for (const v of visits) {
+        if (!v.doctorId || v.status !== "done") continue;
+        const day = v.createdAt.slice(0, 10);
+        const u = (out[v.doctorId] ??= { visits: 0 });
+        u.visits++;
+        if (!u.lastVisit || day > u.lastVisit) u.lastVisit = day;
+      }
+      return out;
+    },
+    setReportUrdu: async () => {},
 
     preVisitInfo: async (petId) => ({
       pet: petOf(petId),

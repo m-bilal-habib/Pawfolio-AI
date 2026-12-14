@@ -133,9 +133,10 @@ export function answerFromRecords(data: DataValue, petId: string, question: stri
       : notFound();
   }
   if (has(q, ['old', 'age', 'birthday', 'born'])) {
-    if (!pet.birthISO) return notFound();
-    const born = `${fmtFull(fromISO(pet.birthISO))}${pet.dobIsApprox ? ' (an estimate from the clinic)' : ''}`;
-    return { found: true, text: `${pet.name} was born on ${born}, so ${pet.name} is ${ageText(pet.birthISO, pet.dobIsApprox)} old.`, cites: [{ label: `${pet.name}'s profile`, href: `/more/pet/${pet.id}` }] };
+    // Only an exact date of birth answers this; an estimate from a spoken age is never given as a fact.
+    if (!pet.birthISO || pet.dobIsApprox) return notFound();
+    const born = fmtFull(fromISO(pet.birthISO));
+    return { found: true, text: `${pet.name} was born on ${born}, so ${pet.name} is ${ageText(pet.birthISO)} old.`, cites: [{ label: `${pet.name}'s profile`, href: `/more/pet/${pet.id}` }] };
   }
   if (has(q, ['breed'])) {
     if (!pet.breed) return notFound();

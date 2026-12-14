@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { ComponentRef, useEffect, useRef, useState } from 'react';
-import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../../components/BrandText';
 import { callClinic, UrgentNudge } from '../../components/PreVisit';
 import { Btn, Chip, ChipRow, PetSwitcher, Screen, ScreenHeader } from '../../components/ui';
 import { fmtShort, fmtStamp } from '../../dates';

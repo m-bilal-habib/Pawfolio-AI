@@ -10,7 +10,7 @@ import { daysUntil, formatDay, localDay } from "@/lib/dates";
 import { toInternational } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { hasEnded } from "@/shared/care-engine";
-import { ageText, profileAlerts, vaccineStatus } from "@/shared/profile";
+import { ageText, petIdentityLine, profileAlerts, vaccineStatus } from "@/shared/profile";
 import { AskPanel } from "./AskPanel";
 import { EditPetSheet, MissingNudges } from "./EditPet";
 import { Feed, OpenDocument } from "./Feed";
@@ -45,7 +45,7 @@ export default function PatientHub() {
   const today = localDay();
   const alerts = profileAlerts({ pet, weights: profile.weights, vaccines: profile.vaccines, care: profile.care, adherence: profile.adherence, tests: profile.tests, today });
   const otherAlerts = alerts.filter((a) => a.kind !== "allergy" || a.level !== "danger");
-  const vacc = vaccineStatus(profile.vaccines, today);
+  const vacc = vaccineStatus(profile.vaccines, today, profile.nextVisit);
   const activeMeds = profile.care.filter((c) => c.type === "medicine" && c.active && !hasEnded(c, today));
   const w = [...profile.weights].sort((a, b) => a.date.localeCompare(b.date));
   const lastW = w[w.length - 1];
@@ -57,13 +57,9 @@ export default function PatientHub() {
   const upcoming = profile.nextVisit;
   const docs = profile.timeline.filter((e) => e.kind === "document" && e.documentId).slice(0, 4);
 
-  const meta = [
-    pet.breed ?? pet.species,
-    pet.sex,
-    pet.neutered === undefined ? undefined : pet.neutered ? (pet.sex === "female" ? "spayed" : "neutered") : "intact",
-    pet.birthDate ? ageText(pet.birthDate, today, pet.dobIsApprox) : "Age not recorded",
-    pet.colorMarkings,
-  ]
+  // Only an exact date of birth gives an age; an old estimate counts as not recorded.
+  const exactDob = pet.birthDate && !pet.dobIsApprox ? pet.birthDate : undefined;
+  const meta = [petIdentityLine(pet), exactDob ? ageText(exactDob, today) : undefined, pet.colorMarkings]
     .filter((m): m is string => Boolean(m))
     // First letter only: CSS capitalize would turn the age into "1 Year, 3 Months".
     .map((m) => m.charAt(0).toUpperCase() + m.slice(1));
@@ -86,6 +82,12 @@ export default function PatientHub() {
             <Pill tone={pet.ownerLinked ? "sage" : "tan"}>{pet.ownerLinked ? "Claimed by owner" : "Clinic-held"}</Pill>
           </div>
           <p className="text-sm text-muted-foreground">{meta.join(" · ") || "Details not recorded yet"}</p>
+          {!exactDob && (
+            <p className="text-sm text-muted-foreground">
+              DOB / Age: Not recorded ·{" "}
+              <button type="button" onClick={() => setEditing(true)} className="font-medium text-primary underline-offset-2 hover:underline">Add exact DOB</button>
+            </p>
+          )}
           <p className="text-sm text-muted-foreground">
             {[pet.ownerName, pet.ownerPhone, pet.ownerWhatsapp && pet.ownerWhatsapp !== pet.ownerPhone ? `WhatsApp ${pet.ownerWhatsapp}` : null].filter(Boolean).join(" · ") ||
               "Owner contact not recorded"}
@@ -151,8 +153,15 @@ export default function PatientHub() {
         />
         <Tile
           label="Vaccines"
-          value={{ overdue: "Overdue", due_soon: "Due soon", up_to_date: "Up to date", none: "None recorded" }[vacc.status]}
-          sub={vacc.worst ? `${vacc.worst.title}, ${vacc.worst.days < 0 ? `${-vacc.worst.days}d overdue` : `in ${vacc.worst.days}d`}` : undefined}
+          value={{ overdue: "Overdue", due_soon: "Due soon", up_to_date: "Up to date", booked: "Booked", none: "None recorded" }[vacc.status]}
+          sub={
+            [
+              vacc.worst ? `${vacc.worst.title}, ${vacc.worst.days < 0 ? `${-vacc.worst.days}d overdue` : `in ${vacc.worst.days}d`}` : undefined,
+              vacc.booked ? `${vacc.booked.reason ?? "Vaccination"} booked ${formatDay(vacc.booked.on, { day: "numeric", month: "short" })}` : undefined,
+            ]
+              .filter(Boolean)
+              .join(" · ") || undefined
+          }
           tone={vacc.status === "overdue" ? "warn" : "neutral"}
         />
         <Tile
@@ -173,8 +182,13 @@ export default function PatientHub() {
             </button>
             {briefOpen && (
               <>
-                {ai.isLoading && <p className="text-sm text-muted-foreground">Reading the records…</p>}
-                {ai.isError && <p className="text-sm text-muted-foreground">The AI brief is unavailable right now. The record below is complete.</p>}
+                {ai.isLoading && <p className="text-sm text-muted-foreground">Reading the records… (up to 25 seconds)</p>}
+                {ai.isError && (
+                  <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                    <span>The AI brief is unavailable right now ({(ai.error as Error).message}). The record below is complete.</span>
+                    <Button variant="soft" loading={ai.isFetching} onClick={() => ai.refetch()}>Retry</Button>
+                  </div>
+                )}
                 {ai.data && ai.data.points.length === 0 && <p className="text-sm text-muted-foreground">Nothing new since the last visit.</p>}
                 <ul className="space-y-1.5 text-sm">
                   {(ai.data?.points ?? []).map((p) => (

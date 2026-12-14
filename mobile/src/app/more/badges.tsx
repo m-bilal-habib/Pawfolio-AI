@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../../components/BrandText';
 import { Btn, Card, PetSwitcher, Pill, ProgressBar, Screen, ScreenHeader, SectionTitle } from '../../components/ui';
 import { addDays, DAY_LETTERS, startOfToday } from '../../dates';
 import { BADGES, useData } from '../../store';

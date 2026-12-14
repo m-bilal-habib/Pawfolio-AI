@@ -9,6 +9,7 @@ import { useDoctor } from "@/app/doctor-context";
 import { Button, Card, Field, fieldClass, Pill } from "@/components/kit";
 import { draftWarnings, parseVisitText } from "@/shared/draft-parser";
 import { cn } from "@/lib/utils";
+import { petIdentityLine } from "@/shared/profile";
 import type { DraftMedicine, Frequency, Pet, Visit, VisitDraft } from "@/shared/schemas";
 
 const emptyDraft: VisitDraft = { whatHappened: "", homeCare: [], medicines: [], vaccines: [] };
@@ -64,7 +65,7 @@ function FindPatient({ onPick }: { onPick: (p: Pet) => void }) {
           <button key={p.id} onClick={() => onPick(p)} className="block w-full text-left">
             <Card className="flex items-center justify-between hover:bg-secondary">
               <div>
-                <div className="font-medium">{p.name}</div>
+                <div className="font-medium">{p.name} <span className="text-sm font-normal text-muted-foreground">{petIdentityLine(p)}</span></div>
                 <div className="text-sm text-muted-foreground">{[p.ownerName, p.ownerPhone].filter(Boolean).join(" · ")}</div>
               </div>
               {p.ownerLinked ? <Pill tone="sage">On Pawfolio</Pill> : <Pill>WhatsApp only</Pill>}
@@ -186,6 +187,7 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
           <h1 className="text-lg font-semibold">
             {pet.name} <span className="text-sm font-normal text-muted-foreground">{[pet.ownerName, pet.ownerPhone].filter(Boolean).join(" · ")}</span>
           </h1>
+          <p className="text-sm text-muted-foreground">{petIdentityLine(pet)}</p>
           {pet.allergies.length > 0 && (
             <p className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-warn/30 px-3 py-1 text-xs font-medium">
               <AlertTriangle className="size-3.5" aria-hidden /> Allergies: {pet.allergies.join(", ")}
@@ -305,6 +307,7 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
 
 function MedicineRow({ m, onChange, onRemove }: { m: DraftMedicine; onChange: (m: DraftMedicine) => void; onRemove: () => void }) {
   return (
+    <div className="space-y-2 rounded-lg border border-dashed p-2">
     <div className="grid grid-cols-[1fr_5.5rem_1fr_4.5rem_auto] gap-2">
       <input aria-label="Medicine" placeholder="e.g. Amoxicillin" className={fieldClass} value={m.name} onChange={(e) => onChange({ ...m, name: e.target.value })} />
       <input aria-label="Dose" placeholder="e.g. 1 tablet" className={fieldClass} value={m.dose ?? ""} onChange={(e) => onChange({ ...m, dose: e.target.value || undefined })} />
@@ -316,6 +319,11 @@ function MedicineRow({ m, onChange, onRemove }: { m: DraftMedicine; onChange: (m
       </select>
       <input aria-label="Days" type="number" min={1} placeholder="e.g. 7" className={fieldClass} value={m.durationDays ?? ""} onChange={(e) => onChange({ ...m, durationDays: e.target.value ? Number(e.target.value) : undefined })} />
       <button aria-label="Remove medicine" onClick={onRemove} className="p-2"><Trash2 className="size-4" /></button>
+    </div>
+    <div className="grid gap-2 sm:grid-cols-2">
+      <input aria-label="Form / route" placeholder="Form / route, e.g. Oral suspension" maxLength={80} className={fieldClass} value={m.route ?? ""} onChange={(e) => onChange({ ...m, route: e.target.value || undefined })} />
+      <input aria-label="Indication" placeholder="Indication, e.g. Ear infection" maxLength={160} className={fieldClass} value={m.indication ?? ""} onChange={(e) => onChange({ ...m, indication: e.target.value || undefined })} />
+    </div>
     </div>
   );
 }

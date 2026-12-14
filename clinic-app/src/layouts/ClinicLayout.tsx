@@ -9,6 +9,7 @@ import { useAuth } from "@/app/auth";
 import { useClinic } from "@/app/clinic-context";
 import { DoctorProvider, useDoctor } from "@/app/doctor-context";
 import { DoctorChooser } from "@/components/DoctorChooser";
+import { BrandMark } from "@/components/BrandMark";
 import { useLiveSync } from "@/hooks/useLiveSync";
 import { getSupabase } from "@/lib/supabase";
 
@@ -50,7 +51,10 @@ function ClinicShell() {
           <Menu className="size-5" />
         </button>
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold leading-tight">Pawfolio</div>
+          <div className="flex items-center gap-1.5 font-serif text-base font-bold leading-tight">
+            <BrandMark className="size-5" rule={false} />
+            Pawfolio
+          </div>
           <div className="truncate text-xs opacity-80">{clinic.clinicName}</div>
         </div>
         <button type="button" onClick={doctor.openPicker} className="max-w-[45%] truncate rounded-full bg-white/15 px-3 py-1 text-xs">
@@ -100,7 +104,10 @@ function SidebarContent() {
   return (
     <>
       <div className="px-3 py-4">
-        <div className="text-lg font-semibold">Pawfolio</div>
+        <div className="flex items-center gap-2.5 font-serif text-[22px] font-bold leading-none tracking-[-.01em]">
+          <BrandMark className="size-8 -rotate-3" />
+          Pawfolio
+        </div>
         {enabled ? (
           <label className="mt-1 block">
             <span className="sr-only">Clinic</span>

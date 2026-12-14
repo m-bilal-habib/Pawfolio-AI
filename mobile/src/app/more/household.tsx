@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Share, StyleSheet, Text, View } from 'react-native';
+import { Share, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/BrandText';
 import { QRCode } from '../../components/QRCode';
 import { SheetModal } from '../../components/SheetModal';
 import { Btn, Card, Chip, ChipRow, EmptyState, Field, IconTile, Pill, Screen, ScreenHeader, SectionTitle, ToggleRow } from '../../components/ui';

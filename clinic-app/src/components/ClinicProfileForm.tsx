@@ -16,8 +16,10 @@ export function ClinicProfileForm({
   submitLabel,
   busyLabel,
   askDoctor = false,
+  letterhead = false,
   readOnly = false,
   onSubmit,
+  onValuesChange,
   children,
 }: {
   initial: ClinicProfileValues;
@@ -25,7 +27,11 @@ export function ClinicProfileForm({
   busyLabel: string;
   /** Show the optional "Attending veterinarian" field (adds a doctor profile). */
   askDoctor?: boolean;
+  /** Show the letterhead fields (tagline and clinic ID), saved by update_clinic_profile. */
+  letterhead?: boolean;
   readOnly?: boolean;
+  /** Called on every change (the live letterhead preview). */
+  onValuesChange?: (values: ClinicProfileValues) => void;
   /** Saves the cleaned values. Throw an Error with a readable message to show it above the button. */
   onSubmit: (values: ClinicProfileClean) => Promise<void>;
   /** Shown under the button (cancel, sign out). */
@@ -37,7 +43,9 @@ export function ClinicProfileForm({
   const [busy, setBusy] = useState(false);
 
   const set = (k: keyof ClinicProfileValues) => (e: { target: { value: string } }) => {
-    setValues((v) => ({ ...v, [k]: e.target.value }));
+    const next = { ...values, [k]: e.target.value };
+    setValues(next);
+    onValuesChange?.(next);
     if (errors[k]) setErrors((x) => ({ ...x, [k]: undefined }));
   };
 
@@ -88,6 +96,18 @@ export function ClinicProfileForm({
         </Field>
       </fieldset>
 
+      {letterhead && (
+        <fieldset className="space-y-3">
+          <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Letterhead (optional)</legend>
+          <Field label="Tagline (under the clinic name)" error={errors.tagline}>
+            {input("tagline", { maxLength: 120, placeholder: "e.g. Veterinary Clinic & Pet Hospital · Compassionate Care" })}
+          </Field>
+          <Field label="Clinic ID (printed on reports)" error={errors.clinicCode}>
+            {input("clinicCode", { maxLength: 40, placeholder: "e.g. VC-1024" })}
+          </Field>
+        </fieldset>
+      )}
+
       <fieldset className="space-y-3">
         <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Contact</legend>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -112,7 +132,7 @@ export function ClinicProfileForm({
           <Field label="Opening hours" error={errors.hours}>
             {input("hours", { maxLength: 120, placeholder: "e.g. Mon to Sat, 10 am to 8 pm" })}
           </Field>
-          <Field label="Registration / licence no." error={errors.registrationNo}>
+          <Field label="PVMC registration no." error={errors.registrationNo}>
             {input("registrationNo", { maxLength: 60, placeholder: "e.g. PVMC-12345" })}
           </Field>
         </div>

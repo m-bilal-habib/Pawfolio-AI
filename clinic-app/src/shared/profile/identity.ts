@@ -1,6 +1,6 @@
 import type { Pet } from "../schemas";
 import type { ScribeSoapDraft } from "../scribe";
-import { parseAge } from "./age";
+import { parseBirthDate } from "./age";
 import { guessSpecies } from "./names";
 
 /** Identity facts that can fill a profile. Mirrors the apply_pet_identity RPC. */
@@ -29,12 +29,13 @@ function sexOf(s?: string): "male" | "female" | undefined {
 
 /** Everything about the pet that was said in the consultation. Nothing is guessed. */
 export function identityFromDetection(det: ScribeSoapDraft["patient_detection"], today: string, source: PetIdentity["source"] = "scribe"): PetIdentity {
-  const age = parseAge(det.age_or_dob_text, today);
+  // Only a full date of birth is kept. A spoken age ("about 2 years") is not a date and is never turned into one.
+  const born = parseBirthDate(det.age_or_dob_text, today);
   const out: PetIdentity = {
     breed: clean(det.breed),
     sex: sexOf(det.sex),
-    birth_date: age?.birthDate,
-    dob_is_approx: age ? age.approx : undefined,
+    birth_date: born ?? undefined,
+    dob_is_approx: born ? false : undefined,
     owner_name: clean(det.owner_name),
     owner_phone: clean(det.owner_phone),
     source,
@@ -56,9 +57,10 @@ export function identityAdds(pet: Pet | null | undefined, id: PetIdentity): PetI
   const adds: PetIdentity = {};
   if (!pet.breed && id.breed) adds.breed = id.breed;
   if (!pet.sex && id.sex) adds.sex = id.sex;
-  if (!pet.birthDate && id.birth_date) {
+  // An exact date replaces a missing one or an old estimate.
+  if ((!pet.birthDate || pet.dobIsApprox) && id.birth_date && id.dob_is_approx === false) {
     adds.birth_date = id.birth_date;
-    adds.dob_is_approx = id.dob_is_approx;
+    adds.dob_is_approx = false;
   }
   if (pet.neutered === undefined && id.neutered !== undefined) adds.neutered = id.neutered;
   if (!pet.colorMarkings && id.color_markings) adds.color_markings = id.color_markings;
@@ -84,12 +86,11 @@ const LABEL: Record<string, string> = {
   microchip: "Microchip",
 };
 
-/** Lines for the save preview: "Breed: Labrador", "Born: about 2023-07-30". */
+/** Lines for the save preview: "Breed: Labrador", "Born: 2023-07-30". */
 export function describeIdentity(id: PetIdentity): string[] {
   return Object.entries(id)
     .filter(([k, v]) => k in LABEL && v !== undefined)
     .map(([k, v]) => {
-      if (k === "birth_date") return `${LABEL[k]}: ${v}${id.dob_is_approx ? " (estimated)" : ""}`;
       if (k === "neutered") return `${LABEL[k]}: ${v ? "yes" : "no"}`;
       return `${LABEL[k]}: ${v}`;
     });

@@ -9,9 +9,9 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '../components/BrandText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ClinicReminderRows } from '../components/ClinicReminders';
 import { FadeIn } from '../components/FadeIn';
@@ -33,6 +33,8 @@ import {
   toDateKey,
 } from '../components/CalendarPickerModal';
 import { timeToMinutes } from '../dates';
+import { calendarItems, daysWithItems, itemsOn, type CalendarItem } from '../calendarFeed';
+import { useRouter } from 'expo-router';
 import { shadow } from '../pawfolio';
 import { RoutineTask, useData } from '../store';
 import { Palette, useStyles, useTheme } from '../theme';
@@ -152,14 +154,50 @@ function FloatingBell() {
   );
 }
 
+const SOURCE_EMOJI: Record<CalendarItem['source'], string> = { clinic_follow_up: '🩺', clinic_vaccine: '💉', clinic_visit: '🏥', medication: '💊', personal: '📝' };
+
+/** One calendar item that came from the clinic (or a medicine dose), with its source badge. */
+function SyncedRow({ item, petLabel, onOpen }: { item: CalendarItem; petLabel?: string; onOpen?: () => void }) {
+  const styles = useStyles(makeStyles);
+  return (
+    <Pressable
+      onPress={onOpen}
+      disabled={!onOpen}
+      accessibilityRole={onOpen ? 'button' : undefined}
+      accessibilityLabel={`${item.badge}: ${item.title}${item.time ? ` at ${item.time}` : ''}`}
+      style={({ pressed }) => [styles.eventCard, pressed && onOpen ? styles.pressedSoft : null]}
+    >
+      <View style={styles.activityTile}>
+        <Text style={styles.activityEmoji}>{SOURCE_EMOJI[item.source]}</Text>
+      </View>
+      <View style={{ flex: 1 }}>
+        <View style={styles.eventTopRow}>
+          <Text style={styles.eventTitle} numberOfLines={2}>{item.title}</Text>
+          {!!item.time && <Text style={styles.taskTime}>{item.time}</Text>}
+        </View>
+        <View style={styles.eventMetaRow}>
+          <View style={styles.eventTagPill}>
+            <Text style={styles.eventTagText}>{item.badge}</Text>
+          </View>
+          {!!petLabel && <Text style={styles.eventPetText}>{petLabel}</Text>}
+        </View>
+        {!!item.detail && <Text style={styles.eventNotes}>{item.detail}</Text>}
+      </View>
+    </Pressable>
+  );
+}
+
 export default function ScheduleScreen() {
   const styles = useStyles(makeStyles);
   const { colors, tile } = useTheme();
   const [activeTab, setActiveTab] = useState<TabMode>('calendar');
-  const { pets, activePetId, setActivePetId, tasksOn, completedMap, toggleTask: storeToggleTask, events, setEvents, reminders, setReminders, clinicReminders } = useData();
-  const [selectedPetId, setSelectedPetIdLocal] = useState<string>(activePetId);
+  const { pets, activePetId, setActivePetId, tasksOn, completedMap, toggleTask: storeToggleTask, events, setEvents, reminders, setReminders, clinicReminders, visits, dosesFor } = useData();
+  const router = useRouter();
+  // The schedule follows the pet chosen anywhere in the app; "All pets" is a view of this screen only.
+  const [showAll, setShowAll] = useState(false);
+  const selectedPetId = showAll ? 'all' : activePetId;
   const setSelectedPetId = (id: string) => {
-    setSelectedPetIdLocal(id);
+    setShowAll(id === 'all');
     if (id !== 'all') setActivePetId(id);
   };
   const [selectedDate, setSelectedDate] = useState<Date>(new Date(TODAY_DATE));
@@ -233,6 +271,24 @@ export default function ScheduleScreen() {
       ),
     [events, selectedDateKey, selectedPetId]
   );
+
+  // Everything on the calendar from every source: clinic follow-ups, vaccines due, visits, today's medicines, own events.
+  const feed = useMemo(
+    () =>
+      calendarItems(
+        {
+          visits,
+          clinicReminders,
+          events: events.map((ev) => ({ id: ev.id, petId: ev.petId, dateKey: ev.dateKey, time: ev.time, title: getActivityType(ev.type).label, completed: ev.completed })),
+          dosesToday: Object.fromEntries(pets.map((p) => [p.id, dosesFor(p.id)])),
+          todayKey: toDateKey(TODAY_DATE),
+        },
+        selectedPetId
+      ),
+    [visits, clinicReminders, events, pets, dosesFor, selectedPetId]
+  );
+  const markedDays = useMemo(() => daysWithItems(feed), [feed]);
+  const syncedOnDay = useMemo(() => itemsOn(feed, selectedDateKey).filter((i) => i.source !== 'personal'), [feed, selectedDateKey]);
 
   const visibleReminders = useMemo(
     () =>
@@ -388,12 +444,14 @@ export default function ScheduleScreen() {
               <View style={styles.weekRow}>
                 {weekDates.map((d) => {
                   const isSelected = isSameDay(d, selectedDate);
-                  const isToday = isSameDay(d, TODAY_DATE);
+                  const marked = markedDays.has(toDateKey(d));
                   return (
                     <Pressable
                       key={toDateKey(d)}
                       onPress={() => setSelectedDate(new Date(d))}
                       style={styles.dayCol}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${d.toDateString()}${marked ? ', has items' : ''}`}
                     >
                       <Text style={[styles.dayLetter, isSelected && styles.dayLetterActive]}>
                         {DAY_LETTERS[d.getDay()]}
@@ -406,8 +464,8 @@ export default function ScheduleScreen() {
                       <View
                         style={[
                           styles.dayDot,
-                          isToday && !isSelected && styles.dayDotToday,
-                          isSelected && styles.dayDotSelected,
+                          marked && !isSelected && styles.dayDotToday,
+                          marked && isSelected && styles.dayDotSelected,
                         ]}
                       />
                     </Pressable>
@@ -445,6 +503,9 @@ export default function ScheduleScreen() {
 
               {/* Elevated 3D Tasks Card */}
               <View style={styles.tasksCard}>
+                {visibleTasks.length === 0 && (
+                  <Text style={[styles.emptyEventText, { padding: 14 }]}>No routine tasks on this day.</Text>
+                )}
                 {visibleTasks.map((task, idx) => (
                   <TaskRow
                     key={task.id}
@@ -457,6 +518,26 @@ export default function ScheduleScreen() {
                 ))}
               </View>
             </FadeIn>
+
+            {/* ---------- Synced from the clinic (and today's medicines) ---------- */}
+            {syncedOnDay.length > 0 && (
+              <FadeIn delay={100}>
+                <View style={[styles.sectionHeaderRow, { marginTop: 22 }]}>
+                  <Text style={styles.sectionHeading}>From your clinic</Text>
+                  <Text style={styles.eventCountText}>{syncedOnDay.length} on this day</Text>
+                </View>
+                <View style={{ gap: 10 }}>
+                  {syncedOnDay.map((item) => (
+                    <SyncedRow
+                      key={item.id}
+                      item={item}
+                      petLabel={selectedPetId === 'all' ? pets.find((p) => p.id === item.petId)?.name : undefined}
+                      onOpen={item.visitId ? () => router.push(`/visits/${item.visitId}`) : undefined}
+                    />
+                  ))}
+                </View>
+              </FadeIn>
+            )}
 
             {/* ---------- Events Section ---------- */}
             <FadeIn delay={130}>
@@ -630,6 +711,7 @@ export default function ScheduleScreen() {
       <CalendarPickerModal
         visible={calendarModalOpen}
         selectedDate={selectedDate}
+        markedDays={markedDays}
         title="Calendar"
         onSelectDate={(d) => setSelectedDate(d)}
         onClose={() => setCalendarModalOpen(false)}

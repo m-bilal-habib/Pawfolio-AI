@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/BrandText';
 import { ACTIVITY_TYPES, ActivityTypeId, getActivityType, TIME_PRESETS } from '../../components/ScheduleModals';
 import { SheetModal } from '../../components/SheetModal';
 import { Btn, Card, Chip, ChipRow, EmptyState, Field, IconTile, PetSwitcher, Pill, Screen, ScreenHeader, SectionTitle } from '../../components/ui';

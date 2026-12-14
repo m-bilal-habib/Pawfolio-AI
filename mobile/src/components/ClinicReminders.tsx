@@ -1,7 +1,8 @@
 // Reminders the clinic set (vaccine due dates and follow-up visits, migration 0017), with a one-tap Book Visit that
 // opens pre-filled for the right pet, reason and clinic. Shown on Today ("Coming up") and in Schedule > Reminders.
 import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './BrandText';
 import type { ClinicReminder } from '../backend';
 import { diffDays, fmtShort, fromISO, startOfToday } from '../dates';
 import { useData } from '../store';

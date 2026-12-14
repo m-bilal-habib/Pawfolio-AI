@@ -155,8 +155,9 @@ export function PipelinePreview({
 }) {
   const data = useData();
   const qc = useQueryClient();
-  const { role } = useClinic();
+  const { role, isAdmin, isDemo } = useClinic();
   const isVet = role === "vet";
+  const canAddDoctor = isAdmin && !isDemo;
 
   const { data: pet } = useQuery({ queryKey: ["pet", petId], queryFn: () => data.getPet(petId!), enabled: !!petId });
   const { data: weights = [] } = useQuery({ queryKey: ["weights", petId], queryFn: () => data.weightSeries(petId!), enabled: !!petId });
@@ -166,8 +167,8 @@ export function PipelinePreview({
   const det = draft.patient_detection;
   const doctors = useDoctor();
   const suggested = useMemo(
-    () => defaultExaminer({ heard: det.examining_doctor_name, doctors: doctors.doctors, sessionDoctorId: session.doctorId, onDutyId: doctors.doctor?.id }),
-    [det.examining_doctor_name, doctors.doctors, session.doctorId, doctors.doctor?.id],
+    () => defaultExaminer({ heard: det.examining_doctor_name, doctors: doctors.doctors, sessionDoctorId: session.doctorId, onDutyId: doctors.doctor?.id, canAdd: canAddDoctor }),
+    [det.examining_doctor_name, doctors.doctors, session.doctorId, doctors.doctor?.id, canAddDoctor],
   );
   const [examiner, setExaminer] = useState<ExaminerChoice | null>(null);
   const chosenExaminer = examiner ?? suggested;

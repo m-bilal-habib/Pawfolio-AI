@@ -111,10 +111,12 @@ export type Database = {
           dose: string | null
           due_on: string | null
           id: string
+          indication: string | null
           instructions: string | null
           pet_id: string
           provenance: string
           remind: boolean
+          route: string | null
           rule: NonNullable<Json>
           source_key: string | null
           stopped_on: string | null
@@ -132,10 +134,12 @@ export type Database = {
           dose?: string | null
           due_on?: string | null
           id?: string
+          indication?: string | null
           instructions?: string | null
           pet_id: string
           provenance: string
           remind?: boolean
+          route?: string | null
           rule?: NonNullable<Json>
           source_key?: string | null
           stopped_on?: string | null
@@ -152,10 +156,12 @@ export type Database = {
           dose?: string | null
           due_on?: string | null
           id?: string
+          indication?: string | null
           instructions?: string | null
           pet_id?: string
           provenance?: string
           remind?: boolean
+          route?: string | null
           rule?: NonNullable<Json>
           source_key?: string | null
           stopped_on?: string | null
@@ -188,9 +194,16 @@ export type Database = {
           clinic_id: string
           created_at: string
           created_by: string | null
+          designation: string | null
           id: string
           name: string
           name_key: string | null
+          qualifications: string | null
+          registration_no: string | null
+          specialization: string | null
+          updated_at: string
+          urdu_details: string | null
+          urdu_name: string | null
         }
         ComputedFields: never
         Insert: {
@@ -198,18 +211,32 @@ export type Database = {
           clinic_id: string
           created_at?: string
           created_by?: string | null
+          designation?: string | null
           id?: string
           name: string
           name_key?: never
+          qualifications?: string | null
+          registration_no?: string | null
+          specialization?: string | null
+          updated_at?: string
+          urdu_details?: string | null
+          urdu_name?: string | null
         }
         Update: {
           active?: boolean
           clinic_id?: string
           created_at?: string
           created_by?: string | null
+          designation?: string | null
           id?: string
           name?: string
           name_key?: never
+          qualifications?: string | null
+          registration_no?: string | null
+          specialization?: string | null
+          updated_at?: string
+          urdu_details?: string | null
+          urdu_name?: string | null
         }
         Relationships: [
           {
@@ -256,6 +283,7 @@ export type Database = {
           accepts_new_patients: boolean
           address_line: string | null
           city: string | null
+          clinic_code: string | null
           created_at: string
           email: string | null
           hours: string | null
@@ -264,6 +292,8 @@ export type Database = {
           phone: string | null
           profile_missing: string[] | null
           registration_no: string | null
+          report_urdu: boolean
+          tagline: string | null
           timezone: string
           website: string | null
           whatsapp: string | null
@@ -273,6 +303,7 @@ export type Database = {
           accepts_new_patients?: boolean
           address_line?: string | null
           city?: string | null
+          clinic_code?: string | null
           created_at?: string
           email?: string | null
           hours?: string | null
@@ -281,6 +312,8 @@ export type Database = {
           phone?: string | null
           profile_missing?: never
           registration_no?: string | null
+          report_urdu?: boolean
+          tagline?: string | null
           timezone?: string
           website?: string | null
           whatsapp?: string | null
@@ -289,6 +322,7 @@ export type Database = {
           accepts_new_patients?: boolean
           address_line?: string | null
           city?: string | null
+          clinic_code?: string | null
           created_at?: string
           email?: string | null
           hours?: string | null
@@ -297,6 +331,8 @@ export type Database = {
           phone?: string | null
           profile_missing?: never
           registration_no?: string | null
+          report_urdu?: boolean
+          tagline?: string | null
           timezone?: string
           website?: string | null
           whatsapp?: string | null
@@ -1203,6 +1239,14 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      clinic_doctor_usage: {
+        Args: { p_clinic: string }
+        Returns: {
+          doctor_id: string
+          last_visit: string
+          visits: number
+        }[]
+      }
       clinic_has_pet: {
         Args: { p_clinic: string; p_pet: string }
         Returns: boolean
@@ -1265,7 +1309,12 @@ export type Database = {
       }
       create_handoff: { Args: { p_visit: string }; Returns: string }
       create_passport: { Args: { p_pet: string }; Returns: string }
+      delete_clinic_doctor: {
+        Args: { p_clinic: string; p_doctor: string }
+        Returns: string
+      }
       delete_document: { Args: { p_doc: string }; Returns: string }
+      doctor_display_name: { Args: { p_name: string }; Returns: string }
       doctor_name_key: { Args: { p_name: string }; Returns: string }
       email_is_valid: { Args: { p: string }; Returns: boolean }
       ensure_clinic_doctor: {
@@ -1275,9 +1324,16 @@ export type Database = {
           clinic_id: string
           created_at: string
           created_by: string | null
+          designation: string | null
           id: string
           name: string
           name_key: string | null
+          qualifications: string | null
+          registration_no: string | null
+          specialization: string | null
+          updated_at: string
+          urdu_details: string | null
+          urdu_name: string | null
         }
         SetofOptions: {
           from: "*"
@@ -1286,6 +1342,7 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      is_clinic_admin: { Args: { p_clinic: string }; Returns: boolean }
       is_clinic_member: { Args: { c: string }; Returns: boolean }
       is_pet_member: { Args: { p: string }; Returns: boolean }
       is_pet_owner: { Args: { p: string }; Returns: boolean }
@@ -1307,6 +1364,10 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      merge_clinic_doctors: {
+        Args: { p_clinic: string; p_from: string; p_into: string }
+        Returns: Json
       }
       normalize_website: { Args: { p: string }; Returns: string }
       owner_accept_suggestion: {
@@ -1438,6 +1499,70 @@ export type Database = {
       }
       queue_position: { Args: { p_visit: string }; Returns: number }
       refresh_pet_last_visit: { Args: { p_pet: string }; Returns: undefined }
+      require_clinic_admin: {
+        Args: { p_clinic: string; p_what: string }
+        Returns: undefined
+      }
+      restore_clinic_doctor: {
+        Args: { p_clinic: string; p_doctor: string }
+        Returns: {
+          active: boolean
+          clinic_id: string
+          created_at: string
+          created_by: string | null
+          designation: string | null
+          id: string
+          name: string
+          name_key: string | null
+          qualifications: string | null
+          registration_no: string | null
+          specialization: string | null
+          updated_at: string
+          urdu_details: string | null
+          urdu_name: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "clinic_doctors"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      save_clinic_doctor: {
+        Args: {
+          p_clinic: string
+          p_designation?: string
+          p_doctor: string
+          p_name: string
+          p_qualifications?: string
+          p_registration?: string
+          p_specialization?: string
+          p_urdu_details?: string
+          p_urdu_name?: string
+        }
+        Returns: {
+          active: boolean
+          clinic_id: string
+          created_at: string
+          created_by: string | null
+          designation: string | null
+          id: string
+          name: string
+          name_key: string | null
+          qualifications: string | null
+          registration_no: string | null
+          specialization: string | null
+          updated_at: string
+          urdu_details: string | null
+          urdu_name: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "clinic_doctors"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       save_owner_contact: {
         Args: {
           p_address?: string
@@ -1537,6 +1662,42 @@ export type Database = {
         Args: { p_clinic: string; p_on: boolean }
         Returns: boolean
       }
+      set_visit_doctor: {
+        Args: { p_doctor: string; p_visit: string }
+        Returns: {
+          clinic_id: string
+          confirmed_for: string | null
+          created_at: string
+          created_by: string | null
+          decided_at: string | null
+          decided_by: string | null
+          decision_reason: string | null
+          doctor_id: string | null
+          examined_by_name: string | null
+          id: string
+          notes_for_doctor: string | null
+          pet_id: string
+          reason: string | null
+          requested_for: string | null
+          scribe_session_id: string | null
+          soap: Json | null
+          status: string
+          suggested_for: string | null
+          summary: Json | null
+          token: number | null
+          token_day: string | null
+          transcript: Json | null
+          verification: string
+          verified_at: string | null
+          verified_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "visits"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       set_visit_status: {
         Args: { p_confirmed_for?: string; p_status: string; p_visit: string }
         Returns: {
@@ -1579,12 +1740,14 @@ export type Database = {
           p_address: string
           p_city: string
           p_clinic: string
+          p_clinic_code?: string
           p_doctor?: string
           p_email: string
           p_hours?: string
           p_name: string
           p_phone: string
           p_registration?: string
+          p_tagline?: string
           p_website?: string
           p_whatsapp?: string
         }
@@ -1592,6 +1755,7 @@ export type Database = {
           accepts_new_patients: boolean
           address_line: string | null
           city: string | null
+          clinic_code: string | null
           created_at: string
           email: string | null
           hours: string | null
@@ -1600,6 +1764,36 @@ export type Database = {
           phone: string | null
           profile_missing: string[] | null
           registration_no: string | null
+          report_urdu: boolean
+          tagline: string | null
+          timezone: string
+          website: string | null
+          whatsapp: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "clinics"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      update_clinic_report_settings: {
+        Args: { p_clinic: string; p_report_urdu: boolean }
+        Returns: {
+          accepts_new_patients: boolean
+          address_line: string | null
+          city: string | null
+          clinic_code: string | null
+          created_at: string
+          email: string | null
+          hours: string | null
+          id: string
+          name: string
+          phone: string | null
+          profile_missing: string[] | null
+          registration_no: string | null
+          report_urdu: boolean
+          tagline: string | null
           timezone: string
           website: string | null
           whatsapp: string | null
@@ -1668,6 +1862,7 @@ export type Database = {
         }
         Returns: string
       }
+      visit_report_header: { Args: { p_visit: string }; Returns: Json }
     }
     Enums: {
       [_ in never]: never

@@ -7,11 +7,16 @@ export function printHtml(html: string): void {
   frame.onload = () => {
     const w = frame.contentWindow;
     if (!w) return frame.remove();
-    w.addEventListener("afterprint", () => frame.remove());
-    w.focus();
-    w.print();
-    // Some browsers never fire afterprint; clean up anyway.
-    setTimeout(() => frame.remove(), 60_000);
+    const go = () => {
+      w.addEventListener("afterprint", () => frame.remove());
+      w.focus();
+      w.print();
+      // Some browsers never fire afterprint; clean up anyway.
+      setTimeout(() => frame.remove(), 60_000);
+    };
+    // Wait for the report's fonts (the Urdu summary), but never more than 3 seconds.
+    const fonts = w.document.fonts?.ready ?? Promise.resolve();
+    Promise.race([fonts, new Promise((r) => setTimeout(r, 3000))]).then(go, go);
   };
   document.body.appendChild(frame);
 }

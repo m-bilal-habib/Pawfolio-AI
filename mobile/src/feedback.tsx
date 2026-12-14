@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AlertButton, Animated, Easing, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, AlertButton, Animated, Easing, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './components/BrandText';
 import { shadow } from './pawfolio';
 import { Palette, useStyles, useTheme } from './theme';
 

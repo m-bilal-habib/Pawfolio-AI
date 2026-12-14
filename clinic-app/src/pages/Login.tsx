@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Check, Clock, KeyRound, Mail, Mic, PawPrint, ShieldCheck, Users } from "lucide-react";
+import { BrandLockup } from "@/components/BrandMark";
 import { useAuth } from "@/app/auth";
 import { Button } from "@/components/kit";
 import { PawLoader } from "@/components/PawLoader";
@@ -16,7 +17,7 @@ const photo = (name: string) => `${import.meta.env.BASE_URL}login/${name}`;
 const inputClass =
   "h-12 w-full rounded-2xl border border-input bg-background pr-4 pl-11 text-[15px] text-foreground outline-none transition " +
   "placeholder:text-muted-foreground/70 focus:border-sage-deep focus:ring-4 focus:ring-sage-soft/40 aria-[invalid=true]:border-destructive";
-const primaryButton = "h-12 w-full rounded-full font-brand text-[15px] font-extrabold shadow-[inset_0_-3px_0_rgba(0,0,0,.25)]";
+const primaryButton = "h-12 w-full rounded-full text-[15px] font-semibold shadow-[inset_0_-3px_0_rgba(0,0,0,.25)]";
 
 /** Clinic sign-in at /clinic/login: an email link (also how a new clinic starts) or a password. */
 export default function Login() {
@@ -94,17 +95,12 @@ export default function Login() {
   const errorId = error ? "login-error" : undefined;
 
   return (
-    <main data-mode="brand" className="min-h-full bg-background font-body text-foreground">
+    <main data-mode="brand" className="min-h-full bg-background font-sans text-foreground">
       <div className="mx-auto grid min-h-full max-w-[1320px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-6 lg:p-5">
         <section className="flex min-h-full flex-col px-5 pt-5 pb-6 sm:px-10 lg:px-12">
           <header className="flex items-center justify-between gap-4">
-            <Link to="/" aria-label="Pawfolio AI home" className="flex min-h-11 items-center gap-2.5">
-              <span className="grid size-[38px] place-items-center rounded-xl bg-sage-deep text-[#FDF3D7] shadow-[inset_0_-3px_0_rgba(0,0,0,.18)]">
-                <PawPrint className="size-5" aria-hidden />
-              </span>
-              <span className="font-brand text-[21px] font-extrabold tracking-tight">
-                Pawfolio<span className="text-[#A65A3C]"> AI</span>
-              </span>
+            <Link to="/" aria-label="Pawfolio AI home" className="flex min-h-11 items-center">
+              <BrandLockup />
             </Link>
             <Link to="/" className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-muted-foreground hover:text-foreground">
               <ArrowLeft className="size-4" aria-hidden />
@@ -120,8 +116,8 @@ export default function Login() {
                 <img src={photo("dog.jpg")} alt="" className="size-16 -rotate-6 rounded-full object-cover shadow-[0_0_0_4px_#FFF9F2]" />
                 <img src={photo("cat.jpg")} alt="" className="-ml-3 mt-3 size-14 rotate-6 rounded-full object-cover shadow-[0_0_0_4px_#FFF9F2]" />
               </div>
-              <p className="font-kicker text-lg text-sage-deep italic">clinic portal</p>
-              <h1 className="mt-2 font-brand text-[clamp(32px,4vw,44px)] leading-[1.06] font-extrabold tracking-[-.02em] text-balance">
+              <p className="font-serif text-xl text-sage-deep italic">clinic portal</p>
+              <h1 className="mt-2 font-serif text-[clamp(34px,4.2vw,48px)] leading-[1.06] font-bold tracking-[-.015em] text-balance">
                 Welcome back to your clinic.
               </h1>
               <p className="mt-3 text-[15.5px] leading-relaxed text-muted-foreground">
@@ -148,7 +144,7 @@ export default function Login() {
                     <span className="mx-auto grid size-14 place-items-center rounded-full bg-sage-deep text-white">
                       <Mail className="size-6" aria-hidden />
                     </span>
-                    <h2 className="font-brand text-xl font-extrabold">Check your email</h2>
+                    <h2 className="font-serif text-2xl font-bold">Check your email</h2>
                     <p className="text-sm leading-relaxed text-muted-foreground">
                       We sent a sign-in link to <b className="font-semibold break-all text-foreground">{sentTo}</b>. Open it on this device to continue.
                     </p>
@@ -175,7 +171,7 @@ export default function Login() {
                           aria-pressed={mode === key}
                           onClick={() => switchMode(key)}
                           className={cn(
-                            "inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full font-brand text-sm font-extrabold transition",
+                            "inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full text-sm font-semibold transition",
                             mode === key ? "bg-primary text-primary-foreground shadow-sm" : "text-foreground hover:bg-background/70",
                           )}
                         >
@@ -252,7 +248,7 @@ export default function Login() {
                         variant="soft"
                         disabled={busy}
                         onClick={() => void tryDemo(d.email)}
-                        className="h-11 w-full rounded-full font-brand font-extrabold"
+                        className="h-11 w-full rounded-full font-semibold"
                       >
                         Demo vet · {d.clinic}
                       </Button>
@@ -301,12 +297,12 @@ export default function Login() {
                 <i key={i} style={{ height: h, animationDelay: `${-i * 0.2}s` }} />
               ))}
             </span>
-            <span className="font-brand text-[13px] font-extrabold">Recording · اردو</span>
+            <span className="text-[13px] font-semibold">Recording · اردو</span>
           </div>
 
           <div className="login-bob login-bob-slow absolute top-[38%] right-8 rounded-[18px] bg-[#FFF9F2] px-4 py-3 shadow-[0_18px_30px_-16px_rgba(73,55,45,.45)]">
             <p className="text-[11px] font-bold tracking-[.06em] text-[#6B5A4E] uppercase">SOAP · Bella, 3 yrs</p>
-            <p className="mt-2 flex items-center gap-2 font-brand text-[13px] font-extrabold">
+            <p className="mt-2 flex items-center gap-2 text-[13px] font-semibold">
               <span className="rounded-full bg-[#F3E8DA] px-2.5 py-1.5">AI draft</span>
               <ArrowRight className="size-4 text-[#A65A3C]" />
               <span className="inline-flex items-center gap-1 rounded-full bg-[#536B55] px-2.5 py-1.5 text-white">
@@ -317,12 +313,12 @@ export default function Login() {
           </div>
 
           <div className="absolute inset-x-8 bottom-8 rounded-[24px] bg-[#FFF9F2] p-6 shadow-[0_30px_50px_-30px_rgba(42,33,28,.55)]">
-            <p className="font-kicker text-[17px] text-[#536B55] italic">our safety promise</p>
-            <p className="mt-1 font-brand text-[28px] leading-[1.1] font-extrabold tracking-[-.01em] text-[#49372D]">
+            <p className="font-serif text-lg text-[#536B55] italic">our safety promise</p>
+            <p className="mt-1 font-serif text-[30px] leading-[1.1] font-bold tracking-[-.01em] text-[#49372D]">
               AI drafts. The veterinarian decides.
             </p>
             <p className="mt-3 flex items-center gap-2.5 text-sm text-[#6B5A4E]">
-              <span className="grid size-8 flex-none place-items-center rounded-full bg-[#536B55] font-brand text-[11px] font-extrabold text-white">DS</span>
+              <span className="grid size-8 flex-none place-items-center rounded-full bg-[#536B55] text-[11px] font-bold text-white">DS</span>
               Every note stays a draft until the doctor on duty confirms it.
             </p>
           </div>

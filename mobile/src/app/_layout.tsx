@@ -1,12 +1,19 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
-import type { ComponentProps, ReactNode } from 'react';
+import * as SplashScreen from 'expo-splash-screen';
+import { useEffect, type ComponentProps, type ReactNode } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ColorValue } from 'react-native';
+import { FontsProvider, useBrandFonts, useFontsReady } from '../components/BrandText';
 import { DialogHost, ToastProvider } from '../feedback';
 import { ProfileProvider } from '../profile';
 import { DataProvider } from '../store';
 import { ThemeProvider, useTheme } from '../theme';
+import { brandFontOverride } from '../typography';
+
+// Keep the splash screen up while the brand fonts load (no-op on web).
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -46,6 +53,10 @@ const hiddenTab = { tabBarButton: () => null, tabBarItemStyle: { display: 'none'
 
 function AppTabs() {
   const { colors } = useTheme();
+  const tabLabelFont = brandFontOverride({ fontWeight: '700', fontSize: 11 }, null, useFontsReady()) ?? { fontWeight: '700' as const };
+  // Room for icon + label above the phone's home indicator, so labels are never cut off.
+  const insets = useSafeAreaInsets();
+  const bottom = Math.max(insets.bottom, 8);
   return (
     <Tabs
       backBehavior="history"
@@ -53,8 +64,10 @@ function AppTabs() {
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.tan,
-        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.line },
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '700' },
+        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.line, height: 64 + bottom, paddingTop: 4, paddingBottom: bottom },
+        // The label never shrinks: a squeezed label box cut the words off at the bottom.
+        tabBarLabelStyle: { fontSize: 11, lineHeight: 15, marginTop: 2, flexShrink: 0, ...tabLabelFont },
+        tabBarAllowFontScaling: false,
         sceneStyle: { backgroundColor: colors.bg },
       }}
     >
@@ -71,18 +84,26 @@ function AppTabs() {
 }
 
 export default function RootLayout() {
+  const fonts = useBrandFonts();
+  useEffect(() => {
+    if (fonts.settled) SplashScreen.hideAsync().catch(() => {});
+  }, [fonts.settled]);
+  if (!fonts.settled) return null; // at most a few seconds: after that the app starts with system fonts
+
   return (
-    <ThemeProvider>
-      <ToastProvider>
-        <ProfileProvider>
-          <DataProvider>
-            <Frame>
-              <AppTabs />
-            </Frame>
-            <DialogHost />
-          </DataProvider>
-        </ProfileProvider>
-      </ToastProvider>
-    </ThemeProvider>
+    <FontsProvider ready={fonts.ready}>
+      <ThemeProvider>
+        <ToastProvider>
+          <ProfileProvider>
+            <DataProvider>
+              <Frame>
+                <AppTabs />
+              </Frame>
+              <DialogHost />
+            </DataProvider>
+          </ProfileProvider>
+        </ToastProvider>
+      </ThemeProvider>
+    </FontsProvider>
   );
 }

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './BrandText';
 import type { Pet } from '../store';
 import { validateOwnerContact, type OwnerContactErrors, type OwnerContactInput } from '../visitDetails';
 import { demoLoginEnabled, sendEmailCode, signInAsDemoOwner, signInWithPassword, signOut, signUpWithPassword, verifyEmailCode } from '../supabase';
@@ -11,6 +12,9 @@ import { Palette, useStyles, useTheme } from '../theme';
 // =====================================================================
 
 type Mode = 'password' | 'code';
+
+/** The Pawfolio bookplate mark (built by scripts/build-brand-assets.mjs). */
+const BRAND_MARK = require('../../assets/images/brand-mark.png');
 
 export function SignInScreen() {
   const styles = useStyles(makeStyles);
@@ -59,7 +63,7 @@ export function SignInScreen() {
 
   return (
     <Wrap>
-      <Text style={styles.logo}>🐾</Text>
+      <Image source={BRAND_MARK} style={styles.logo} accessible={false} />
       <Text style={styles.title}>Pawfolio</Text>
       <Text style={styles.sub}>Your pet's health records, medicines and visits, kept in step with your clinic.</Text>
 
@@ -167,7 +171,7 @@ export function WelcomeScreen({
 
   return (
     <Wrap>
-      <Text style={styles.logo}>🐾</Text>
+      <Image source={BRAND_MARK} style={styles.logo} accessible={false} />
       <Text style={styles.title}>Welcome to Pawfolio</Text>
       <Text style={styles.sub}>Add your pet to get started. Everything is saved to your account, so you and your clinic see the same record.</Text>
 
@@ -231,7 +235,7 @@ export function ContactScreen({
 
   return (
     <Wrap>
-      <Text style={styles.logo}>🐾</Text>
+      <Image source={BRAND_MARK} style={styles.logo} accessible={false} />
       <Text style={styles.title}>Your contact details</Text>
       <Text style={styles.sub}>Your clinic sees these on your pets' records, so they can reach you about visits and results.</Text>
       <Input label="Full name" value={name} onChangeText={setName} placeholder="e.g. Ayesha Khan" autoCapitalize="words" error={errors.name} />
@@ -324,7 +328,7 @@ const makeStyles = (c: Palette) =>
     outer: { flex: 1, backgroundColor: c.bg },
     scroll: { flexGrow: 1, justifyContent: 'center', padding: 20 },
     card: { width: '100%', maxWidth: 440, alignSelf: 'center', backgroundColor: c.card, borderRadius: 22, padding: 22, gap: 12, borderWidth: 1, borderColor: c.line },
-    logo: { fontSize: 40, textAlign: 'center' },
+    logo: { width: 72, height: 72, alignSelf: 'center', transform: [{ rotate: '-3deg' }] },
     title: { fontSize: 24, fontWeight: '800', color: c.text, textAlign: 'center' },
     sub: { fontSize: 14, color: c.muted, textAlign: 'center', lineHeight: 20 },
     section: { fontSize: 16, fontWeight: '800', color: c.text, marginTop: 4 },

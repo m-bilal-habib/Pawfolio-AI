@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './BrandText';
 import { showAlert, useToast } from '../feedback';
 import { getPhoto } from '../media';
 import { shadow } from '../pawfolio';
