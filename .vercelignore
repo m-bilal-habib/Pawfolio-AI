@@ -17,3 +17,4 @@ ml-training
 supabase/.temp
 *.db
 *.log
+.claude

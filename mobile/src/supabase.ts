@@ -66,16 +66,14 @@ export async function signInWithPassword(email: string, password: string) {
   if (error) throw plain(error, 'Could not sign in.');
 }
 
-/** Creates the account. Returns false when the project asks the person to confirm their email first. */
-export async function signUpWithPassword(email: string, password: string): Promise<boolean> {
-  const { data, error } = await need().auth.signUp({ email: email.trim(), password });
-  if (error) throw plain(error, 'Could not create the account.');
-  return Boolean(data.session);
-}
-
-/** Emails a one-time code (and a link). New emails get an account. */
+/**
+ * Emails a one-time code (and a link). New emails get an account. On the web the link opens the website's
+ * /owner-login page, which stores the session where this app reads it and then opens /owner (this client ignores
+ * sessions in the address). In the phone app the owner types the code.
+ */
 export async function sendEmailCode(email: string) {
-  const { error } = await need().auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true } });
+  const emailRedirectTo = Platform.OS === 'web' && typeof window !== 'undefined' ? `${window.location.origin}/owner-login` : undefined;
+  const { error } = await need().auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true, emailRedirectTo } });
   if (error) throw plain(error, 'Could not send the code.');
 }
 

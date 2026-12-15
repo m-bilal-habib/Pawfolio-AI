@@ -128,7 +128,7 @@ describe("friendlyAuthError", () => {
     expect(friendlyAuthError({ message: "Invalid login credentials", status: 400 })).toMatch(/don't match/);
   });
   it("explains an unconfirmed email", () => {
-    expect(friendlyAuthError({ message: "Email not confirmed", status: 400 })).toMatch(/confirm your email/);
+    expect(friendlyAuthError({ message: "Email not confirmed", status: 400 })).toMatch(/isn.t verified yet.*Sign up/);
   });
   it.each([
     { message: "Request rate limit reached", status: 429 },
@@ -189,8 +189,6 @@ describe("sign-in emails, codes and new passwords", () => {
     expect(checkNewPassword("a".repeat(73), "a".repeat(73))).toMatch(/under 72/);
     expect(checkNewPassword("longpassword", "longpasswordx")).toMatch(/don't match/);
     expect(checkNewPassword("longpassword", "longpassword")).toBeNull();
-    expect(validateLogin({ mode: "signup", email: "a@b.pk", password: "longpassword", confirm: "x" })?.field).toBe("password");
-    expect(validateLogin({ mode: "signup", email: "a@b.pk", password: "longpassword", confirm: "longpassword" })).toBeNull();
   });
 
   it("recognises the hourly email limit", () => {
@@ -206,9 +204,8 @@ describe("sign-in emails, codes and new passwords", () => {
     expect(waitSeconds({ message: "nope" })).toBeNull();
     expect(friendlyAuthError(err)).toMatch(/another in 42 seconds/);
   });
-  it("explains wrong codes, existing accounts and weak passwords", () => {
+  it("explains wrong codes and weak passwords", () => {
     expect(friendlyAuthError({ message: "Token has expired or is invalid", status: 403 })).toMatch(/wrong or has expired/);
-    expect(friendlyAuthError({ message: "User already registered", status: 422 })).toMatch(/already has an account/);
     expect(friendlyAuthError({ message: "Password should be at least 6 characters.", status: 422 })).toMatch(/stronger password/);
   });
 

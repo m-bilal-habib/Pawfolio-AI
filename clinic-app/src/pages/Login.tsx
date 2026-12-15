@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Check, Clock, Hash, KeyRound, Mail, Mic, PawPrint, ShieldCheck, UserPlus, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Clock, Hash, KeyRound, Mail, Mic, PawPrint, ShieldCheck, Users } from "lucide-react";
 import { BrandLockup } from "@/components/BrandMark";
 import { useAuth } from "@/app/auth";
 import { Button } from "@/components/kit";
@@ -15,7 +15,6 @@ import {
   cooldownLeft,
   friendlyAuthError,
   isEmailLimit,
-  MIN_PASSWORD,
   normalizeCode,
   normalizeEmail,
   safeRedirect,
@@ -23,7 +22,7 @@ import {
   validateLogin,
   waitSeconds,
   withTimeout,
-  type LoginMode,
+  type LoginTab,
 } from "@/lib/login";
 import { CONFIG_HELP, getSupabase, supabaseMisconfigured } from "@/lib/supabase";
 
@@ -35,19 +34,28 @@ const inputClass =
   "placeholder:text-muted-foreground/70 focus:border-sage-deep focus:ring-4 focus:ring-sage-soft/40 aria-[invalid=true]:border-destructive";
 const primaryButton = "h-12 w-full rounded-full text-[15px] font-semibold shadow-[inset_0_-3px_0_rgba(0,0,0,.25)]";
 
-/** Clinic sign-in at /clinic/login: an email link (also how a new clinic starts) or a password. */
+/**
+ * Clinic sign-in at /clinic/login, two choices:
+ *  - Log in: email and password (no email needed, so the hourly email limit never blocks it), with a fallback to an
+ *    emailed code for accounts that have no password yet;
+ *  - Sign up: an emailed code (or link) verifies the address and creates the account; clinic setup opens next.
+ */
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
   const { enabled, session, loading } = useAuth();
   const dest = safeRedirect((location.state as { from?: unknown } | null)?.from);
-  const [mode, setMode] = useState<LoginMode>("link");
+  const [tab, setTab] = useState<LoginTab>("login");
+  /** Log in with an emailed code instead of a password (an account that never set one). */
+  const [loginByCode, setLoginByCode] = useState(false);
+  const mode = tab === "signup" || loginByCode ? "link" : "password";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
   const [sentTo, setSentTo] = useState("");
-  /** What the email that was sent confirms: a sign-in, or a new account. */
-  const [sentKind, setSentKind] = useState<"email" | "signup">("email");
+  /** Which tab sent the email, for the wording of the code step. */
+  const [sentKind, setSentKind] = useState<LoginTab>("login");
+  /** True when the code step was opened with "Already got a code?" (no email sent just now). */
+  const [codeTyped, setCodeTyped] = useState(false);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   /** The email limit was hit: offer password sign-in in one tap. */
@@ -68,11 +76,24 @@ export default function Login() {
 
   const redirectTo = authRedirectUrl(dest, { siteUrl: env.siteUrl, origin: window.location.origin });
 
-  const switchMode = (next: LoginMode) => {
-    setMode(next);
+  const switchTab = (next: LoginTab, byCode = false) => {
+    setTab(next);
+    setLoginByCode(byCode);
     setError("");
     setEmailLimited(false);
     setInvalid(null);
+  };
+
+  /** "Already got a code?": go straight to the code step for the typed address, without sending another email. */
+  const enterCode = () => {
+    const problem = validateLogin({ mode: "link", email, password: "" });
+    setInvalid(problem?.field ?? null);
+    if (problem) return setError(problem.message);
+    setError("");
+    setEmailLimited(false);
+    setSentKind(tab);
+    setCodeTyped(true);
+    setSentTo(normalizeEmail(email));
   };
 
   /** Shows an auth error; an email limit or "wait N seconds" also starts the countdown so the next click cannot fail again. */
@@ -86,8 +107,8 @@ export default function Login() {
     }
   };
 
-  /** Sends (or re-sends) the sign-in email with its link and code. */
-  const sendEmail = async (address: string, kind: "email" | "signup") => {
+  /** Sends (or re-sends) the email with its code and link. It signs in an existing account or creates a new one. */
+  const sendEmail = async (address: string, kind: LoginTab) => {
     const sb = getSupabase();
     if (!sb) return setError(CONFIG_HELP);
     const left = cooldownLeft(address);
@@ -100,16 +121,12 @@ export default function Login() {
     setError("");
     setEmailLimited(false);
     try {
-      const { error: err } = await withTimeout(
-        kind === "signup"
-          ? sb.auth.resend({ type: "signup", email: address, options: { emailRedirectTo: redirectTo } })
-          : sb.auth.signInWithOtp({ email: address, options: { emailRedirectTo: redirectTo } }),
-        AUTH_TIMEOUT_MS,
-      );
+      const { error: err } = await withTimeout(sb.auth.signInWithOtp({ email: address, options: { emailRedirectTo: redirectTo } }), AUTH_TIMEOUT_MS);
       if (err) throw err;
       startCooldown(address);
       setWait(cooldownLeft(address));
       setSentKind(kind);
+      setCodeTyped(false);
       setSentTo(address);
     } catch (err) {
       showError(err, address);
@@ -129,7 +146,7 @@ export default function Login() {
     setError("");
     try {
       const { error: err } = await withTimeout(
-        sb.auth.verifyOtp({ email: sentTo, token: normalizeCode(code), type: sentKind === "signup" ? "signup" : "email" }),
+        sb.auth.verifyOtp({ email: sentTo, token: normalizeCode(code), type: "email" }),
         AUTH_TIMEOUT_MS,
       );
       if (err) throw err;
@@ -140,12 +157,11 @@ export default function Login() {
     setBusy(false);
   };
 
-  const backToForm = (next?: LoginMode) => {
+  const backToForm = () => {
     setSentTo("");
     setCode("");
     setError("");
     setInvalid(null);
-    if (next) switchMode(next);
   };
 
   const tryDemo = async (demoEmail: string) => {
@@ -166,7 +182,7 @@ export default function Login() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    const problem = validateLogin({ mode, email, password, confirm });
+    const problem = validateLogin({ mode, email, password });
     setInvalid(problem?.field ?? null);
     if (problem) {
       setError(problem.message);
@@ -178,27 +194,14 @@ export default function Login() {
       return;
     }
     const address = normalizeEmail(email);
-    if (mode === "link") return sendEmail(address, "email");
+    if (mode === "link") return sendEmail(address, tab);
     setBusy(true);
     setError("");
     setEmailLimited(false);
     try {
-      if (mode === "password") {
-        const { error: err } = await withTimeout(sb.auth.signInWithPassword({ email: address, password }), AUTH_TIMEOUT_MS);
-        if (err) throw err;
-        return; // signed in: keep the button busy while the app opens
-      }
-      // New account with a password. With email confirmation on, Supabase emails a code/link before the first sign-in.
-      const { data, error: err } = await withTimeout(
-        sb.auth.signUp({ email: address, password, options: { emailRedirectTo: redirectTo } }),
-        AUTH_TIMEOUT_MS,
-      );
+      const { error: err } = await withTimeout(sb.auth.signInWithPassword({ email: address, password }), AUTH_TIMEOUT_MS);
       if (err) throw err;
-      if (data.session) return; // signed in straight away
-      startCooldown(address);
-      setWait(cooldownLeft(address));
-      setSentKind("signup");
-      setSentTo(address);
+      return; // signed in: keep the button busy while the app opens
     } catch (err) {
       showError(err, address);
     }
@@ -231,10 +234,12 @@ export default function Login() {
               </div>
               <p className="font-serif text-xl text-sage-deep italic">clinic portal</p>
               <h1 className="mt-2 font-serif text-[clamp(34px,4.2vw,48px)] leading-[1.06] font-bold tracking-[-.015em] text-balance">
-                Welcome back to your clinic.
+                {tab === "signup" ? "Create your clinic account." : "Welcome back to your clinic."}
               </h1>
               <p className="mt-3 text-[15.5px] leading-relaxed text-muted-foreground">
-                Sign in with your clinic email. New clinic? Use the same email to start: setup takes about 2 minutes.
+                {tab === "signup"
+                  ? "New to Pawfolio? Verify your email to create your clinic account. Setup takes about 2 minutes."
+                  : "Log in with your clinic email and password."}
               </p>
 
               <div className="mt-7 rounded-[26px] border border-[#49372D]/[.07] bg-card p-6 shadow-[inset_0_1px_0_#fff,0_30px_60px_-40px_rgba(73,55,45,.45)] sm:p-7">
@@ -260,9 +265,9 @@ export default function Login() {
                       </span>
                       <h2 className="font-serif text-2xl font-bold">Check your email</h2>
                       <p className="text-sm leading-relaxed text-muted-foreground">
-                        We sent {sentKind === "signup" ? "a confirmation email" : "a sign-in email"} to{" "}
-                        <b className="font-semibold break-all text-foreground">{sentTo}</b>. Open its link on this device, or type the code from
-                        the email below (works on any device).
+                        {codeTyped ? "Type the code from the email we sent to" : sentKind === "signup" ? "We sent a verification code to" : "We sent a sign-in code to"}{" "}
+                        <b className="font-semibold break-all text-foreground">{sentTo}</b>.{" "}
+                        {codeTyped ? "It works on any device." : "Type it below (works on any device), or open the email's link on this device."}
                       </p>
                     </div>
                     <form onSubmit={verify} noValidate className="space-y-3">
@@ -290,7 +295,7 @@ export default function Login() {
                         </p>
                       )}
                       <Button type="submit" loading={busy} className={primaryButton}>
-                        {busy ? "Checking…" : sentKind === "signup" ? "Confirm and open the clinic" : "Sign in with code"}
+                        {busy ? "Checking…" : sentKind === "signup" ? "Verify and create my account" : "Log in with code"}
                         {!busy && <ArrowRight className="size-4" aria-hidden />}
                       </Button>
                     </form>
@@ -314,32 +319,30 @@ export default function Login() {
                   </div>
                 ) : (
                   <form onSubmit={submit} noValidate className="space-y-4">
-                    <div role="group" aria-label="Sign-in method" className="grid grid-cols-3 gap-1 rounded-full bg-secondary p-1">
+                    <div role="group" aria-label="Log in or sign up" className="grid grid-cols-2 gap-1 rounded-full bg-secondary p-1">
                       {(
                         [
-                          ["link", "Email code", Mail],
-                          ["password", "Password", KeyRound],
-                          ["signup", "New account", UserPlus],
+                          ["login", "Log in"],
+                          ["signup", "Sign up"],
                         ] as const
-                      ).map(([key, label, Icon]) => (
+                      ).map(([key, label]) => (
                         <button
                           key={key}
                           type="button"
-                          aria-pressed={mode === key}
-                          onClick={() => switchMode(key)}
+                          aria-pressed={tab === key}
+                          onClick={() => switchTab(key)}
                           className={cn(
-                            "inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full px-1.5 text-[13px] leading-tight font-semibold whitespace-nowrap transition sm:text-sm",
-                            mode === key ? "bg-primary text-primary-foreground shadow-sm" : "text-foreground hover:bg-background/70",
+                            "inline-flex min-h-10 cursor-pointer items-center justify-center rounded-full px-2 text-sm font-semibold whitespace-nowrap transition",
+                            tab === key ? "bg-primary text-primary-foreground shadow-sm" : "text-foreground hover:bg-background/70",
                           )}
                         >
-                          <Icon className="hidden size-4 shrink-0 sm:block" aria-hidden />
                           {label}
                         </button>
                       ))}
                     </div>
 
                     <label className="block space-y-1.5">
-                      <span className="text-sm font-semibold">Email</span>
+                      <span className="text-sm font-semibold">{tab === "signup" ? "Your clinic email" : "Email"}</span>
                       <span className="relative block">
                         <Mail className="pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2 text-muted-foreground" aria-hidden />
                         <input
@@ -356,38 +359,18 @@ export default function Login() {
                         />
                       </span>
                     </label>
-                    {mode !== "link" && (
+                    {mode === "password" && (
                       <label className="block space-y-1.5">
-                        <span className="text-sm font-semibold">{mode === "signup" ? "Choose a password" : "Password"}</span>
+                        <span className="text-sm font-semibold">Password</span>
                         <span className="relative block">
                           <KeyRound className="pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2 text-muted-foreground" aria-hidden />
                           <input
                             name="password"
                             type="password"
-                            autoComplete={mode === "signup" ? "new-password" : "current-password"}
-                            placeholder={mode === "signup" ? `At least ${MIN_PASSWORD} characters` : "Your password"}
+                            autoComplete="current-password"
+                            placeholder="Your password"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
-                            aria-invalid={invalid === "password" || undefined}
-                            aria-describedby={errorId}
-                            className={inputClass}
-                          />
-                        </span>
-                      </label>
-                    )}
-
-                    {mode === "signup" && (
-                      <label className="block space-y-1.5">
-                        <span className="text-sm font-semibold">Type the password again</span>
-                        <span className="relative block">
-                          <KeyRound className="pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2 text-muted-foreground" aria-hidden />
-                          <input
-                            name="confirm"
-                            type="password"
-                            autoComplete="new-password"
-                            placeholder="Same password"
-                            value={confirm}
-                            onChange={(e) => setConfirm(e.target.value)}
                             aria-invalid={invalid === "password" || undefined}
                             aria-describedby={errorId}
                             className={inputClass}
@@ -399,13 +382,13 @@ export default function Login() {
                     {error && (
                       <div id="login-error" role="alert" className="space-y-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
                         <p>{error}</p>
-                        {emailLimited && mode !== "password" && (
+                        {emailLimited && tab === "login" && (
                           <button
                             type="button"
-                            onClick={() => switchMode("password")}
+                            onClick={() => switchTab("login")}
                             className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-card px-4 font-semibold text-foreground shadow-sm hover:bg-secondary"
                           >
-                            <KeyRound className="size-4" aria-hidden /> Sign in with a password instead
+                            <KeyRound className="size-4" aria-hidden /> Log in with a password instead
                           </button>
                         )}
                       </div>
@@ -413,17 +396,43 @@ export default function Login() {
 
                     <Button type="submit" loading={busy} disabled={mode === "link" && wait > 0} className={primaryButton}>
                       {busy
-                        ? mode === "password" ? "Signing in…" : mode === "signup" ? "Creating account…" : "Sending email…"
-                        : mode === "password" ? "Sign in" : mode === "signup" ? "Create clinic account" : wait > 0 ? `Email me a code (${wait} s)` : "Email me a code"}
+                        ? mode === "password" ? "Logging in…" : "Sending code…"
+                        : mode === "password"
+                          ? "Log in"
+                          : tab === "signup"
+                            ? wait > 0 ? `Send verification code (${wait} s)` : "Send verification code"
+                            : wait > 0 ? `Email me a sign-in code (${wait} s)` : "Email me a sign-in code"}
                       {!busy && <ArrowRight className="size-4" aria-hidden />}
                     </Button>
+
+                    <div className="flex flex-col items-center gap-0.5 text-sm">
+                      {tab === "login" && (
+                        <button
+                          type="button"
+                          onClick={() => switchTab("login", !loginByCode)}
+                          className="inline-flex min-h-10 cursor-pointer items-center rounded-full px-3 font-semibold text-sage-deep hover:underline"
+                        >
+                          {loginByCode ? "Use my password instead" : "Don't have a password yet? Log in with an email code"}
+                        </button>
+                      )}
+                      {mode === "link" && (
+                        <button
+                          type="button"
+                          onClick={enterCode}
+                          className="inline-flex min-h-10 cursor-pointer items-center rounded-full px-3 font-semibold text-sage-deep hover:underline"
+                        >
+                          Already got a code? Enter it here
+                        </button>
+                      )}
+                    </div>
+
                     <p className="flex items-start gap-2 text-[13px] leading-snug text-muted-foreground">
                       <Clock className="mt-px size-4 flex-none text-sage-deep" aria-hidden />
-                      {mode === "link"
-                        ? "We email you a code and a link. A new email opens clinic setup, which takes about 2 minutes."
-                        : mode === "signup"
-                          ? "Creates your login. We email one code to confirm the address, then clinic setup opens."
-                          : "Use the password for your account. No password yet? Sign in with an email code, then set one in Settings › Account."}
+                      {tab === "signup"
+                        ? "We email you a verification code. Once it's verified, clinic setup opens; it takes about 2 minutes."
+                        : mode === "link"
+                          ? "We email you a sign-in code. Tip: set a password in Settings › Account to log in without waiting for email."
+                          : "New clinic? Choose Sign up to create your account."}
                     </p>
                   </form>
                 )}

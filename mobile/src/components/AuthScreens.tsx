@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './BrandText';
 import type { Pet } from '../store';
 import { validateOwnerContact, type OwnerContactErrors, type OwnerContactInput } from '../visitDetails';
-import { demoLoginEnabled, sendEmailCode, signInAsDemoOwner, signInWithPassword, signOut, signUpWithPassword, verifyEmailCode } from '../supabase';
+import { demoLoginEnabled, sendEmailCode, signInAsDemoOwner, signInWithPassword, signOut, verifyEmailCode } from '../supabase';
+import { RESEND_COOLDOWN_S, codeProblem, emailProblem, friendlyAuthMessage, isEmailLimit, normalizeCode, waitSeconds } from '../authRules';
 import { Palette, useStyles, useTheme } from '../theme';
 
 // =====================================================================
@@ -11,55 +12,91 @@ import { Palette, useStyles, useTheme } from '../theme';
 //  signed out -> SignInScreen; no contact details yet -> ContactScreen; no pet -> WelcomeScreen. Web and Expo Go.
 // =====================================================================
 
-type Mode = 'password' | 'code';
+type Tab = 'login' | 'signup';
 
 /** The Pawfolio bookplate mark (built by scripts/build-brand-assets.mjs). */
 const BRAND_MARK = require('../../assets/images/brand-mark.png');
 
+/**
+ * Log in: email and password, or an emailed code for owners without a password.
+ * Sign up: an emailed code verifies the address and creates the account (no password needed).
+ */
 export function SignInScreen() {
   const styles = useStyles(makeStyles);
   const { colors } = useTheme();
-  const [mode, setMode] = useState<Mode>('password');
-  const [creating, setCreating] = useState(false);
+  const [tab, setTab] = useState<Tab>('login');
+  const [loginByCode, setLoginByCode] = useState(false);
+  const byCode = tab === 'signup' || loginByCode;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [codeSent, setCodeSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [info, setInfo] = useState('');
+  const [emailLimited, setEmailLimited] = useState(false);
+  const [wait, setWait] = useState(0);
+
+  // Resend countdown, one tick a second.
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
+  const reset = () => {
+    setError('');
+    setEmailLimited(false);
+  };
+  const switchTab = (next: Tab, withCode = false) => {
+    setTab(next);
+    setLoginByCode(withCode);
+    setCodeSent(false);
+    setCode('');
+    reset();
+  };
 
   const run = async (task: () => Promise<void>) => {
-    setError('');
-    setInfo('');
-    if (!email.includes('@')) return setError('Enter a valid email address.');
+    reset();
+    const problem = emailProblem(email);
+    if (problem) return setError(problem);
     setBusy(true);
     try {
       await task();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
+      const message = e instanceof Error ? e.message : '';
+      setError(friendlyAuthMessage(message));
+      if (isEmailLimit(message)) setEmailLimited(true);
+      const secs = waitSeconds(message);
+      if (secs !== null) setWait(secs);
     } finally {
       setBusy(false);
     }
   };
 
-  const submitPassword = () =>
+  const logIn = () =>
     run(async () => {
-      if (password.length < 6) throw new Error('Passwords are at least 6 characters.');
-      if (!creating) return signInWithPassword(email, password);
-      const signedIn = await signUpWithPassword(email, password);
-      if (!signedIn) setInfo('Account created. Check your email to confirm it, then sign in here.');
+      if (!password) throw new Error('Enter your password.');
+      await signInWithPassword(email, password);
     });
-  const submitCode = () =>
+  const sendCode = () =>
     run(async () => {
-      if (!codeSent) {
-        await sendEmailCode(email);
-        setCodeSent(true);
-        setInfo(`We emailed a code to ${email.trim()}.`);
-      } else {
-        await verifyEmailCode(email, code);
-      }
+      if (wait > 0) throw new Error(`An email was sent a moment ago. You can ask for another in ${wait} seconds; meanwhile, use the code from that email.`);
+      await sendEmailCode(email);
+      setCodeSent(true);
+      setWait(RESEND_COOLDOWN_S);
     });
+  const verify = () =>
+    run(async () => {
+      const problem = codeProblem(code);
+      if (problem) throw new Error(problem);
+      await verifyEmailCode(email, normalizeCode(code));
+    });
+  const enterCode = () => {
+    reset();
+    const problem = emailProblem(email);
+    if (problem) return setError(problem);
+    setCodeSent(true);
+  };
 
   return (
     <Wrap>
@@ -67,38 +104,70 @@ export function SignInScreen() {
       <Text style={styles.title}>Pawfolio</Text>
       <Text style={styles.sub}>Your pet's health records, medicines and visits, kept in step with your clinic.</Text>
 
-      <View style={styles.tabs}>
-        {(['password', 'code'] as Mode[]).map((m) => (
-          <Pressable key={m} onPress={() => { setMode(m); setError(''); setInfo(''); }} style={[styles.tab, mode === m && styles.tabOn]}>
-            <Text style={[styles.tabText, mode === m && styles.tabTextOn]}>{m === 'password' ? 'Password' : 'Email code'}</Text>
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {(
+          [
+            ['login', 'Log in'],
+            ['signup', 'Sign up'],
+          ] as const
+        ).map(([key, label]) => (
+          <Pressable
+            key={key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === key }}
+            onPress={() => switchTab(key)}
+            style={[styles.tab, tab === key && styles.tabOn]}
+          >
+            <Text style={[styles.tabText, tab === key && styles.tabTextOn]}>{label}</Text>
           </Pressable>
         ))}
       </View>
 
-      <Input label="Email" value={email} onChangeText={setEmail} placeholder="you@example.com" keyboardType="email-address" />
+      {tab === 'signup' && !codeSent && <Text style={styles.sub}>New to Pawfolio? Verify your email to create your account.</Text>}
 
-      {mode === 'password' ? (
+      {codeSent ? (
         <>
-          <Input label="Password" value={password} onChangeText={setPassword} placeholder="At least 6 characters" secure onSubmit={submitPassword} />
-          <Button label={creating ? 'Create account' : 'Sign in'} onPress={submitPassword} busy={busy} />
-          <Pressable onPress={() => { setCreating((c) => !c); setError(''); setInfo(''); }}>
-            <Text style={styles.link}>{creating ? 'I already have an account' : 'New to Pawfolio? Create an account'}</Text>
+          <Text style={[styles.note, { color: colors.sageDark }]}>
+            {tab === 'signup' ? 'We sent a verification code' : 'We sent a sign-in code'} to {email.trim()}. {Platform.OS === 'web' ? "Type it below, or open the email's link on this device." : 'Type it below.'}
+          </Text>
+          <Input label="Code from the email" value={code} onChangeText={setCode} placeholder="e.g. 12345678" keyboardType="number-pad" onSubmit={verify} />
+          <Button label={tab === 'signup' ? 'Verify and create my account' : 'Log in with code'} onPress={verify} busy={busy} />
+          <Pressable onPress={sendCode} disabled={busy || wait > 0} accessibilityRole="button">
+            <Text style={[styles.link, wait > 0 && { color: colors.muted }]}>{wait > 0 ? `Send again in ${wait} s` : 'Send the email again'}</Text>
+          </Pressable>
+          <Pressable onPress={() => { setCodeSent(false); setCode(''); reset(); }} accessibilityRole="button">
+            <Text style={styles.link}>Use a different email</Text>
           </Pressable>
         </>
       ) : (
         <>
-          {codeSent && <Input label="Code from the email" value={code} onChangeText={setCode} placeholder="Code from the email" keyboardType="number-pad" onSubmit={submitCode} />}
-          <Button label={codeSent ? 'Verify code' : 'Email me a code'} onPress={submitCode} busy={busy} disabled={codeSent && code.trim().length < 6} />
-          {codeSent && (
-            <Pressable onPress={() => { setCodeSent(false); setCode(''); setInfo(''); }}>
-              <Text style={styles.link}>Use a different email</Text>
+          <Input label="Email" value={email} onChangeText={setEmail} placeholder="you@example.com" keyboardType="email-address" onSubmit={byCode ? sendCode : undefined} />
+          {!byCode && <Input label="Password" value={password} onChangeText={setPassword} placeholder="Your password" secure onSubmit={logIn} />}
+          <Button
+            label={!byCode ? 'Log in' : `${tab === 'signup' ? 'Send verification code' : 'Email me a sign-in code'}${wait > 0 ? ` (${wait} s)` : ''}`}
+            onPress={byCode ? sendCode : logIn}
+            busy={busy}
+            disabled={byCode && wait > 0}
+          />
+          {tab === 'login' && (
+            <Pressable onPress={() => switchTab('login', !loginByCode)} accessibilityRole="button">
+              <Text style={styles.link}>{loginByCode ? 'Use my password instead' : "Don't have a password yet? Log in with an email code"}</Text>
+            </Pressable>
+          )}
+          {byCode && (
+            <Pressable onPress={enterCode} accessibilityRole="button">
+              <Text style={styles.link}>Already got a code? Enter it here</Text>
             </Pressable>
           )}
         </>
       )}
 
-      {!!info && <Text style={[styles.note, { color: colors.sageDark }]}>{info}</Text>}
-      {!!error && <Text style={[styles.note, { color: colors.terracottaDark }]}>{error}</Text>}
+      {!!error && <Text style={[styles.note, { color: colors.terracottaDark }]} accessibilityRole="alert">{error}</Text>}
+      {emailLimited && !codeSent && (
+        <Pressable onPress={() => switchTab('login')} accessibilityRole="button">
+          <Text style={styles.link}>Log in with a password instead</Text>
+        </Pressable>
+      )}
 
       {demoLoginEnabled && (
         <>

@@ -10,6 +10,7 @@ import { formatDay } from "@/lib/dates";
 import { petIdentityLine } from "@/shared/profile";
 import { env } from "@/lib/env";
 import { getSupabase } from "@/lib/supabase";
+import { excerpt } from "@/lib/utils";
 import type { Provenance } from "@/shared/schemas";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -94,11 +95,11 @@ export default function PublicView() {
             <h2 className="text-sm font-semibold">Records</h2>
             {data.entries.map((e: any) => (
               <Card key={e.id} className="space-y-1">
-                <div className="flex justify-between gap-2">
-                  <span className="font-medium">{e.title}</span>
-                  <span className="text-xs text-muted-foreground">{formatDay(e.occurred_on)}</span>
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 font-medium break-words">{e.title}</span>
+                  <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">{formatDay(e.occurred_on)}</span>
                 </div>
-                {e.detail && <p className="text-sm text-muted-foreground">{e.detail}</p>}
+                {e.detail && <p className="text-sm text-muted-foreground">{excerpt(e.detail)}</p>}
                 <ProvenanceBadge value={e.provenance as Provenance} />
               </Card>
             ))}
