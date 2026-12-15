@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { Menu, ShieldCheck, X } from "lucide-react";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Bookplate, BrandMark } from "../brand/Logo";
 import { FOOTER, NAV_LINKS, PORTALS } from "./content";
 
-/** Filled paw print used as a brand mark and decoration. */
+/** Filled paw print used as decoration (the logo itself is BrandMark). */
 export function PawMark({ className = "", style }: { className?: string; style?: CSSProperties }) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className} style={style}>
@@ -40,7 +41,7 @@ export function PortalLink({
   );
 }
 
-const BTN_BASE = "lp-btn inline-flex items-center justify-center gap-2 rounded-full text-center font-display font-extrabold leading-tight";
+const BTN_BASE = "lp-btn inline-flex items-center justify-center gap-2 rounded-full text-center font-display font-semibold leading-tight";
 const BTN_SIZE = { sm: "min-h-11 px-[18px] text-sm", md: "min-h-12 px-6 text-[15px]", lg: "min-h-[52px] px-6 text-base" } as const;
 const BTN_TONE = {
   dark: "bg-lp-cocoa text-lp-cream shadow-[inset_0_-3px_0_rgba(0,0,0,.28)]",
@@ -56,12 +57,11 @@ export function btn(tone: keyof typeof BTN_TONE, size: keyof typeof BTN_SIZE = "
 
 function Brand({ dark = false }: { dark?: boolean }) {
   return (
-    <a href="#top" aria-label="Pawfolio AI home" className="flex min-h-11 items-center gap-2.5">
-      <span className="grid size-[38px] place-items-center rounded-xl bg-lp-moss text-lp-butter shadow-[inset_0_-3px_0_rgba(0,0,0,.18)]">
-        <PawMark className="size-[22px]" />
-      </span>
-      <span className={`font-display text-[21px] font-black tracking-tight ${dark ? "text-lp-cream" : "text-lp-cocoa"}`}>
-        Pawfolio<span className={dark ? "text-[#E8A88C]" : "text-lp-terra-ink"}> AI</span>
+    <a href="#top" aria-label="Pawfolio AI home" className="group flex min-h-11 items-center gap-2.5">
+      <BrandMark className="size-10 -rotate-3 transition-transform duration-300 group-hover:rotate-0" />
+      <span className={`font-serif text-[25px] leading-none font-bold tracking-[-.01em] ${dark ? "text-lp-cream" : "text-lp-cocoa"}`}>
+        Pawfolio
+        <span className={`ml-1.5 align-[.32em] font-sans text-[11px] font-bold tracking-[.14em] ${dark ? "text-[#E8A88C]" : "text-lp-terra-ink"}`}>AI</span>
       </span>
     </a>
   );
@@ -119,7 +119,7 @@ export function SiteHeader() {
               key={l.href}
               href={l.href}
               onClick={close}
-              className="flex min-h-[50px] items-center border-b border-lp-cocoa/[.08] px-1.5 font-display text-[17px] font-extrabold text-lp-cocoa"
+              className="flex min-h-[50px] items-center border-b border-lp-cocoa/[.08] px-1.5 font-display text-[17px] font-semibold text-lp-cocoa"
             >
               {l.label}
             </a>
@@ -149,13 +149,16 @@ export function SiteFooter() {
       </svg>
       <div className="lp-wrap pt-[clamp(32px,4vw,52px)]">
         <div className="flex flex-wrap gap-x-14 gap-y-9">
-          <div className="min-w-0 flex-[2_1_300px]">
-            <Brand dark />
-            <p className="mt-3.5 max-w-[380px] text-[14.5px] leading-relaxed text-[#CDBFB2]">{FOOTER.blurb}</p>
+          <div className="flex min-w-0 flex-[2_1_300px] items-start gap-5">
+            <Bookplate className="mt-1 hidden w-[76px] flex-none rotate-[-5deg] drop-shadow-[0_10px_14px_rgba(0,0,0,.35)] sm:block" />
+            <div>
+              <Brand dark />
+              <p className="mt-3.5 max-w-[380px] text-[14.5px] leading-relaxed text-[#CDBFB2]">{FOOTER.blurb}</p>
+            </div>
           </div>
           <FooterNav title="Explore" links={NAV_LINKS.map((l) => ({ label: l.label, href: l.href }))} />
           <nav aria-label="Portals" className="flex-[1_1_170px]">
-            <h3 className="font-display text-[13px] font-extrabold tracking-[.1em] text-[#E8A88C] uppercase">Portals</h3>
+            <h3 className="font-display text-[13px] font-semibold tracking-[.1em] text-[#E8A88C] uppercase">Portals</h3>
             <ul className="mt-2.5 flex flex-col text-[14.5px]">
               <li>
                 <PortalLink to="clinic" className="inline-flex min-h-10 items-center text-lp-beige hover:text-[#F8DFA0]">
@@ -184,7 +187,7 @@ export function SiteFooter() {
           <span>{FOOTER.credit}</span>
         </div>
         <div aria-hidden="true" className="mt-[clamp(16px,2vw,28px)] overflow-hidden">
-          <p className="-mb-[.18em] text-center font-display text-[length:clamp(64px,15vw,216px)] leading-[.8] font-black tracking-[-.05em] whitespace-nowrap text-[#35291F]">
+          <p className="-mb-[.18em] text-center font-serif text-[length:clamp(64px,15vw,216px)] leading-[.8] font-semibold italic tracking-[-.03em] whitespace-nowrap text-[#35291F]">
             Pawfolio
           </p>
         </div>
@@ -196,7 +199,7 @@ export function SiteFooter() {
 function FooterNav({ title, links }: { title: string; links: { label: string; href: string }[] }) {
   return (
     <nav aria-label={title} className="flex-[1_1_150px]">
-      <h3 className="font-display text-[13px] font-extrabold tracking-[.1em] text-[#E8A88C] uppercase">{title}</h3>
+      <h3 className="font-display text-[13px] font-semibold tracking-[.1em] text-[#E8A88C] uppercase">{title}</h3>
       <ul className="mt-2.5 flex flex-col text-[14.5px]">
         {links.map((l) => (
           <li key={l.href}>

@@ -27,10 +27,10 @@ export function Hero() {
           </p>
           <h1
             id="lp-hero-h"
-            className="mt-3.5 font-display text-[length:clamp(40px,5.2vw,66px)] leading-[1.02] font-black tracking-[-.025em] text-balance text-lp-cocoa"
+            className="mt-3.5 font-serif text-[length:clamp(42px,5.4vw,70px)] leading-[1.02] font-bold tracking-[-.02em] text-balance text-lp-cocoa"
           >
             {HERO.titleLead}{" "}
-            <span className="relative whitespace-nowrap">
+            <span className="relative whitespace-nowrap font-semibold italic">
               {HERO.titleEmphasis}
               <svg
                 aria-hidden="true"
@@ -94,7 +94,7 @@ export function Hero() {
             <div className="lp-bob -rotate-[4deg]">
               <div className={`${floatCard} px-3.5 py-3`}>
                 <p className="text-[11px] leading-tight font-bold tracking-[.06em] text-lp-cocoa-soft uppercase">SOAP · Bella, 3 yrs</p>
-                <p className="mt-[9px] flex items-center gap-[7px] font-display text-[13px] leading-none font-extrabold text-lp-cocoa">
+                <p className="mt-[9px] flex items-center gap-[7px] font-display text-[13px] leading-none font-semibold text-lp-cocoa">
                   <span className="rounded-full bg-lp-beige px-2.5 py-[7px]">AI draft</span>
                   <ArrowRight className="size-4 text-lp-terra-ink" aria-hidden />
                   <span className="inline-flex items-center gap-[5px] rounded-full bg-lp-moss px-2.5 py-[7px] text-lp-cream">
@@ -113,7 +113,7 @@ export function Hero() {
                   <Pill className="size-5" aria-hidden />
                 </span>
                 <span>
-                  <b className="block font-display text-sm leading-tight font-extrabold text-lp-cocoa">Amoxicillin · 1 ml · 2×/day</b>
+                  <b className="block font-display text-sm leading-tight font-semibold text-lp-cocoa">Amoxicillin · 1 ml · 2×/day</b>
                   <span className="mt-[3px] flex items-center gap-[5px] text-[12.5px] font-medium text-lp-cocoa-soft">
                     <Clock className="size-[13px]" aria-hidden />
                     Next dose 8:00 AM
@@ -126,9 +126,9 @@ export function Hero() {
           <div className="lp-par lp-d2 absolute right-0 bottom-[13%] z-[3] md:bottom-[15%]">
             <div className="lp-bob -rotate-2 [animation-delay:-1.5s]">
               <div className={`${floatCard} flex items-center gap-2.5 py-2.5 pr-4 pl-2.5`}>
-                <span className="grid size-[38px] flex-none place-items-center rounded-full bg-lp-moss font-display text-[13px] font-black text-lp-cream">DS</span>
+                <span className="grid size-[38px] flex-none place-items-center rounded-full bg-lp-moss font-display text-[13px] font-bold text-lp-cream">DS</span>
                 <span>
-                  <b className="block font-display text-sm leading-tight font-extrabold text-lp-cocoa">Examined by Dr. Salim</b>
+                  <b className="block font-display text-sm leading-tight font-semibold text-lp-cocoa">Examined by Dr. Salim</b>
                   <span className="mt-0.5 flex items-center gap-[5px] text-[12.5px] font-medium text-lp-cocoa-soft">
                     Today, 10:40 AM · Verified
                     <Check className="size-[13px] stroke-[3] text-lp-moss" aria-hidden />
@@ -145,7 +145,7 @@ export function Hero() {
                   <Mic className="size-4" aria-hidden />
                 </span>
                 <Waveform heights={[9, 19, 13, 22, 11, 17]} className="h-[22px] text-[#F8DFA0]" />
-                <span className="font-display text-[12.5px] font-extrabold">Recording · اردو</span>
+                <span className="font-display text-[12.5px] font-semibold">Recording · اردو</span>
               </div>
             </div>
           </div>
@@ -184,7 +184,7 @@ export function Facts() {
               key={f.label}
               className={`lp-rv lp-s${i} flex flex-col items-start gap-1.5 rounded-[22px] border border-lp-cocoa/[.07] bg-lp-cream p-4 sm:flex-row sm:items-center sm:gap-4 sm:px-[22px] sm:py-5`}
             >
-              <b className={`flex-none font-display text-[42px] leading-none font-black tracking-[-.03em] ${f.value === "0" ? "text-lp-terra-ink" : "text-lp-cocoa"}`}>
+              <b className={`flex-none font-serif text-[46px] leading-none font-bold tracking-[-.02em] ${f.value === "0" ? "text-lp-terra-ink" : "text-lp-cocoa"}`}>
                 {f.value}
                 {f.unit && <span className="text-[22px] tracking-normal"> {f.unit}</span>}
               </b>

@@ -7,6 +7,7 @@
     "build": "node scripts/build-owner-app.mjs && node scripts/build-clinic-app.mjs && next build",
     "build:owner": "node scripts/build-owner-app.mjs",
     "build:clinic": "node scripts/build-clinic-app.mjs",
+    "brand:assets": "node scripts/build-brand-assets.mjs",
     "start": "next start",
     "lint": "eslint",
     "dev:all": "node scripts/dev-all.mjs",

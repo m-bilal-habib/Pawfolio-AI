@@ -40,7 +40,7 @@
 
 /* Fonts come from next/font in layout.tsx. */
 @theme inline {
-  --font-lp: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-lp: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
 }
 
 html {
@@ -60,12 +60,12 @@ html {
     padding-inline: clamp(20px, 4vw, 40px);
   }
   .lp-kick {
-    font: italic 500 clamp(18px, 1.6vw, 21px) / 1.25 var(--font-fraunces), Georgia, serif;
+    font: italic 500 clamp(19px, 1.7vw, 22px) / 1.25 var(--font-spectral), Georgia, serif;
     color: #536b55;
   }
   .lp-h2 {
-    font: 900 clamp(32px, 3.8vw, 50px) / 1.06 var(--font-nunito), system-ui, sans-serif;
-    letter-spacing: -0.02em;
+    font: 700 clamp(34px, 4vw, 54px) / 1.06 var(--font-spectral), Georgia, serif;
+    letter-spacing: -0.015em;
     color: #49372d;
     text-wrap: balance;
   }

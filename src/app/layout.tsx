@@ -1,21 +1,18 @@
 import type { Metadata } from "next";
-import { Fraunces, Inter, Nunito } from "next/font/google";
+import { Geist, Spectral } from "next/font/google";
 import "./globals.css";
 
-const inter = Inter({
-  variable: "--font-inter",
+// Type: Spectral (a book serif, matching the ex libris logo) for headings, Geist for everything you read and press.
+// Both are free (SIL Open Font License) and served from this site by next/font.
+const geist = Geist({
+  variable: "--font-geist",
   subsets: ["latin"],
 });
 
-const nunito = Nunito({
-  variable: "--font-nunito",
+const spectral = Spectral({
+  variable: "--font-spectral",
   subsets: ["latin"],
-  weight: ["600", "700", "800", "900"],
-});
-
-const fraunces = Fraunces({
-  variable: "--font-fraunces",
-  subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
   style: ["normal", "italic"],
 });
 
@@ -33,7 +30,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body
-        className={`${inter.variable} ${nunito.variable} ${fraunces.variable} font-sans antialiased`}
+        className={`${geist.variable} ${spectral.variable} font-sans antialiased`}
       >
         {children}
       </body>

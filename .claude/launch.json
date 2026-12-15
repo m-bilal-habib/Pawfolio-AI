@@ -1,0 +1,25 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web-dev",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["next", "dev", "-p", "3123"],
+      "port": 3123
+    },
+    {
+      "name": "clinic-dev",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["clinic-app/node_modules/vite/bin/vite.js", "clinic-app", "--base", "/", "--port", "5199", "--strictPort"],
+      "env": { "VITE_SUPABASE_URL": "https://preview.invalid", "VITE_SUPABASE_ANON_KEY": "preview-placeholder" },
+      "port": 5199
+    },
+    {
+      "name": "owner-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "mobile", "run", "web", "--", "--port", "8099"],
+      "env": { "CI": "1", "BROWSER": "none", "EXPO_PUBLIC_SUPABASE_URL": "https://preview.invalid", "EXPO_PUBLIC_SUPABASE_ANON_KEY": "preview-placeholder" },
+      "port": 8099
+    }
+  ]
+}
