@@ -2,7 +2,7 @@
 // limit on the auth calls and plain-language error messages. Pure functions, unit-tested in login.test.ts.
 
 /** Where a clinic user lands after signing in when no other page was asked for. */
-export const CLINIC_HOME = "/clinic/queue";
+export const CLINIC_HOME = "/clinic/dashboard";
 
 /** An auth request that takes longer than this is treated as failed, so the button never spins forever. */
 export const AUTH_TIMEOUT_MS = 15_000;

@@ -30,8 +30,19 @@ export function useVisitsRealtime(keys: QueryKey[]) {
 // Live connection state, set by useLiveSync. While it is up, changes arrive by Realtime and polling is only a slow
 // safety net; while it is down, screens poll every 30 s.
 let realtimeUp = false;
+const listeners = new Set<() => void>();
 export const setRealtimeUp = (up: boolean) => {
+  if (up === realtimeUp) return;
   realtimeUp = up;
+  listeners.forEach((l) => l());
+};
+/** For useSyncExternalStore: whether the live connection is up right now. */
+export const realtimeStore = {
+  subscribe: (l: () => void) => {
+    listeners.add(l);
+    return () => void listeners.delete(l);
+  },
+  get: () => realtimeUp,
 };
 
 /** react-query refetchInterval for live screens. */

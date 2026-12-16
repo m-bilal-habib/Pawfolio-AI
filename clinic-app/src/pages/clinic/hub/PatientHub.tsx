@@ -5,6 +5,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { AlertTriangle, ArrowLeft, ChevronDown, Info, Mic, MessageCircle, Pencil, Phone, Sparkles } from "lucide-react";
 import { useData } from "@/app/providers";
 import { Button, Card, Pill } from "@/components/kit";
+import { PetAvatar } from "@/components/PetAvatar";
 import { env } from "@/lib/env";
 import { daysUntil, formatDay, localDay } from "@/lib/dates";
 import { toInternational } from "@/lib/phone";
@@ -19,9 +20,9 @@ import { VisitHistory } from "./VisitHistory";
 
 function Tile({ label, value, sub, tone = "neutral" }: { label: string; value: string; sub?: string; tone?: "neutral" | "warn" | "good" }) {
   return (
-    <div className={cn("rounded-xl border bg-card p-3", tone === "warn" && "border-destructive/40")}>
+    <div className={cn("rounded-2xl border bg-card p-4 shadow-card", tone === "warn" && "border-destructive/40")}>
       <div className="text-xs font-medium text-muted-foreground">{label}</div>
-      <div className="mt-1 text-lg font-semibold leading-tight">{value}</div>
+      <div className="mt-1 font-display text-xl leading-tight font-black text-[#1b3b2b]">{value}</div>
       {sub && <div className={cn("mt-0.5 text-xs", tone === "warn" ? "font-medium text-destructive" : "text-muted-foreground")}>{sub}</div>}
     </div>
   );
@@ -71,14 +72,16 @@ export default function PatientHub() {
 
   return (
     <section className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
-      <Link to="/clinic/patients" className="inline-flex items-center gap-1 text-sm text-muted-foreground">
-        <ArrowLeft className="size-4" /> Patients
+      <Link to="/clinic/patients" className="inline-flex items-center gap-1 rounded-lg text-sm font-semibold text-primary hover:underline">
+        <ArrowLeft className="size-4" aria-hidden /> Patients
       </Link>
 
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header className="flex flex-wrap items-start justify-between gap-4 rounded-3xl border bg-gradient-to-br from-[#fffdf8] to-[#eef4ea] p-5 shadow-card">
+        <div className="flex min-w-0 items-start gap-4">
+        <PetAvatar pet={pet} className="size-16 rounded-3xl text-4xl" />
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold">{pet.name}</h1>
+            <h1 className="font-display text-3xl font-black text-[#1b3b2b]">{pet.name}</h1>
             <Pill tone={pet.ownerLinked ? "sage" : "tan"}>{pet.ownerLinked ? "Claimed by owner" : "Clinic-held"}</Pill>
           </div>
           <p className="text-sm text-muted-foreground">{meta.join(" · ") || "Details not recorded yet"}</p>
@@ -100,20 +103,21 @@ export default function PatientHub() {
           )}
           {pet.microchip && <p className="text-xs text-muted-foreground">Microchip {pet.microchip}</p>}
         </div>
+        </div>
         <div className="flex flex-wrap gap-2">
           {pet.ownerPhone && (
-            <a href={`tel:${pet.ownerPhone}`} aria-label="Call owner" className="inline-flex min-h-10 items-center gap-2 rounded-lg border bg-secondary px-3 text-sm font-medium transition hover:brightness-95">
+            <a href={`tel:${pet.ownerPhone}`} aria-label="Call owner" className="inline-flex min-h-10 items-center gap-2 rounded-xl border bg-card px-3 text-sm font-semibold transition hover:bg-secondary">
               <Phone className="size-4" /> Call
             </a>
           )}
           {intl && (
-            <a href={`https://wa.me/${intl}`} target="_blank" rel="noreferrer" aria-label="WhatsApp owner" className="inline-flex min-h-10 items-center gap-2 rounded-lg border bg-secondary px-3 text-sm font-medium transition hover:brightness-95">
+            <a href={`https://wa.me/${intl}`} target="_blank" rel="noreferrer" aria-label="WhatsApp owner" className="inline-flex min-h-10 items-center gap-2 rounded-xl border bg-card px-3 text-sm font-semibold transition hover:bg-secondary">
               <MessageCircle className="size-4" /> WhatsApp
             </a>
           )}
           <PassportButton pet={pet} />
           <Button variant="soft" onClick={() => setEditing(true)}><Pencil className="size-4" /> Edit</Button>
-          <Link to={`/clinic/scribe?pet=${pet.id}`} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:-translate-y-px hover:brightness-110">
+          <Link to={`/clinic/scribe?pet=${pet.id}`} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground transition hover:-translate-y-px hover:brightness-110 motion-reduce:transform-none">
             <Mic className="size-4" /> Start scribe visit
           </Link>
         </div>
@@ -122,7 +126,7 @@ export default function PatientHub() {
       <MissingNudges pet={pet} />
 
       {pet.allergies.length > 0 && (
-        <div role="alert" className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm font-semibold text-destructive">
+        <div role="alert" className="flex items-center gap-2 rounded-2xl border border-destructive/30 bg-pill-rose px-4 py-3 text-sm font-semibold text-pill-rose-ink">
           <AlertTriangle className="size-4 shrink-0" aria-hidden /> Allergies: {pet.allergies.join(", ")}
         </div>
       )}
@@ -130,7 +134,7 @@ export default function PatientHub() {
       {otherAlerts.length > 0 && (
         <ul className="space-y-1.5">
           {otherAlerts.map((a) => (
-            <li key={a.id} className={cn("flex items-start gap-2 rounded-lg px-3 py-2 text-sm", a.level === "warn" ? "bg-warn/30" : "bg-secondary text-muted-foreground")}>
+            <li key={a.id} className={cn("flex items-start gap-2 rounded-lg px-3 py-2 text-sm", a.level === "warn" ? "bg-pill-amber text-pill-amber-ink" : "bg-secondary text-muted-foreground")}>
               {a.level === "warn" ? <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden /> : <Info className="mt-0.5 size-4 shrink-0" aria-hidden />}
               {a.text}
             </li>

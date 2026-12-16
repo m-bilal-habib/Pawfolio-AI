@@ -44,8 +44,8 @@ export function RouteError() {
           >
             <RefreshCw className="size-4" aria-hidden /> Reload Workspace
           </button>
-          <a href="/clinic/queue" className="inline-flex min-h-10 items-center rounded-lg border bg-secondary px-4 text-sm font-medium transition hover:brightness-95">
-            Go to queue
+          <a href="/clinic/dashboard" className="inline-flex min-h-10 items-center rounded-lg border bg-secondary px-4 text-sm font-medium transition hover:brightness-95">
+            Go to dashboard
           </a>
         </div>
       </div>

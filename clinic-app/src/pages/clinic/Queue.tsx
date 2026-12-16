@@ -1,10 +1,11 @@
 import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
+import { CalendarClock, ChevronDown, Inbox, ListOrdered, Search } from "lucide-react";
 import { useData } from "@/app/providers";
-import { Button, Card, fieldClass, Pill } from "@/components/kit";
-import { PawLoader } from "@/components/PawLoader";
+import { useClinic } from "@/app/clinic-context";
+import { Button, Card, EmptyState, ErrorState, fieldClass, PageHeader, Pill, SkeletonList, type Tone } from "@/components/kit";
+import { PetAvatar } from "@/components/PetAvatar";
 import { livePoll, useVisitsRealtime } from "@/hooks/useVisitsRealtime";
 import { formatDay, formatTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
@@ -35,13 +36,32 @@ const toLocalInput = (iso?: string) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
+const statusTone: Partial<Record<VisitStatus, Tone>> = { confirmed: "sage", checked_in: "amber", in_room: "sky" };
+
+/** Queue rows whose pet, owner, phone (3+ digits) or token match the search. */
+export function matchesQueue(row: QueueRow, q: string): boolean {
+  const s = q.trim().toLowerCase();
+  if (!s) return true;
+  const digits = s.replace(/\D/g, "");
+  const { pet, visit } = row;
+  return (
+    pet.name.toLowerCase().includes(s) ||
+    (pet.ownerName ?? "").toLowerCase().includes(s) ||
+    (digits.length >= 3 && (pet.ownerPhone ?? "").replace(/\D/g, "").includes(digits)) ||
+    (visit.token != null && (String(visit.token) === s.replace(/^#/, "")))
+  );
+}
+
 export default function Queue() {
   const data = useData();
+  const clinic = useClinic();
   const qc = useQueryClient();
   const [open, setOpen] = useState<string | null>(null);
-  useVisitsRealtime([["clinic-queue"]]);
+  const [q, setQ] = useState("");
+  useVisitsRealtime([["clinic-queue"], ["clinic-activity"]]);
 
-  const { data: rows = [], isLoading } = useQuery({
+  const activity = useQuery({ queryKey: ["clinic-activity", clinic.clinicId], queryFn: () => data.clinicActivity() });
+  const { data: rows = [], isLoading, isError, refetch } = useQuery({
     queryKey: ["clinic-queue"],
     queryFn: () => data.clinicQueue(),
     refetchInterval: livePoll,
@@ -49,7 +69,10 @@ export default function Queue() {
   const setStatus = useMutation({
     mutationFn: (v: { id: string; status: VisitStatus; confirmedFor?: string }) =>
       data.setVisitStatus(v.id, v.status, { confirmedFor: v.confirmedFor }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["clinic-queue"] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["clinic-queue"] });
+      void qc.invalidateQueries({ queryKey: ["clinic-activity"] });
+    },
   });
   const decide = useMutation({
     mutationFn: (v: { id: string; decline: string } | { id: string; suggest: string; note: string }) =>
@@ -59,69 +82,131 @@ export default function Queue() {
   const failure = (setStatus.error ?? decide.error) as Error | null;
 
   const requests = rows.filter((r) => r.visit.status === "requested");
-  const queue = rows.filter((r) => r.visit.status !== "requested").sort((a, b) => (a.visit.token ?? 0) - (b.visit.token ?? 0));
-
-  if (isLoading) return <PawLoader label="Loading the queue" />;
+  const queue = rows
+    .filter((r) => r.visit.status !== "requested")
+    .sort((a, b) => (a.visit.token ?? 0) - (b.visit.token ?? 0));
+  const shown = queue.filter((r) => matchesQueue(r, q));
+  const seen = activity.data?.seenToday ?? 0;
+  const total = seen + queue.length;
 
   return (
-    <section className="space-y-4 p-6">
+    <section className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
+      <PageHeader title="Queue & Requests" subtitle="Answer booking requests and move today's patients through the clinic." />
       {failure && (
-        <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <p role="alert" className="rounded-2xl border border-destructive/30 bg-pill-rose px-4 py-2.5 text-sm text-pill-rose-ink">
           {failure.message}
         </p>
       )}
-      <div className="grid gap-6 lg:grid-cols-[24rem_1fr]">
-        <div className="space-y-3">
-          <h1 className="text-lg font-semibold">Requests {requests.length > 0 && <Pill tone="warn">{requests.length}</Pill>}</h1>
-          {requests.length === 0 && <Card className="text-sm text-muted-foreground">No new requests.</Card>}
-          {requests.map((row) => (
-            <RequestCard
-              key={row.visit.id}
-              row={row}
-              busy={setStatus.isPending || decide.isPending}
-              onConfirm={(confirmedFor) => setStatus.mutate({ id: row.visit.id, status: "confirmed", confirmedFor })}
-              onDecline={(reason) => decide.mutate({ id: row.visit.id, decline: reason })}
-              onSuggest={(time, note) => decide.mutate({ id: row.visit.id, suggest: time, note })}
-            />
-          ))}
-        </div>
+      {isError ? (
+        <ErrorState message="Could not load the queue." onRetry={() => void refetch()} />
+      ) : (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(20rem,24rem)_minmax(0,1fr)]">
+          <div className="space-y-3">
+            <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[#1b3b2b]">
+              <span className="grid size-8 place-items-center rounded-xl bg-accent text-primary">
+                <Inbox className="size-4" aria-hidden />
+              </span>
+              Incoming requests {requests.length > 0 && <Pill tone="amber">{requests.length}</Pill>}
+            </h2>
+            {isLoading ? (
+              <SkeletonList rows={2} label="Loading requests" />
+            ) : requests.length === 0 ? (
+              <EmptyState icon={<Inbox className="size-5" aria-hidden />} title="No new requests">
+                Booking requests from owners in the Pawfolio app appear here as they arrive.
+              </EmptyState>
+            ) : (
+              requests.map((row) => (
+                <RequestCard
+                  key={row.visit.id}
+                  row={row}
+                  busy={setStatus.isPending || decide.isPending}
+                  onConfirm={(confirmedFor) => setStatus.mutate({ id: row.visit.id, status: "confirmed", confirmedFor })}
+                  onDecline={(reason) => decide.mutate({ id: row.visit.id, decline: reason })}
+                  onSuggest={(time, note) => decide.mutate({ id: row.visit.id, suggest: time, note })}
+                />
+              ))
+            )}
+          </div>
 
-        <div className="space-y-3">
-          <h2 className="text-lg font-semibold">Today's queue</h2>
-          <Card className="overflow-hidden p-0">
-            <table className="w-full text-sm">
-              <thead className="bg-secondary text-left text-xs text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-2.5 font-medium">Token</th>
-                  <th className="px-4 py-2.5 font-medium">Patient</th>
-                  <th className="px-4 py-2.5 font-medium">Time</th>
-                  <th className="px-4 py-2.5 font-medium">Status</th>
-                  <th className="px-4 py-2.5" />
-                </tr>
-              </thead>
-              <tbody>
-                {queue.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">
-                      Queue is empty.
-                    </td>
-                  </tr>
-                )}
-                {queue.map((r) => (
-                  <QueueLine
-                    key={r.visit.id}
-                    row={r}
-                    expanded={open === r.visit.id}
-                    onToggle={() => setOpen(open === r.visit.id ? null : r.visit.id)}
-                    busy={setStatus.isPending}
-                    onStatus={(status) => setStatus.mutate({ id: r.visit.id, status })}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </Card>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[#1b3b2b]">
+                <span className="grid size-8 place-items-center rounded-xl bg-accent text-primary">
+                  <ListOrdered className="size-4" aria-hidden />
+                </span>
+                Today's queue
+              </h2>
+              <label className="relative w-full sm:w-64">
+                <span className="sr-only">Search today's queue</span>
+                <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, phone or token" className={cn(fieldClass, "pl-9")} />
+              </label>
+            </div>
+            <Card className="overflow-hidden p-0">
+              {isLoading ? (
+                <div className="p-4">
+                  <SkeletonList rows={3} label="Loading the queue" />
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[40rem] text-sm">
+                    <thead className="bg-[#f3f7ef] text-left text-xs text-muted-foreground">
+                      <tr>
+                        <th scope="col" className="px-4 py-3 font-semibold">Token</th>
+                        <th scope="col" className="px-4 py-3 font-semibold">Patient</th>
+                        <th scope="col" className="px-4 py-3 font-semibold">Time</th>
+                        <th scope="col" className="px-4 py-3 font-semibold">Status</th>
+                        <th scope="col" className="px-4 py-3"><span className="sr-only">Actions</span></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shown.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
+                            {q ? `No one in today's queue matches "${q}".` : "The queue is empty. Confirmed bookings and walk-ins get a token here."}
+                          </td>
+                        </tr>
+                      )}
+                      {shown.map((r) => (
+                        <QueueLine
+                          key={r.visit.id}
+                          row={r}
+                          expanded={open === r.visit.id}
+                          onToggle={() => setOpen(open === r.visit.id ? null : r.visit.id)}
+                          busy={setStatus.isPending}
+                          onStatus={(status) => setStatus.mutate({ id: r.visit.id, status })}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+            <Card className="flex flex-wrap items-center gap-4 p-4">
+              <span className="grid size-10 place-items-center rounded-xl bg-accent text-primary">
+                <CalendarClock className="size-5" aria-hidden />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-[#1b3b2b]">
+                  Patients seen today{" "}
+                  <span className="text-primary">{activity.data ? `${seen} of ${total}` : "…"}</span>
+                </div>
+                <div
+                  className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-secondary"
+                  role="progressbar"
+                  aria-label="Patients seen today"
+                  aria-valuemin={0}
+                  aria-valuemax={total}
+                  aria-valuenow={seen}
+                >
+                  <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${total ? Math.round((seen / total) * 100) : 0}%` }} />
+                </div>
+              </div>
+              <span className="text-xs text-muted-foreground">{queue.length} still in the queue</span>
+            </Card>
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }
@@ -147,15 +232,16 @@ function RequestCard({
 
   return (
     <Card className="space-y-3">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <div className="font-medium">
+      <div className="flex items-start gap-3">
+        <PetAvatar pet={pet} className="size-11" />
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold">
             {pet.name} <span className="text-sm font-normal text-muted-foreground">{petIdentityLine(pet)}</span>
           </div>
           <div className="text-sm text-muted-foreground">{[pet.ownerName, pet.ownerPhone].filter(Boolean).join(" · ")}</div>
         </div>
         {visit.requestedFor && (
-          <div className="text-right text-xs text-muted-foreground">
+          <div className="shrink-0 rounded-xl bg-secondary px-2.5 py-1.5 text-right text-xs font-medium text-muted-foreground">
             {formatDay(visit.requestedFor.slice(0, 10), { day: "numeric", month: "short" })}
             <br />
             {formatTime(visit.requestedFor)}
@@ -170,7 +256,7 @@ function RequestCard({
         </div>
       )}
       {showDetails && <PreVisitCard visit={visit} pet={pet} message={`Hi, this is about ${pet.name}'s visit request.`} />}
-      <button type="button" onClick={() => setShowDetails((v) => !v)} className="text-xs font-medium text-muted-foreground underline">
+      <button type="button" onClick={() => setShowDetails((v) => !v)} aria-expanded={showDetails} className="text-xs font-semibold text-primary underline">
         {showDetails ? "Hide details" : "Details, vaccines, documents"}
       </button>
 
@@ -245,12 +331,12 @@ function RequestCard({
       {mode === null && (
         <div className="flex flex-wrap gap-2">
           <Button className="flex-1" disabled={busy} onClick={() => setMode("confirm")}>
-            Confirm
+            Accept
           </Button>
           <Button variant="soft" disabled={busy} onClick={() => { setText(""); setSuggestTime(toLocalInput(visit.suggestedFor ?? visit.requestedFor)); setMode("suggest"); }}>
-            Suggest time
+            Suggest another time
           </Button>
-          <Button variant="soft" disabled={busy} onClick={() => { setText(""); setMode("decline"); }}>
+          <Button variant="danger" disabled={busy} onClick={() => { setText(""); setMode("decline"); }}>
             Decline
           </Button>
         </div>
@@ -274,30 +360,38 @@ function QueueLine({
 }) {
   const step = next[visit.status];
   const canNoShow = visit.status === "confirmed" || visit.status === "checked_in";
+  const [completing, setCompleting] = useState(false);
   return (
     <Fragment>
-      <tr className="border-t">
-        <td className="px-4 py-3 text-lg font-semibold text-sage-deep">{visit.token ?? "–"}</td>
+      <tr className="border-t align-middle transition-colors hover:bg-[#fbfaf5]">
         <td className="px-4 py-3">
-          <button type="button" onClick={onToggle} className="flex items-center gap-1.5 text-left font-medium hover:underline" aria-expanded={expanded}>
+          <span className="grid size-9 place-items-center rounded-xl bg-accent font-display text-base font-black text-primary">{visit.token ?? "–"}</span>
+        </td>
+        <td className="px-4 py-3">
+          <div className="flex items-center gap-3">
+            <PetAvatar pet={pet} className="size-10 shrink-0 text-xl" />
+            <div className="min-w-[11rem]">
+          <button type="button" onClick={onToggle} className="flex items-center gap-1.5 text-left font-semibold hover:underline" aria-expanded={expanded}>
             {pet.name}
             <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", expanded && "rotate-180")} aria-hidden />
           </button>
-          <div className="text-xs text-muted-foreground">{pet.ownerName}</div>
+          <div className="text-xs text-muted-foreground">{[pet.ownerName, visit.reason].filter(Boolean).join(" · ")}</div>
           {visit.examinedByName ? (
             <div className="text-xs font-medium text-primary">Examined by {visit.examinedByName}</div>
           ) : pet.lastDoctorName ? (
             <div className="text-xs text-muted-foreground">Last seen by {pet.lastDoctorName}</div>
           ) : null}
+            </div>
+          </div>
         </td>
-        <td className="px-4 py-3 text-muted-foreground">{visit.confirmedFor ? formatTime(visit.confirmedFor) : "–"}</td>
+        <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">{visit.confirmedFor ? formatTime(visit.confirmedFor) : "Walk-in"}</td>
         <td className="px-4 py-3">
-          <Pill tone={visit.status === "in_room" ? "sage" : visit.status === "checked_in" ? "tan" : "neutral"}>{statusLabel[visit.status]}</Pill>
+          <Pill tone={statusTone[visit.status] ?? "neutral"}>{statusLabel[visit.status]}</Pill>
         </td>
         <td className="px-4 py-3">
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             {step && (
-              <Button variant="soft" className="min-h-9" disabled={busy} onClick={() => onStatus(step.to)}>
+              <Button variant={step.to === "in_room" ? "primary" : "soft"} className="min-h-9" disabled={busy} onClick={() => onStatus(step.to)}>
                 {step.label}
               </Button>
             )}
@@ -306,15 +400,29 @@ function QueueLine({
                 No-show
               </Button>
             )}
-            {visit.status === "in_room" && (
+            {visit.status === "in_room" && !completing && (
               <>
-                <Link to={`/clinic/quick-visit?pet=${pet.id}&visit=${visit.id}`} className="self-center text-xs text-muted-foreground underline">
+                <Link to={`/clinic/quick-visit?pet=${pet.id}&visit=${visit.id}`} className="text-xs font-medium text-muted-foreground underline">
                   Type instead
                 </Link>
-                <Link to={`/clinic/scribe?pet=${pet.id}&visit=${visit.id}`} className="inline-flex min-h-9 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:brightness-110">
+                <Link to={`/clinic/scribe?pet=${pet.id}&visit=${visit.id}`} className="inline-flex min-h-9 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground transition hover:brightness-110">
                   Record visit
                 </Link>
+                <Button variant="soft" className="min-h-9" disabled={busy} onClick={() => setCompleting(true)}>
+                  Complete
+                </Button>
               </>
+            )}
+            {visit.status === "in_room" && completing && (
+              <span className="flex flex-wrap items-center justify-end gap-2 rounded-xl bg-pill-amber px-2 py-1">
+                <span className="text-xs font-medium text-pill-amber-ink">Close without visit notes?</span>
+                <Button className="min-h-8" disabled={busy} onClick={() => onStatus("done")}>
+                  Yes, complete
+                </Button>
+                <Button variant="ghost" className="min-h-8" disabled={busy} onClick={() => setCompleting(false)}>
+                  Back
+                </Button>
+              </span>
             )}
           </div>
         </td>

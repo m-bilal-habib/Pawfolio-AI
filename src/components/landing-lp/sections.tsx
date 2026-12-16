@@ -37,13 +37,13 @@ import {
   type Audience,
   type LoopIcon,
 } from "./content";
-import { PawMark, PortalLink, btn } from "./chrome";
+import { BrandMascot, PawMark, PortalLink, btn } from "./chrome";
 import { Waveform } from "./hero";
 import { ScrollSection, StoryProgress, useTilt } from "./motion";
 
 const card = "rounded-3xl border border-lp-cocoa/[.07] bg-lp-cream";
 const badge =
-  "flex items-center gap-2 rounded-full bg-lp-cream py-[9px] pr-3.5 pl-[9px] font-display text-[13px] font-semibold text-lp-cocoa shadow-[0_16px_26px_-14px_rgba(73,55,45,.42)]";
+  "flex items-center gap-2 rounded-full bg-lp-cream py-[9px] pr-3.5 pl-[9px] font-display text-[13px] font-semibold text-lp-cocoa shadow-[0_16px_26px_-14px_rgba(27,59,43,.42)]";
 
 /* ---------------------------------------------------------------- two doors */
 
@@ -54,7 +54,7 @@ export function Doors() {
       <div className="lp-wrap flex flex-wrap items-center gap-[clamp(32px,5vw,64px)]">
         <div className="relative h-[clamp(320px,33vw,450px)] min-w-0 flex-[1_1_440px]">
           <div aria-hidden="true" className="lp-par lp-d1 absolute top-[8%] right-0 bottom-0 left-[8%] rounded-[52%_48%_44%_56%/48%_54%_46%_52%] bg-lp-mist" />
-          <div className="absolute top-0 right-[6%] bottom-[6%] left-0 overflow-hidden rounded-[48%_52%_56%_44%/54%_46%_54%_46%] shadow-[0_40px_70px_-40px_rgba(73,55,45,.55)]">
+          <div className="absolute top-0 right-[6%] bottom-[6%] left-0 overflow-hidden rounded-[48%_52%_56%_44%/54%_46%_54%_46%] shadow-[0_40px_70px_-40px_rgba(27,59,43,.55)]">
             <Image src={PHOTOS.doors.src} alt={PHOTOS.doors.alt} fill sizes="(min-width: 1024px) 520px, 90vw" className="object-cover object-[62%_55%]" />
           </div>
           <div className="lp-par lp-d3 absolute top-[6%] left-[-2%] z-[2]">
@@ -62,7 +62,7 @@ export function Doors() {
               <span className="grid size-7 place-items-center rounded-full bg-lp-moss text-lp-cream">
                 <Stethoscope className="size-[15px]" aria-hidden />
               </span>
-              Clinic · Dr. Ali on duty
+              Clinic · doctor on duty
             </div>
           </div>
           <div className="lp-par lp-d2 absolute right-0 bottom-[2%] z-[2]">
@@ -86,7 +86,7 @@ export function Doors() {
               <span className="grid size-[50px] place-items-center rounded-2xl bg-lp-moss text-lp-cream shadow-[inset_0_-3px_0_rgba(0,0,0,.15)]">
                 <Stethoscope className="size-6" aria-hidden />
               </span>
-              <h3 className="mt-1 font-serif text-[21px] leading-tight font-bold">{DOORS.clinic.title}</h3>
+              <h3 className="mt-1 font-display text-[21px] leading-tight font-extrabold">{DOORS.clinic.title}</h3>
               <p className="flex-1 text-[14.5px] leading-normal text-lp-cocoa-soft">{DOORS.clinic.body}</p>
               <PortalLink to="clinic" className={btn("dark", "sm", "mt-1.5 self-start")}>
                 Clinic Login
@@ -97,7 +97,7 @@ export function Doors() {
               <span className="grid size-[50px] place-items-center rounded-2xl bg-lp-blush text-lp-cocoa shadow-[inset_0_-3px_0_rgba(0,0,0,.06)]">
                 <House className="size-6" aria-hidden />
               </span>
-              <h3 className="mt-1 font-serif text-[21px] leading-tight font-bold">{DOORS.owner.title}</h3>
+              <h3 className="mt-1 font-display text-[21px] leading-tight font-extrabold">{DOORS.owner.title}</h3>
               <p className="flex-1 text-[14.5px] leading-normal text-lp-cocoa-soft">{DOORS.owner.body}</p>
               <PortalLink to="owner" className={btn("light", "sm", "mt-1.5 self-start")}>
                 Pet Owner Login
@@ -118,7 +118,7 @@ const loopArt: Record<LoopIcon, { bg: string; dot: string; Icon: LucideIcon }> =
   soap: { bg: "bg-lp-blush", dot: "", Icon: FileText },
   shield: { bg: "bg-[#DDE7D9]", dot: "bg-lp-moss text-lp-cream", Icon: ShieldCheck },
   pill: { bg: "bg-[#FBE7C2]", dot: "bg-lp-terra text-lp-espresso", Icon: Pill },
-  folder: { bg: "bg-[#EFE4D6]", dot: "bg-lp-cocoa text-lp-butter", Icon: FolderHeart },
+  folder: { bg: "bg-[#EBE8DD]", dot: "bg-lp-cocoa text-lp-butter", Icon: FolderHeart },
 };
 
 const SOAP_BARS: [string, number][] = [
@@ -133,11 +133,11 @@ function LoopArt({ icon, tag }: { icon: LoopIcon; tag?: string }) {
   if (icon === "soap") {
     return (
       <div className={`grid h-[118px] place-items-center rounded-[18px] ${art.bg}`}>
-        <div className="grid -rotate-[4deg] gap-1.5 rounded-xl bg-lp-cream px-3 py-2.5 font-display text-[11px] font-bold text-lp-moss shadow-[0_8px_16px_-8px_rgba(73,55,45,.4)]">
+        <div className="grid -rotate-[4deg] gap-1.5 rounded-xl bg-lp-cream px-3 py-2.5 font-display text-[11px] font-bold text-lp-moss shadow-[0_8px_16px_-8px_rgba(27,59,43,.4)]">
           {SOAP_BARS.map(([k, w]) => (
             <span key={k} className="flex items-center gap-[7px]">
               {k}
-              <i className={`block h-1.5 rounded ${k === "P" ? "bg-lp-terra" : "bg-[#EADCC8]"}`} style={{ width: w }} />
+              <i className={`block h-1.5 rounded ${k === "P" ? "bg-lp-terra" : "bg-[#E5E8DF]"}`} style={{ width: w }} />
             </span>
           ))}
         </div>
@@ -180,7 +180,7 @@ export function CareLoop() {
             <li key={s.step} {...tilt} className={`lp-tilt lp-rv lp-s${i} ${card} px-3.5 pt-3.5 pb-[22px]`}>
               <LoopArt icon={s.icon} tag={s.tag} />
               <p className="mx-1.5 mt-4 font-display text-xs font-bold tracking-[.08em] text-lp-terra-ink">STEP {s.step}</p>
-              <h3 className="mx-1.5 mt-1 font-serif text-[21px] leading-tight font-bold">{s.title}</h3>
+              <h3 className="mx-1.5 mt-1 font-display text-[21px] leading-tight font-extrabold">{s.title}</h3>
               <p className="mx-1.5 mt-1.5 text-sm leading-normal text-lp-cocoa-soft">{s.body}</p>
             </li>
           ))}
@@ -195,7 +195,7 @@ export function CareLoop() {
 // Each value below appears once --p passes a point in the story (see StoryProgress). In CSS: clamp(0, (p - start) * k, 1).
 const after = (start: number, k = 8, floor = 0) => `clamp(${floor}, (var(--p) - ${start}) * ${k}, 1)`;
 const homeIcons = { pill: Pill, calendar: CalendarCheck, syringe: Syringe, download: Download } as const;
-const homeTint = ["bg-lp-blush", "bg-[#E6EEE3] text-lp-moss-ink", "bg-[#FBE7C2]", "bg-[#EFE4D6]"];
+const homeTint = ["bg-lp-blush", "bg-[#E6EEE3] text-lp-moss-ink", "bg-[#FBE7C2]", "bg-[#EBE8DD]"];
 
 export function Story() {
   const tilt = useTilt();
@@ -204,7 +204,7 @@ export function Story() {
       aria-labelledby="lp-story-h"
       className="relative mx-[clamp(8px,1.5vw,20px)] mt-[clamp(14px,2vw,24px)] overflow-hidden rounded-[clamp(28px,4vw,56px)] bg-lp-forest py-[clamp(56px,7vw,96px)]"
     >
-      <PawMark className="lp-par lp-d2 absolute -top-[30px] -right-10 size-[220px] rotate-[22deg] text-[#2C3C30]" />
+      <PawMark className="lp-par lp-d2 absolute -top-[30px] -right-10 size-[220px] rotate-[22deg] text-[#214232]" />
       <div className="lp-wrap relative">
         <div className="lp-rv mx-auto max-w-[760px] text-center">
           <p className="lp-kick text-[#BFD3B8]">{STORY.kicker}</p>
@@ -234,7 +234,7 @@ export function Story() {
                   </span>
                   In the exam room
                 </h3>
-                <span className="rounded-full bg-lp-blush px-2.5 py-[5px] text-xs font-bold text-[#8E4A2F]">Rec 02:14</span>
+                <span className="rounded-full bg-lp-blush px-2.5 py-[5px] text-xs font-bold text-[#0E7268]">Rec 02:14</span>
               </div>
               <Waveform
                 heights={[14, 30, 22, 44, 18, 36, 52, 26, 40, 16, 34, 48, 20, 38, 28, 46, 18, 30]}
@@ -261,13 +261,13 @@ export function Story() {
                   return (
                     <span
                       key={token}
-                      className="relative inline-flex rounded-full border-[1.5px] border-dashed border-[#CDB79C] px-[11px] py-1.5 font-display text-[12.5px] font-semibold text-lp-cocoa-soft"
+                      className="relative inline-flex rounded-full border-[1.5px] border-dashed border-[#CFD6C8] px-[11px] py-1.5 font-display text-[12.5px] font-semibold text-lp-cocoa-soft"
                     >
                       {token}
                       <span
                         aria-hidden="true"
                         style={style}
-                        className="absolute -inset-[1.5px] flex items-center justify-center rounded-full bg-lp-terra text-lp-espresso shadow-[0_8px_16px_-8px_rgba(73,55,45,.5)]"
+                        className="absolute -inset-[1.5px] flex items-center justify-center rounded-full bg-lp-terra text-lp-espresso shadow-[0_8px_16px_-8px_rgba(27,59,43,.5)]"
                       >
                         {token}
                       </span>
@@ -287,7 +287,7 @@ export function Story() {
                   <span className="grid size-9 flex-none place-items-center rounded-xl bg-lp-blush text-lp-cocoa">
                     <FileText className="size-[17px]" aria-hidden />
                   </span>
-                  SOAP note · Bella
+                  SOAP note · example
                 </h3>
                 <span
                   className="rounded-full bg-lp-beige px-2.5 py-[5px] text-xs font-bold text-lp-cocoa"
@@ -306,14 +306,14 @@ export function Story() {
                   </li>
                 ))}
               </ul>
-              <div className="mt-[18px] flex items-center justify-between gap-2.5 border-t border-dashed border-[#E2D3BF] pt-3.5">
+              <div className="mt-[18px] flex items-center justify-between gap-2.5 border-t border-dashed border-[#E5E8DF] pt-3.5">
                 <span className="text-[12.5px] text-lp-cocoa-soft">Doctor on duty</span>
                 <span
                   className="inline-flex -rotate-6 items-center gap-1.5 rounded-xl border-[2.5px] border-lp-moss px-[11px] py-[7px] font-display text-[12.5px] font-bold tracking-[.05em] text-lp-moss-ink uppercase"
                   style={{ opacity: after(0.58), scale: `calc(1.5 - .5 * ${after(0.58)})` }}
                 >
                   <Check className="size-3.5 stroke-[3]" aria-hidden />
-                  Verified · Dr. Salim
+                  Verified · doctor on duty
                 </span>
               </div>
             </article>
@@ -327,7 +327,7 @@ export function Story() {
                 <span className="grid size-9 flex-none place-items-center rounded-xl bg-lp-moss text-lp-cream">
                   <House className="size-[17px]" aria-hidden />
                 </span>
-                At home · Bella&apos;s plan
+                At home · the care plan
               </h3>
               <ul className="mt-[18px] flex flex-col gap-[9px]">
                 {STORY.home.map((item, i) => {
@@ -372,17 +372,17 @@ export function Safety() {
   return (
     <ScrollSection id="safety" aria-labelledby="lp-safety-h" className="relative pt-[clamp(56px,7vw,96px)] pb-[clamp(40px,5vw,72px)]">
       <div className="lp-wrap">
-        <div className="lp-rv flex flex-wrap overflow-hidden rounded-[clamp(26px,3vw,38px)] bg-[#E9DCCB] shadow-[0_30px_60px_-40px_rgba(73,55,45,.5)]">
+        <div className="lp-rv flex flex-wrap overflow-hidden rounded-[clamp(26px,3vw,38px)] bg-[#DFE7DA] shadow-[0_30px_60px_-40px_rgba(27,59,43,.5)]">
           <div className="relative min-w-0 flex-[1_1_440px] overflow-hidden bg-lp-cocoa p-[clamp(30px,4.5vw,60px)] text-lp-cream">
-            <PawMark className="lp-par lp-d2 absolute -top-[22px] -right-[26px] size-40 rotate-[24deg] text-[#553F34]" />
+            <PawMark className="lp-par lp-d2 absolute -top-[22px] -right-[26px] size-40 rotate-[24deg] text-[#2C4A3A]" />
             <span className="relative grid size-14 place-items-center rounded-[18px] bg-lp-butter text-lp-cocoa shadow-[inset_0_-4px_0_rgba(0,0,0,.08)]">
               <ShieldCheck className="size-7" aria-hidden />
             </span>
-            <p className="lp-kick relative mt-[22px] text-[#F3D3BD]">{SAFETY.kicker}</p>
+            <p className="lp-kick relative mt-[22px] text-[#D8EFE9]">{SAFETY.kicker}</p>
             <h2 id="lp-safety-h" className="lp-h2 relative mt-2 text-[length:clamp(30px,3.4vw,44px)] text-white">
               {SAFETY.title}
             </h2>
-            <p className="relative mt-4 max-w-[520px] text-[16.5px] leading-[1.65] text-[#EFE5DA]">{SAFETY.body}</p>
+            <p className="relative mt-4 max-w-[520px] text-[16.5px] leading-[1.65] text-[#EBE8DD]">{SAFETY.body}</p>
             <ul className="relative mt-[22px] flex flex-col gap-3 text-[15px] leading-snug">
               {SAFETY.points.map((p) => (
                 <li key={p} className="flex items-start gap-2.5">
@@ -408,7 +408,7 @@ export function Safety() {
             <div className="lp-par lp-d3 absolute right-[clamp(16px,3vw,32px)] bottom-[clamp(16px,3vw,32px)] w-[min(330px,calc(100%-32px))]">
               <div {...tilt} className="lp-tilt rounded-[22px] bg-lp-cream p-[18px] text-lp-cocoa">
                 <div className="flex items-center justify-between gap-2.5">
-                  <b className="font-display text-[15px] font-semibold">Bella · today&apos;s visit</b>
+                  <b className="font-display text-[15px] font-semibold">Today&apos;s visit</b>
                   <span className="inline-flex items-center gap-[5px] rounded-full bg-lp-moss px-2.5 py-[5px] font-display text-xs font-semibold text-lp-cream">
                     <Check className="size-3 stroke-[3]" aria-hidden />
                     Verified
@@ -425,7 +425,7 @@ export function Safety() {
                   </li>
                   <li className="flex items-center gap-2.5">
                     <Stethoscope className="size-[18px] text-lp-moss" aria-hidden />
-                    Confirmed by Dr. Salim · 10:46 AM
+                    Confirmed by the vet · 10:46 AM
                   </li>
                 </ul>
               </div>
@@ -471,7 +471,7 @@ export function Capabilities() {
           <article {...tilt} className={`${capCard} flex flex-wrap items-center gap-6 p-7 sm:col-span-2`}>
             <div className="min-w-0 flex-[1_1_230px]">
               <CapIcon Icon={Mic} tone="bg-lp-terra text-lp-espresso" />
-              <h3 className="mt-[18px] font-serif text-[24px] leading-tight font-bold">{CAPABILITIES.scribe.title}</h3>
+              <h3 className="mt-[18px] font-display text-[24px] leading-tight font-extrabold">{CAPABILITIES.scribe.title}</h3>
               <p className="mt-2 text-[15px] leading-normal text-lp-cocoa-soft">{CAPABILITIES.scribe.body}</p>
             </div>
             <div aria-hidden="true" className="flex min-w-0 flex-[1_1_260px] flex-col gap-2.5 rounded-[20px] bg-lp-ivory p-4">
@@ -480,7 +480,7 @@ export function Capabilities() {
                   <Mic className="size-[15px]" />
                 </span>
                 <Waveform heights={[10, 22, 14, 26, 12, 20, 24, 9, 18, 22]} className="h-[26px] flex-1 text-lp-terra" />
-                <span className="font-display text-xs font-semibold text-[#8E4A2F]">02:14</span>
+                <span className="font-display text-xs font-semibold text-[#0E7268]">02:14</span>
               </div>
               <div className="grid gap-[7px] rounded-[14px] bg-lp-cream px-3.5 py-3 text-[13px] leading-snug">
                 {STORY.soap.map((row) => (
@@ -491,24 +491,24 @@ export function Capabilities() {
                 ))}
               </div>
               <span className="self-start rounded-full bg-lp-blush px-[11px] py-1.5 font-display text-xs font-semibold text-lp-cocoa">
-                Draft · waiting for Dr. Salim
+                Draft · waiting for the vet
               </span>
             </div>
           </article>
 
           <article {...tilt} className={`${capCard} lp-s1 flex flex-col gap-2.5 p-7`}>
             <CapIcon Icon={Users} tone="bg-lp-moss text-lp-cream" />
-            <h3 className="mt-2 font-serif text-[24px] leading-tight font-bold">{CAPABILITIES.hub.title}</h3>
+            <h3 className="mt-2 font-display text-[24px] leading-tight font-extrabold">{CAPABILITIES.hub.title}</h3>
             <p className="text-[15px] leading-normal text-lp-cocoa-soft">{CAPABILITIES.hub.body}</p>
             <div aria-hidden="true" className="mt-auto grid gap-2 pt-2">
-              <span className="flex items-center gap-2.5 rounded-[14px] bg-[#EEF3EC] px-3 py-[9px] shadow-[inset_0_0_0_2px_#536B55]">
-                <span className="grid size-[30px] flex-none place-items-center rounded-full bg-lp-moss font-display text-[11px] font-bold text-lp-cream">DS</span>
-                <b className="flex-1 font-display text-sm font-semibold">Dr. Salim</b>
+              <span className="flex items-center gap-2.5 rounded-[14px] bg-[#EEF3EC] px-3 py-[9px] shadow-[inset_0_0_0_2px_#2C6E49]">
+                <BrandMascot className="size-[34px] flex-none" />
+                <b className="flex-1 font-display text-sm font-semibold">First doctor</b>
                 <span className="font-display text-[11.5px] font-semibold text-lp-moss-ink">On duty</span>
               </span>
               <span className="flex items-center gap-2.5 rounded-[14px] bg-lp-ivory px-3 py-[9px]">
-                <span className="grid size-[30px] flex-none place-items-center rounded-full bg-lp-terra font-display text-[11px] font-bold text-lp-espresso">DA</span>
-                <b className="flex-1 font-display text-sm font-semibold">Dr. Ali</b>
+                <span className="grid size-[30px] flex-none place-items-center rounded-full bg-lp-terra font-display text-[11px] font-bold text-white">2</span>
+                <b className="flex-1 font-display text-sm font-semibold">Second doctor</b>
                 <span className="text-[11.5px] font-semibold text-lp-cocoa-soft">Tap to switch</span>
               </span>
             </div>
@@ -516,11 +516,11 @@ export function Capabilities() {
 
           <article {...tilt} className={`${capCard} flex flex-col gap-2.5 p-7`}>
             <CapIcon Icon={RefreshCw} tone="bg-[#F6D98B] text-lp-espresso" />
-            <h3 className="mt-2 font-serif text-[24px] leading-tight font-bold">{CAPABILITIES.booking.title}</h3>
+            <h3 className="mt-2 font-display text-[24px] leading-tight font-extrabold">{CAPABILITIES.booking.title}</h3>
             <p className="text-[15px] leading-normal text-lp-cocoa-soft">{CAPABILITIES.booking.body}</p>
             <ol aria-hidden="true" className="mt-auto grid gap-2 pt-2 text-[13.5px]">
               <li className="flex items-center gap-2.5">
-                <span className="size-2.5 flex-none rounded-full bg-[#CDB79C]" />
+                <span className="size-2.5 flex-none rounded-full bg-[#CFD6C8]" />
                 Owner requests Sat, 4:00 PM
               </li>
               <li className="flex items-center gap-2.5">
@@ -543,7 +543,7 @@ export function Capabilities() {
             </div>
             <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-2.5 p-7">
               <CapIcon Icon={Smartphone} tone="bg-lp-sage-soft text-lp-forest" />
-              <h3 className="mt-2 font-serif text-[24px] leading-tight font-bold">{CAPABILITIES.companion.title}</h3>
+              <h3 className="mt-2 font-display text-[24px] leading-tight font-extrabold">{CAPABILITIES.companion.title}</h3>
               <p className="text-[15px] leading-normal text-lp-cocoa-soft">{CAPABILITIES.companion.body}</p>
               <div aria-hidden="true" className="mt-1.5 grid gap-2">
                 <span className="flex items-center gap-2.5 rounded-[14px] bg-lp-ivory px-3 py-[9px] text-[13.5px]">
@@ -578,8 +578,8 @@ export function Views() {
     <ScrollSection aria-labelledby="lp-views-h" className="relative overflow-hidden py-[clamp(56px,7vw,100px)]">
       <div className="lp-wrap flex flex-wrap items-center gap-[clamp(32px,5vw,64px)]">
         <div className="relative h-[clamp(340px,36vw,470px)] min-w-0 flex-[1_1_400px]">
-          <div aria-hidden="true" className="lp-par lp-d1 absolute top-[8%] right-0 bottom-0 left-[10%] rounded-[44%_56%_52%_48%/56%_46%_54%_44%] bg-[#F3D9C4]" />
-          <div className="absolute top-0 right-[8%] bottom-[6%] left-0 overflow-hidden rounded-[46%_54%_58%_42%/52%_44%_56%_48%] shadow-[0_40px_70px_-40px_rgba(73,55,45,.55)]">
+          <div aria-hidden="true" className="lp-par lp-d1 absolute top-[8%] right-0 bottom-0 left-[10%] rounded-[44%_56%_52%_48%/56%_46%_54%_44%] bg-[#D8EFE9]" />
+          <div className="absolute top-0 right-[8%] bottom-[6%] left-0 overflow-hidden rounded-[46%_54%_58%_42%/52%_44%_56%_48%] shadow-[0_40px_70px_-40px_rgba(27,59,43,.55)]">
             <Image src={PHOTOS.vet.src} alt={PHOTOS.vet.alt} fill sizes="(min-width: 1024px) 480px, 90vw" className="object-cover object-[55%_35%]" />
           </div>
           <div className="lp-par lp-d3 absolute bottom-[8%] left-0 z-[2]">
@@ -624,8 +624,8 @@ export function Views() {
               ))}
             </ul>
             {quotes.map((q) => (
-              <figure key={q.name} className="mt-6 border-t border-dashed border-[#E2D3BF] pt-5">
-                <blockquote className="font-accent text-[length:clamp(19px,1.7vw,22px)] leading-normal text-lp-cocoa italic">“{q.quote}”</blockquote>
+              <figure key={q.name} className="mt-6 border-t border-dashed border-[#E5E8DF] pt-5">
+                <blockquote className="font-accent text-[length:clamp(19px,1.7vw,22px)] leading-normal text-lp-cocoa">“{q.quote}”</blockquote>
                 <figcaption className="mt-3 text-[13.5px] text-lp-cocoa-soft">
                   <b className="font-display text-[15px] font-semibold text-lp-cocoa">{q.name}</b> · {q.detail}
                 </figcaption>
@@ -648,7 +648,7 @@ export function FinalCta() {
     <ScrollSection aria-labelledby="lp-cta-h" className="relative pt-[clamp(110px,11vw,150px)] pb-[clamp(40px,5vw,64px)]">
       <div className="lp-wrap">
         <div className="relative">
-          <div className="relative z-[1] flex flex-wrap items-center gap-x-10 gap-y-6 rounded-[clamp(28px,3vw,40px)] border border-lp-cocoa/[.06] bg-lp-butter px-[clamp(26px,5vw,60px)] pt-[max(60px,calc(112px-4vw))] pb-[clamp(34px,5vw,60px)] shadow-[0_30px_60px_-40px_rgba(73,55,45,.45)]">
+          <div className="relative z-[1] flex flex-wrap items-center gap-x-10 gap-y-6 rounded-[clamp(28px,3vw,40px)] border border-lp-cocoa/[.06] bg-lp-butter px-[clamp(26px,5vw,60px)] pt-[max(60px,calc(112px-4vw))] pb-[clamp(34px,5vw,60px)] shadow-[0_30px_60px_-40px_rgba(27,59,43,.45)]">
             <PawMark className="absolute bottom-[14%] left-[46%] hidden size-[22px] -rotate-[16deg] text-lp-terra md:block" />
             <div className="min-w-0 flex-[1_1_440px]">
               <p className="lp-kick">{CTA.kicker}</p>
@@ -673,7 +673,7 @@ export function FinalCta() {
                 return (
                   <span
                     key={chip}
-                    className={`inline-flex items-center gap-2 rounded-2xl bg-lp-cream px-3.5 py-2.5 font-display text-sm font-semibold shadow-[0_14px_24px_-16px_rgba(73,55,45,.45)] ${chipShift[i]}`}
+                    className={`inline-flex items-center gap-2 rounded-2xl bg-lp-cream px-3.5 py-2.5 font-display text-sm font-semibold shadow-[0_14px_24px_-16px_rgba(27,59,43,.45)] ${chipShift[i]}`}
                   >
                     <span className={`grid size-[26px] place-items-center rounded-full ${chipTint[i]}`}>
                       <Icon className="size-3.5" aria-hidden />
@@ -684,10 +684,10 @@ export function FinalCta() {
               })}
             </div>
           </div>
-          <div className="lp-par lp-d2 absolute top-[calc(clamp(120px,13vw,176px)*-0.55)] right-[clamp(124px,17%,232px)] z-[2] aspect-square w-[clamp(120px,13vw,176px)] -rotate-6 overflow-hidden rounded-full shadow-[0_0_0_7px_#FFF9F2,0_28px_44px_-24px_rgba(73,55,45,.55)]">
+          <div className="lp-par lp-d2 absolute top-[calc(clamp(120px,13vw,176px)*-0.55)] right-[clamp(124px,17%,232px)] z-[2] aspect-square w-[clamp(120px,13vw,176px)] -rotate-6 overflow-hidden rounded-full shadow-[0_0_0_7px_#FFFDF8,0_28px_44px_-24px_rgba(27,59,43,.55)]">
             <Image src={PHOTOS.ctaDog.src} alt={PHOTOS.ctaDog.alt} fill sizes="176px" className="object-cover" />
           </div>
-          <div className="lp-par lp-d1 absolute top-[calc(clamp(96px,10vw,136px)*-0.45)] right-[clamp(16px,4%,56px)] z-[2] aspect-square w-[clamp(96px,10vw,136px)] rotate-6 overflow-hidden rounded-full shadow-[0_0_0_7px_#FFF9F2,0_28px_44px_-24px_rgba(73,55,45,.55)]">
+          <div className="lp-par lp-d1 absolute top-[calc(clamp(96px,10vw,136px)*-0.45)] right-[clamp(16px,4%,56px)] z-[2] aspect-square w-[clamp(96px,10vw,136px)] rotate-6 overflow-hidden rounded-full shadow-[0_0_0_7px_#FFFDF8,0_28px_44px_-24px_rgba(27,59,43,.55)]">
             <Image src={PHOTOS.ctaCat.src} alt={PHOTOS.ctaCat.alt} fill sizes="136px" className="object-cover" />
           </div>
         </div>
@@ -707,7 +707,7 @@ function MomentTiles({ hidden = false }: { hidden?: boolean }) {
         if (m.kind === "photo") {
           const photo = PHOTOS[m.photo];
           return (
-            <figure key={i} className={`${tile} bg-[#E9DCCB]`}>
+            <figure key={i} className={`${tile} bg-[#DFE7DA]`}>
               <Image src={photo.src} alt={hidden ? "" : photo.alt} fill sizes="220px" className="object-cover" />
               <figcaption className="absolute bottom-2.5 left-2.5 rounded-full bg-lp-cream px-2.5 py-1.5 font-display text-[12.5px] font-semibold">
                 {m.caption}
@@ -718,12 +718,12 @@ function MomentTiles({ hidden = false }: { hidden?: boolean }) {
         const sage = m.tone === "sage";
         const Icon = sage ? ShieldCheck : Bell;
         return (
-          <div key={i} className={`${tile} flex flex-col justify-between p-5 ${sage ? "bg-lp-moss text-lp-cream" : "bg-[#F3D9C4] text-lp-cocoa"}`}>
+          <div key={i} className={`${tile} flex flex-col justify-between p-5 ${sage ? "bg-lp-moss text-lp-cream" : "bg-[#D8EFE9] text-lp-cocoa"}`}>
             <span className={`grid size-10 place-items-center rounded-[14px] bg-lp-cream ${sage ? "text-lp-moss" : "text-lp-terra-ink"}`}>
               <Icon className="size-5" aria-hidden />
             </span>
             <span>
-              <b className="block font-serif text-[22px] leading-tight font-bold">{m.title}</b>
+              <b className="block font-display text-[22px] leading-tight font-extrabold">{m.title}</b>
               <span className={`text-[13.5px] ${sage ? "text-[#E3EDE0]" : "text-lp-cocoa-soft"}`}>{m.detail}</span>
             </span>
           </div>

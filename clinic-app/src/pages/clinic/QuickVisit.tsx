@@ -3,10 +3,12 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useClinic } from "@/app/clinic-context";
 import { PatientForm } from "./PatientForm";
-import { AlertTriangle, Camera, Check, Mic, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Camera, Check, Link2, Mic, Plus, Search, Stethoscope, Trash2, UserPlus, Zap } from "lucide-react";
 import { useData } from "@/app/providers";
 import { useDoctor } from "@/app/doctor-context";
-import { Button, Card, Field, fieldClass, Pill } from "@/components/kit";
+import { Button, Card, EmptyState, ErrorState, Field, fieldClass, PageHeader, Pill, SkeletonList } from "@/components/kit";
+import { PetAvatar } from "@/components/PetAvatar";
+import { formatDay } from "@/lib/dates";
 import { draftWarnings, parseVisitText } from "@/shared/draft-parser";
 import { cn } from "@/lib/utils";
 import { petIdentityLine } from "@/shared/profile";
@@ -42,53 +44,174 @@ export default function QuickVisit() {
   return <Workspace pet={pet} visitId={visitId} onSaved={setSent} onChange={() => setPicked(null)} />;
 }
 
+export type SpeciesFilter = "all" | "dog" | "cat" | "bird" | "other";
+const SPECIES_FILTERS: { value: SpeciesFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "dog", label: "Dogs" },
+  { value: "cat", label: "Cats" },
+  { value: "bird", label: "Birds" },
+  { value: "other", label: "Others" },
+];
+/** "Others" is every species that is not a dog, cat or bird (rabbits included). */
+export const matchesSpecies = (p: Pick<Pet, "species">, f: SpeciesFilter) =>
+  f === "all" ? true : f === "other" ? !["dog", "cat", "bird"].includes(p.species) : p.species === f;
+
 function FindPatient({ onPick }: { onPick: (p: Pet) => void }) {
   const data = useData();
   const [q, setQ] = useState("");
+  const [species, setSpecies] = useState<SpeciesFilter>("all");
   const [adding, setAdding] = useState(false);
   const dq = useDebounced(q);
   const searched = dq.trim().length >= 3;
-  const { data: results = [] } = useQuery({
+  const search = useQuery({
     queryKey: ["patients", dq],
     queryFn: () => data.searchPatients(dq),
     enabled: searched,
   });
+  const recent = useQuery({ queryKey: ["patients", "recent"], queryFn: () => data.recentPatients(12) });
+  const results = (search.data ?? []).filter((p) => matchesSpecies(p, species));
+  const recents = (recent.data ?? []).filter((p) => matchesSpecies(p, species));
 
   return (
-    <section className="max-w-xl space-y-4 p-6">
-      <h1 className="text-lg font-semibold">Quick Visit</h1>
-      <Field label="Owner phone or pet name">
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} className={fieldClass} placeholder="e.g. 0300 1234567" />
-      </Field>
-      <div className="space-y-2">
-        {results.map((p) => (
-          <button key={p.id} onClick={() => onPick(p)} className="block w-full text-left">
-            <Card className="flex items-center justify-between hover:bg-secondary">
-              <div>
-                <div className="font-medium">{p.name} <span className="text-sm font-normal text-muted-foreground">{petIdentityLine(p)}</span></div>
-                <div className="text-sm text-muted-foreground">{[p.ownerName, p.ownerPhone].filter(Boolean).join(" · ")}</div>
-              </div>
-              {p.ownerLinked ? <Pill tone="sage">On Pawfolio</Pill> : <Pill>WhatsApp only</Pill>}
+    <section className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
+      <PageHeader title="Quick Visit" subtitle="Find the patient by owner phone or pet name, then type or dictate the visit." />
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="space-y-4">
+          <Card className="space-y-3 p-5">
+            <label className="relative block">
+              <span className="sr-only">Owner phone or pet name</span>
+              <Search className="absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <input
+                autoFocus
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                className={cn(fieldClass, "h-13 pl-12 text-base")}
+                placeholder="Search by phone or pet name, e.g. 0300 1234567"
+                aria-busy={search.isFetching}
+              />
+            </label>
+            <div role="group" aria-label="Species" className="flex flex-wrap gap-2">
+              {SPECIES_FILTERS.map((s) => (
+                <button
+                  key={s.value}
+                  type="button"
+                  aria-pressed={species === s.value}
+                  onClick={() => setSpecies(s.value)}
+                  className={cn(
+                    "min-h-9 rounded-full border px-4 text-sm font-semibold transition",
+                    species === s.value ? "border-primary bg-primary text-white" : "bg-card text-[#1b3b2b] hover:bg-secondary",
+                  )}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </Card>
+
+          {searched && (
+            <div className="space-y-2">
+              <h2 className="text-sm font-semibold text-muted-foreground">Results for "{dq}"</h2>
+              {search.isLoading ? (
+                <SkeletonList rows={2} label="Searching" />
+              ) : search.isError ? (
+                <ErrorState message="Search failed." onRetry={() => void search.refetch()} />
+              ) : results.length === 0 ? (
+                <EmptyState title="No match" action={<Button variant="soft" onClick={() => setAdding(true)}><Plus className="size-4" /> Register as a new patient</Button>}>
+                  {species === "all" ? "No patient has that phone or name yet." : "No patient of that species matches. Try All."}
+                </EmptyState>
+              ) : (
+                <ul className="space-y-2">
+                  {results.map((p) => (
+                    <PatientRow key={p.id} pet={p} onPick={onPick} />
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {adding && (
+            <Card className="p-5">
+              <h2 className="mb-3 font-display text-lg font-extrabold text-[#1b3b2b]">Register new patient</h2>
+              <PatientForm
+                defaults={/\d{4,}/.test(dq) ? { ownerPhone: dq } : { name: dq }}
+                onCreated={onPick}
+                onOpenExisting={onPick}
+              />
             </Card>
+          )}
+
+          <div className="space-y-2">
+            <h2 className="font-display text-lg font-extrabold text-[#1b3b2b]">Recent quick visits</h2>
+            {recent.isLoading ? (
+              <SkeletonList rows={3} label="Loading recent patients" />
+            ) : recent.isError ? (
+              <ErrorState message="Could not load recent patients." onRetry={() => void recent.refetch()} />
+            ) : recents.length === 0 ? (
+              <EmptyState icon={<Stethoscope className="size-5" aria-hidden />} title={species === "all" ? "No visits yet" : "No recent visits for this species"}>
+                Patients you see appear here for a quick re-visit.
+              </EmptyState>
+            ) : (
+              <ul className="space-y-2">
+                {recents.map((p) => (
+                  <PatientRow key={p.id} pet={p} onPick={onPick} revisit />
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        <Card className="h-fit space-y-3 p-5">
+          <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[#1b3b2b]">
+            <span className="grid size-8 place-items-center rounded-xl bg-accent text-primary">
+              <Zap className="size-4" aria-hidden />
+            </span>
+            Quick actions
+          </h2>
+          <button type="button" onClick={() => setAdding(true)} className="lift flex w-full items-center gap-3 rounded-2xl border bg-[#fbfaf5] p-3 text-left">
+            <span className="grid size-10 place-items-center rounded-xl bg-accent text-primary"><UserPlus className="size-5" aria-hidden /></span>
+            <span>
+              <span className="block font-semibold">Register new patient</span>
+              <span className="block text-xs text-muted-foreground">Owner phone and pet name are enough</span>
+            </span>
           </button>
-        ))}
-        {searched && results.length === 0 && <p className="text-sm text-muted-foreground">No match.</p>}
-      </div>
-      {searched && !adding && (
-        <Button variant="soft" onClick={() => setAdding(true)}>
-          <Plus className="size-4" /> New patient
-        </Button>
-      )}
-      {adding && (
-        <Card>
-          <PatientForm
-            defaults={/d{4,}/.test(dq) ? { ownerPhone: dq } : { name: dq }}
-            onCreated={onPick}
-            onOpenExisting={onPick}
-          />
+          <Link to="/clinic/scribe" className="lift flex items-center gap-3 rounded-2xl border bg-[#fbfaf5] p-3">
+            <span className="grid size-10 place-items-center rounded-xl bg-accent text-primary"><Mic className="size-5" aria-hidden /></span>
+            <span>
+              <span className="block font-semibold">Walk-in consultation</span>
+              <span className="block text-xs text-muted-foreground">Record now; the patient is detected from the talk</span>
+            </span>
+          </Link>
+          <Link to="/clinic/patients?link=1" className="lift flex items-center gap-3 rounded-2xl border bg-[#fbfaf5] p-3">
+            <span className="grid size-10 place-items-center rounded-xl bg-accent text-primary"><Link2 className="size-5" aria-hidden /></span>
+            <span>
+              <span className="block font-semibold">Add from link</span>
+              <span className="block text-xs text-muted-foreground">Paste an owner's Pawfolio share link</span>
+            </span>
+          </Link>
         </Card>
-      )}
+      </div>
     </section>
+  );
+}
+
+function PatientRow({ pet: p, onPick, revisit = false }: { pet: Pet; onPick: (p: Pet) => void; revisit?: boolean }) {
+  return (
+    <li className="flex items-center gap-3 rounded-2xl border bg-card p-3 shadow-card">
+      <PetAvatar pet={p} />
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-semibold">
+          {p.name} <span className="text-sm font-normal text-muted-foreground">{petIdentityLine(p)}</span>
+        </div>
+        <div className="truncate text-xs text-muted-foreground">
+          {[p.ownerName, p.ownerPhone, p.lastVisitOn ? `Last visit ${formatDay(p.lastVisitOn, { day: "numeric", month: "short" })}` : undefined].filter(Boolean).join(" · ")}
+        </div>
+      </div>
+      {p.ownerLinked ? <Pill tone="sage" className="hidden sm:inline-flex">On Pawfolio</Pill> : <Pill className="hidden sm:inline-flex">WhatsApp only</Pill>}
+      <Button variant={revisit ? "soft" : "primary"} className="min-h-9 shrink-0" onClick={() => onPick(p)} aria-label={`${revisit ? "Quick re-visit" : "Start visit"} for ${p.name}`}>
+        {revisit ? "Quick re-visit" : "Start visit"}
+      </Button>
+    </li>
   );
 }
 
@@ -181,11 +304,13 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
   const patch = (p: Partial<VisitDraft>) => setDraft((d) => ({ ...(d ?? emptyDraft), ...p }));
 
   return (
-    <section className="max-w-6xl space-y-4 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold">
-            {pet.name} <span className="text-sm font-normal text-muted-foreground">{[pet.ownerName, pet.ownerPhone].filter(Boolean).join(" · ")}</span>
+    <section className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border bg-card p-4 shadow-card">
+        <div className="flex min-w-0 items-center gap-3">
+          <PetAvatar pet={pet} className="size-14 text-3xl" />
+          <div className="min-w-0">
+          <h1 className="font-display text-2xl font-black text-[#1b3b2b]">
+            {pet.name} <span className="font-sans text-sm font-normal text-muted-foreground">{[pet.ownerName, pet.ownerPhone].filter(Boolean).join(" · ")}</span>
           </h1>
           <p className="text-sm text-muted-foreground">{petIdentityLine(pet)}</p>
           {pet.allergies.length > 0 && (
@@ -193,11 +318,12 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
               <AlertTriangle className="size-3.5" aria-hidden /> Allergies: {pet.allergies.join(", ")}
             </p>
           )}
+          </div>
         </div>
-        <Button variant="ghost" onClick={onChange}>Change patient</Button>
+        <Button variant="soft" onClick={onChange}>Change patient</Button>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card className="space-y-3">
           <h2 className="font-semibold">What happened</h2>
           <textarea
@@ -320,7 +446,7 @@ function MedicineRow({ m, onChange, onRemove }: { m: DraftMedicine; onChange: (m
       <input aria-label="Days" type="number" min={1} placeholder="e.g. 7" className={fieldClass} value={m.durationDays ?? ""} onChange={(e) => onChange({ ...m, durationDays: e.target.value ? Number(e.target.value) : undefined })} />
       <button aria-label="Remove medicine" onClick={onRemove} className="p-2"><Trash2 className="size-4" /></button>
     </div>
-    <div className="grid gap-2 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
       <input aria-label="Form / route" placeholder="Form / route, e.g. Oral suspension" maxLength={80} className={fieldClass} value={m.route ?? ""} onChange={(e) => onChange({ ...m, route: e.target.value || undefined })} />
       <input aria-label="Indication" placeholder="Indication, e.g. Ear infection" maxLength={160} className={fieldClass} value={m.indication ?? ""} onChange={(e) => onChange({ ...m, indication: e.target.value || undefined })} />
     </div>
@@ -335,22 +461,22 @@ function Sent({ pet, visit, onAgain }: { pet: Pet; visit: Visit; onAgain: () => 
   const link = token ? `${window.location.origin}/share/${token}` : `${window.location.origin}/owner`;
   const msg = `Hi${pet.ownerName ? ` ${pet.ownerName}` : ""}, here is ${pet.name}'s visit summary and care plan: ${link}`;
   return (
-    <section className="max-w-xl space-y-4 p-6">
-      <Card className="space-y-3 text-center">
-        <div className="mx-auto grid size-12 place-items-center rounded-full bg-sage-soft/40 text-sage-deep"><Check className="size-6" /></div>
-        <h1 className="text-lg font-semibold">Saved</h1>
+    <section className="mx-auto max-w-xl space-y-4 p-4 sm:p-6">
+      <Card className="space-y-3 p-6 text-center">
+        <div className="mx-auto grid size-14 place-items-center rounded-full bg-pill-sage text-primary"><Check className="size-7" aria-hidden /></div>
+        <h1 className="font-display text-2xl font-black text-[#1b3b2b]">Saved</h1>
         <p className="text-sm text-muted-foreground">
           {pet.ownerLinked ? `Sent to ${pet.ownerName ?? "the owner"} in the Pawfolio app.` : "Send the summary to the owner on WhatsApp."}
         </p>
         {phone && (
-          <a href={`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noreferrer" className="inline-flex min-h-10 w-full items-center justify-center rounded-lg bg-primary text-sm font-medium text-primary-foreground">
+          <a href={`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground hover:brightness-110">
             {pet.ownerLinked ? "Also send on WhatsApp" : "Send on WhatsApp"}
           </a>
         )}
       </Card>
       <div className="flex gap-2">
         <Button variant="soft" className="flex-1" onClick={onAgain}>New visit</Button>
-        <Link to={`/clinic/patients/${pet.id}`} className="inline-flex min-h-10 flex-1 items-center justify-center rounded-lg border bg-secondary text-sm font-medium">Patient record</Link>
+        <Link to={`/clinic/patients/${pet.id}`} className="inline-flex min-h-10 flex-1 items-center justify-center rounded-xl border bg-card text-sm font-semibold hover:bg-secondary">Patient record</Link>
       </div>
     </section>
   );

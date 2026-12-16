@@ -10,8 +10,8 @@ import { setRealtimeUp } from "./useVisitsRealtime";
  * The AI summary ("previsit") is deliberately not refetched on every change: it is slow and costs usage.
  */
 const WATCH: Record<string, string[]> = {
-  visits: ["queue", "visits", "visit", "clinic-queue", "awaiting-vet", "follow-ups", "snapshot", "pre-visit", "events"],
-  health_entries: ["timeline", "snapshot", "pre-visit", "events", "follow-ups"],
+  visits: ["queue", "visits", "visit", "clinic-queue", "awaiting-vet", "follow-ups", "snapshot", "pre-visit", "events", "clinic-activity"],
+  health_entries: ["timeline", "snapshot", "pre-visit", "events", "follow-ups", "clinic-activity"],
   care_items: ["care", "doses", "snapshot", "events", "follow-ups"],
   dose_logs: ["doses", "follow-ups"],
   weights: ["weights", "snapshot"],
@@ -19,7 +19,7 @@ const WATCH: Record<string, string[]> = {
   test_orders: ["snapshot"],
   scribe_sessions: ["scribe", "scribe-sessions"],
   documents: ["timeline", "snapshot"],
-  pet_clinic_access: ["patients", "pets", "picker", "snapshot"],
+  pet_clinic_access: ["patients", "pets", "picker", "snapshot", "clinic-activity"],
   clinic_doctors: ["doctors"],
 };
 

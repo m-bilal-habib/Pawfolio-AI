@@ -1,16 +1,20 @@
-// The Pawfolio AI logo (ex libris bookplate): its shapes, the SVG it builds, the favicon and app icon files made from
-// it by scripts/build-brand-assets.mjs, and the clinic app's copy of the shapes. Run: npm run test:unit
-// If a file check fails after changing src/components/brand/mark.ts, run: npm run brand:assets
+// Brand assets built by scripts/build-brand-assets.mjs. The website and clinic app use the hedgehog logo
+// (brand-src/pawfolio-ai-logo.jpg, cut out of its cream background); the owner app keeps the ex libris bookplate mark
+// (src/components/brand/mark.ts). Run: npm run test:unit. If a file check fails, run: npm run brand:assets
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, it } from "node:test";
 import * as mark from "../../src/components/brand/mark.ts";
-import { packIco } from "../../scripts/build-brand-assets.mjs";
+import sharp from "sharp";
+import { LOGO_CROPS, cutOutLogo, packIco } from "../../scripts/build-brand-assets.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const read = (rel) => readFileSync(join(ROOT, rel));
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** True for a WebP file (RIFF container with the WEBP tag). */
+const isWebp = (buf) => buf.subarray(0, 4).toString("latin1") === "RIFF" && buf.subarray(8, 12).toString("latin1") === "WEBP";
 
 /** Width and height from a PNG's IHDR chunk. */
 function pngSize(buf) {
@@ -94,12 +98,67 @@ describe("packIco", () => {
   });
 });
 
+describe("cutOutLogo", () => {
+  // A 40 px cream square with a dark 10 px block in the middle, and a cream "hole" inside the block that does not
+  // touch the edge (like the cream on the logo's banner): only cream joined to the edges turns transparent.
+  const synthetic = async () => {
+    const W = 40;
+    const px = Buffer.alloc(W * W * 3);
+    for (let y = 0; y < W; y++)
+      for (let x = 0; x < W; x++) {
+        const inBlock = x >= 15 && x < 25 && y >= 15 && y < 25;
+        const hole = x >= 19 && x < 21 && y >= 19 && y < 21;
+        const c = inBlock && !hole ? [27, 59, 43] : [254, 248, 233];
+        px.set(c, (y * W + x) * 3);
+      }
+    return sharp(px, { raw: { width: W, height: W, channels: 3 } }).png().toBuffer();
+  };
+
+  it("makes the background clear, keeps the artwork and the cream enclosed by it", async () => {
+    const out = await cutOutLogo(await synthetic());
+    const { data, info } = await sharp(out).raw().toBuffer({ resolveWithObject: true });
+    assert.equal(info.channels, 4);
+    const alphaAt = (x, y) => data[(y * info.width + x) * 4 + 3];
+    assert.equal(alphaAt(0, 0), 0, "corner is transparent");
+    assert.equal(alphaAt(10, 30), 0, "background is transparent");
+    assert.equal(alphaAt(16, 16), 255, "artwork stays solid");
+    assert.equal(alphaAt(19, 19), 255, "enclosed cream stays solid");
+    assert.deepEqual([...data.subarray((16 * info.width + 16) * 4, (16 * info.width + 16) * 4 + 3)], [27, 59, 43]);
+  });
+
+  it("crops stay inside the 1254 px source", async () => {
+    const { width, height } = await sharp(read("brand-src/pawfolio-ai-logo.jpg")).metadata();
+    for (const area of Object.values(LOGO_CROPS)) {
+      assert.ok(area.left >= 0 && area.top >= 0, JSON.stringify(area));
+      assert.ok(area.left + area.width <= width && area.top + area.height <= height, JSON.stringify(area));
+    }
+  });
+});
+
 describe("generated icon files", () => {
-  it("SVG icons match the current mark", () => {
-    assert.equal(read("src/app/icon.svg").toString(), mark.markSvg());
-    assert.equal(read("clinic-app/public/icon.svg").toString(), mark.markSvg());
+  it("the website and clinic app use PNG icons from the hedgehog logo, not the old SVG mark", () => {
+    assert.equal(existsSync(join(ROOT, "src/app/icon.svg")), false, "src/app/icon.svg would override icon.png");
+    assert.equal(existsSync(join(ROOT, "clinic-app/public/icon.svg")), false);
     assert.equal(read("public/brand/pawfolio-mark.svg").toString(), mark.markSvg({ rule: true }));
   });
+
+  for (const file of [
+    "public/brand/pawfolio-ai-logo.webp",
+    "public/brand/pawfolio-ai-mascot.webp",
+    "clinic-app/src/assets/brand/pawfolio-ai-logo.webp",
+    "clinic-app/src/assets/brand/pawfolio-ai-mascot.webp",
+  ]) {
+    it(`${file} is a small WebP with transparency`, async () => {
+      const buf = read(file);
+      assert.ok(isWebp(buf), "not a WebP");
+      assert.ok(buf.length < 200_000, `${buf.length} bytes`);
+      const meta = await sharp(buf).metadata();
+      assert.equal(meta.hasAlpha, true);
+      const { data, info } = await sharp(buf).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      assert.equal(data[3], 0, "top-left corner should be transparent");
+      assert.ok(info.width >= 256);
+    });
+  }
 
   it("website favicon.ico holds 16, 32 and 48 px PNGs", () => {
     const ico = read("src/app/favicon.ico");
@@ -121,6 +180,8 @@ describe("generated icon files", () => {
   });
 
   for (const [file, size] of [
+    ["src/app/icon.png", 192],
+    ["clinic-app/public/icon.png", 192],
     ["src/app/apple-icon.png", 180],
     ["clinic-app/public/apple-touch-icon.png", 180],
     ["mobile/assets/images/favicon.png", 48],
@@ -137,34 +198,13 @@ describe("generated icon files", () => {
   }
 });
 
-describe("clinic app copy of the mark", () => {
+describe("clinic app logo components", () => {
   const src = read("clinic-app/src/components/BrandMark.tsx").toString();
-  const constant = (name) => {
-    const m = new RegExp(`export const ${name} =\\s*"([^"]+)"`).exec(src);
-    assert.ok(m, `${name} missing from the clinic BrandMark`);
-    return m[1];
-  };
 
-  it("has the same plate, rule, pad and paw position", () => {
-    assert.equal(constant("PLATE_PATH"), mark.PLATE_PATH);
-    assert.equal(constant("PLATE_RULE_PATH"), mark.PLATE_RULE_PATH);
-    assert.equal(constant("PAW_PAD_PATH"), mark.PAW_PAD_PATH);
-    assert.equal(constant("PAW_TRANSFORM"), mark.PAW_TRANSFORM);
-  });
-
-  it("has the same toes and leaves", () => {
-    const toes = [...src.matchAll(/\{ cx: (-?[\d.]+), cy: (-?[\d.]+), rx: (-?[\d.]+), ry: (-?[\d.]+), rotate: (-?[\d.]+) \}/g)].map(
-      ([, cx, cy, rx, ry, rotate]) => ({ cx: +cx, cy: +cy, rx: +rx, ry: +ry, rotate: +rotate }),
-    );
-    assert.deepEqual(toes, mark.PAW_TOES.map((t) => ({ ...t })));
-    const leaves = /LEAF_PATHS = \[([\s\S]*?)\]/.exec(src)[1].match(/"([^"]+)"/g).map((s) => s.slice(1, -1));
-    assert.deepEqual(leaves, [...mark.LEAF_PATHS]);
-  });
-
-  it("uses the same colours", () => {
-    assert.match(src, new RegExp(`const INK = "${mark.BRAND_COLORS.ink}"`));
-    assert.match(src, new RegExp(`const CREAM = "${mark.BRAND_COLORS.cream}"`));
-    assert.match(src, new RegExp(`const SAGE = "${mark.BRAND_COLORS.sage}"`));
+  it("show the generated hedgehog images", () => {
+    assert.match(src, /from "@\/assets\/brand\/pawfolio-ai-logo\.webp"/);
+    assert.match(src, /from "@\/assets\/brand\/pawfolio-ai-mascot\.webp"/);
+    assert.doesNotMatch(src, /PLATE_PATH|<svg/, "the bookplate drawing is gone from the clinic app");
   });
 });
 
@@ -189,10 +229,17 @@ describe("owner app icon settings", () => {
 });
 
 describe("website and clinic app point at the icons", () => {
-  it("clinic app index.html links the SVG favicon and the Apple touch icon", () => {
+  it("clinic app index.html links the PNG favicon and the Apple touch icon", () => {
     const html = read("clinic-app/index.html").toString();
-    assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\/icon\.svg" \/>/);
+    assert.match(html, /<link rel="icon" type="image\/png" href="\/icon\.png" \/>/);
     assert.match(html, /<link rel="apple-touch-icon" href="\/apple-touch-icon\.png" \/>/);
+  });
+
+  it("the homepage header and footer show the hedgehog", () => {
+    const chrome = read("src/components/landing-lp/chrome.tsx").toString();
+    assert.match(chrome, /\/brand\/pawfolio-ai-mascot\.webp/);
+    assert.match(chrome, /\/brand\/pawfolio-ai-logo\.webp/);
+    assert.doesNotMatch(chrome, /Bookplate|brand\/Logo/);
   });
 
   it("no source file still shows the old square paw logo", () => {

@@ -168,7 +168,7 @@ describe("sign-in emails, codes and new passwords", () => {
   });
   it("uses only the site's origin and the checked clinic path", () => {
     expect(authRedirectUrl("/clinic/x", { siteUrl: "https://pawfolio-ai.vercel.app/some/path?q=1", origin: "http://a" })).toBe("https://pawfolio-ai.vercel.app/clinic/x");
-    expect(authRedirectUrl("//evil.example", { siteUrl: "https://pawfolio-ai.vercel.app", origin: "http://a" })).toBe("https://pawfolio-ai.vercel.app/clinic/queue");
+    expect(authRedirectUrl("//evil.example", { siteUrl: "https://pawfolio-ai.vercel.app", origin: "http://a" })).toBe(`https://pawfolio-ai.vercel.app${CLINIC_HOME}`);
   });
   it.each(["javascript:alert(1)", "not a url", "ftp://files.example"])("ignores the unusable site address %s", (siteUrl) => {
     expect(authRedirectUrl("/clinic/queue", { siteUrl, origin: "http://localhost:3000" })).toBe("http://localhost:3000/clinic/queue");

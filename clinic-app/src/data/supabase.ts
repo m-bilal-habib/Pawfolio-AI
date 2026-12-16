@@ -20,7 +20,7 @@ import {
   type VisitStatus,
 } from "@/shared/schemas";
 import { ScribeSoapDraft, type ScribeSession } from "@/shared/scribe";
-import type { DataClient, PatientProfile, PetPatch, PreVisitInfo, QueueRow, TodayDose } from "./client";
+import type { ClinicActivity, DataClient, PatientProfile, PetPatch, PreVisitInfo, QueueRow, TodayDose } from "./client";
 
 /* Rows come back snake_case from Postgres. These mappers are the only place that knows. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -424,6 +424,16 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
       return (ok(await query) as Tables<"pets">[]).map(pet);
     },
 
+    recentPatients: async (limit = 12) => {
+      const cid = await activeClinicId();
+      const n = Math.min(Math.max(1, limit), 50);
+      const query = cid
+        ? sb.from("pets").select("*, pet_clinic_access!inner(clinic_id)").eq("pet_clinic_access.clinic_id", cid).is("pet_clinic_access.revoked_at", null)
+        : sb.from("pets").select("*");
+      const rows = ok(await query.not("last_visit_on", "is", null).order("last_visit_on", { ascending: false }).limit(n)) as Tables<"pets">[];
+      return rows.map(pet);
+    },
+
     createPatient: async (input) => {
       const v = NewPatientInput.parse(input);
       const clinic = await myClinic();
@@ -482,6 +492,32 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
     },
 
     createHandoff: async (visitId) => ok(await sb.rpc("create_handoff", { p_visit: visitId })) as string,
+
+    clinicActivity: async (): Promise<ClinicActivity> => {
+      const cid = await activeClinicId();
+      const today = localDay();
+      const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
+      // visit_day is the clinic-local day the visit happened (computed by the database, migration 0023).
+      let vq = sb.from("visits").select("id, status, token_day, visit_day").in("status", ["done", ...QUEUED]).gte("created_at", `${addDays(today, -30)}T00:00:00Z`);
+      if (cid) vq = vq.eq("clinic_id", cid);
+      const rows = ok(await vq) as { id: string; status: VisitStatus; token_day: string | null; visit_day: string | null }[];
+      const done = rows.filter((r) => r.status === "done" && r.visit_day && r.visit_day >= days[0] && r.visit_day <= today);
+      const doneIds = done.map((r) => r.id);
+      let pq = sb.from("pet_clinic_access").select("pet_id", { count: "exact", head: true }).is("revoked_at", null);
+      if (cid) pq = pq.eq("clinic_id", cid);
+      const { count: patients, error: pErr } = await pq;
+      if (pErr) throw pErr;
+      const vaccines = doneIds.length
+        ? ok(await sb.from("health_entries").select("id").eq("kind", "vaccine").in("visit_id", doneIds)).length
+        : 0;
+      return {
+        days: days.map((day) => ({ day, visits: done.filter((r) => r.visit_day === day).length })),
+        vaccinations: vaccines,
+        seenToday: done.filter((r) => r.visit_day === today).length,
+        waitingToday: rows.filter((r) => QUEUED.includes(r.status) && r.token_day === today).length,
+        patients: patients ?? 0,
+      };
+    },
 
     followUps: async () => {
       const today = localDay();
@@ -777,6 +813,12 @@ export function createSupabaseClient(client: SupabaseClient): DataClient {
       const d = ok(await sb.from("documents").select("storage_path").eq("id", documentId).maybeSingle());
       if (!d) return null;
       const s = await sb.storage.from("documents").createSignedUrl(d.storage_path, 600);
+      return s.data?.signedUrl ?? null;
+    },
+
+    recordingUrl: async (audioPath) => {
+      const s = await sb.storage.from("documents").createSignedUrl(audioPath, 600);
+      if (s.error) throw s.error;
       return s.data?.signedUrl ?? null;
     },
 

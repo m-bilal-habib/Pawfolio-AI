@@ -18,3 +18,6 @@ supabase/.temp
 *.db
 *.log
 .claude
+
+# Brand source artwork (scripts/build-brand-assets.mjs reads it locally; the site serves the exported files)
+brand-src

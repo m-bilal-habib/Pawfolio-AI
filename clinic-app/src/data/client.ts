@@ -32,6 +32,19 @@ export interface TodayDose {
   log?: DoseLog;
 }
 
+/** The active clinic's recent activity, for the dashboard (all counts from saved records). */
+export interface ClinicActivity {
+  /** The last 7 days, oldest first: completed visits per local day. */
+  days: { day: string; visits: number }[];
+  /** Vaccines recorded at this clinic's visits in those 7 days. */
+  vaccinations: number;
+  /** Visits completed today, and patients with a token today still waiting or in the room. */
+  seenToday: number;
+  waitingToday: number;
+  /** Patients the clinic can open (its whole list; searches show at most 30 at a time). */
+  patients: number;
+}
+
 export interface QueueRow {
   visit: Visit;
   pet: Pet;
@@ -121,6 +134,8 @@ export interface DataClient {
 
   clinicQueue(): Promise<QueueRow[]>;
   searchPatients(query: string): Promise<Pet[]>;
+  /** The clinic's most recently seen patients (latest completed visit first). */
+  recentPatients(limit?: number): Promise<Pet[]>;
   createPatient(input: NewPatientInput): Promise<Pet>;
   /** "Add to my clinic": accept an owner's share link (or token) and keep ongoing access. */
   addPetToClinic(tokenOrLink: string): Promise<Pet>;
@@ -128,6 +143,8 @@ export interface DataClient {
   patientProfile(petId: string): Promise<PatientProfile | null>;
   /** Short-lived (10 minute) signed link to an uploaded document. Never a public URL. */
   documentUrl(documentId: string): Promise<string | null>;
+  /** A 10-minute link to play a Scribe recording (private storage; clinic members only). Null without a backend. */
+  recordingUrl(audioPath: string): Promise<string | null>;
   /**
    * Clinic upload of a test report or other file: Storage `<pet_id>/<doc_id>-<file>`, a `documents` row
    * (uploaded_by 'clinic', shown in the owner app) and a timeline entry. Linking a test order marks it resulted.
@@ -215,4 +232,6 @@ export interface DataClient {
   doctorPetIds(doctorId: string): Promise<string[]>;
   /** Light read for the queue's pre-visit card (no AI call). */
   preVisitInfo(petId: string): Promise<PreVisitInfo>;
+  /** Visits per day for the last 7 days, vaccinations and today's progress (dashboard). */
+  clinicActivity(): Promise<ClinicActivity>;
 }

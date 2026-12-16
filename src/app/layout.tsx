@@ -1,19 +1,18 @@
 import type { Metadata } from "next";
-import { Geist, Spectral } from "next/font/google";
+import { Inter, Nunito } from "next/font/google";
 import "./globals.css";
 
-// Type: Spectral (a book serif, matching the ex libris logo) for headings, Geist for everything you read and press.
-// Both are free (SIL Open Font License) and served from this site by next/font.
-const geist = Geist({
-  variable: "--font-geist",
+// Type: Nunito (rounded, friendly, like the hedgehog logo) for headings, Inter for everything you read and press.
+// Both are free (SIL Open Font License) and served from this site by next/font. The clinic app uses the same pair.
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
 });
 
-const spectral = Spectral({
-  variable: "--font-spectral",
+const nunito = Nunito({
+  variable: "--font-nunito",
   subsets: ["latin"],
-  weight: ["500", "600", "700", "800"],
-  style: ["normal", "italic"],
+  weight: ["600", "700", "800", "900"],
 });
 
 export const metadata: Metadata = {
@@ -30,7 +29,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body
-        className={`${geist.variable} ${spectral.variable} font-sans antialiased`}
+        className={`${inter.variable} ${nunito.variable} font-sans antialiased`}
       >
         {children}
       </body>

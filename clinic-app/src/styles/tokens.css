@@ -1,10 +1,10 @@
 /* Design tokens. data-mode on a layout root switches the whole palette.
-   Owner: warm cream/beige + sage. Clinic: cooler sage-tinted workspace, same family. */
+   Clinic and brand (sign-in): the Pawfolio AI look shared with the website (src/app/landing-lp.css): a deep botanical
+   forest-green sidebar, a warm ivory workspace, white cards, emerald actions and the mascot's teal as an accent.
+   Owner (the public share page): warm cream and sage, like the owner app. */
 
 :root,
-[data-mode="owner"],
-/* The clinic sign-in page wears the website's warm brand palette (the same values as the owner palette). */
-[data-mode="brand"] {
+[data-mode="owner"] {
   --background: #f7f4ea;
   --frame: #e8d5bd;
   --foreground: #49372d;
@@ -33,45 +33,70 @@
   --success: #536b55;
   --warn: #d99578;
   --info: #536b55;
+  --teal: #149b8e;
+  --teal-deep: #0e7268;
   --sidebar: #fff9f2;
   --sidebar-foreground: #49372d;
+
+  /* Status pills (text on its tint, both at WCAG AA). */
+  --pill-sage: #e3efdf;
+  --pill-sage-ink: #24553a;
+  --pill-amber: #fcebcf;
+  --pill-amber-ink: #7d4f07;
+  --pill-rose: #fbe3de;
+  --pill-rose-ink: #962f1d;
+  --pill-sky: #e0edf6;
+  --pill-sky-ink: #1f5677;
 
   --radius: 0.75rem;
 }
 
-[data-mode="clinic"] {
-  --background: #f2f4ee;
-  --frame: #e4e9df;
-  --foreground: #1f2a24;
+[data-mode="clinic"],
+[data-mode="brand"] {
+  --background: #faf7f0;
+  --frame: #efebdf;
+  --foreground: #1c2b22;
   --card: #ffffff;
-  --card-foreground: #1f2a24;
+  --card-foreground: #1c2b22;
   --popover: #ffffff;
-  --popover-foreground: #1f2a24;
-  --secondary: #ebefe6;
-  --secondary-foreground: #1f2a24;
-  --muted: #ebefe6;
-  --muted-foreground: #5e6b62;
-  --accent: #ebefe6;
-  --accent-foreground: #1f2a24;
-  --primary: #536b55;
+  --popover-foreground: #1c2b22;
+  --secondary: #f2efe5;
+  --secondary-foreground: #1c2b22;
+  --muted: #f2efe5;
+  --muted-foreground: #56665b;
+  --accent: #e8f0e3;
+  --accent-foreground: #1c2b22;
+  --primary: #2c6e49;
   --primary-foreground: #ffffff;
-  --border: #d9dfd3;
-  --input: #d9dfd3;
-  --ring: #536b55;
-  --destructive: #b5523b;
+  --border: #e5e8df;
+  --input: #dcdfd4;
+  --ring: #2c6e49;
+  --destructive: #b0412c;
 
   --tan: #b68b65;
   --caramel: #d4a77e;
-  --sage-soft: #a8bfa3;
-  --sage: #8fa58a;
-  --sage-deep: #536b55;
-  --success: #3f7a52;
-  --warn: #d99578;
-  --info: #4f7c8a;
-  --sidebar: #2f4034;
-  --sidebar-foreground: #e8efe6;
+  --sage-soft: #dce9d5;
+  --sage: #8fae8a;
+  --sage-deep: #2c6e49;
+  --success: #2c6e49;
+  --warn: #e3a54a;
+  --info: #2f6f93;
+  --teal: #149b8e;
+  --teal-deep: #0e7268;
+  --sidebar: #1b3b2b;
+  --sidebar-2: #214232;
+  --sidebar-foreground: #f4f7f2;
 
-  --radius: 0.625rem;
+  --pill-sage: #e3efdf;
+  --pill-sage-ink: #24553a;
+  --pill-amber: #fcebcf;
+  --pill-amber-ink: #7d4f07;
+  --pill-rose: #fbe3de;
+  --pill-rose-ink: #962f1d;
+  --pill-sky: #e0edf6;
+  --pill-sky-ink: #1f5677;
+
+  --radius: 1rem;
 }
 
 @theme inline {
@@ -102,15 +127,32 @@
   --color-success: var(--success);
   --color-warn: var(--warn);
   --color-info: var(--info);
+  --color-teal: var(--teal);
+  --color-teal-deep: var(--teal-deep);
   --color-sidebar: var(--sidebar);
+  --color-sidebar-2: var(--sidebar-2);
   --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-pill-sage: var(--pill-sage);
+  --color-pill-sage-ink: var(--pill-sage-ink);
+  --color-pill-amber: var(--pill-amber);
+  --color-pill-amber-ink: var(--pill-amber-ink);
+  --color-pill-rose: var(--pill-rose);
+  --color-pill-rose-ink: var(--pill-rose-ink);
+  --color-pill-sky: var(--pill-sky);
+  --color-pill-sky-ink: var(--pill-sky-ink);
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  /* Fonts (loaded in index.html): Geist for the dashboard, Geist Mono for codes and IDs, Spectral for brand headings. */
-  --font-sans: "Geist", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 4px);
+  --radius-lg: calc(var(--radius) - 2px);
+  --radius-xl: var(--radius);
+  --radius-2xl: calc(var(--radius) + 4px);
+  /* Fonts (loaded in index.html): Inter for everything you read and press, Nunito for rounded friendly headings
+     (font-display, and font-serif for older brand headings), Geist Mono for codes and IDs. */
+  --font-sans: "Inter", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Nunito", "Inter", ui-rounded, system-ui, sans-serif;
+  --font-serif: "Nunito", "Inter", ui-rounded, system-ui, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
-  --font-serif: "Spectral", Georgia, "Times New Roman", serif;
+
+  --shadow-card: 0 1px 2px rgb(27 59 43 / 0.05), 0 8px 24px -12px rgb(27 59 43 / 0.14);
+  --shadow-lift: 0 2px 4px rgb(27 59 43 / 0.06), 0 16px 32px -14px rgb(27 59 43 / 0.24);
 }

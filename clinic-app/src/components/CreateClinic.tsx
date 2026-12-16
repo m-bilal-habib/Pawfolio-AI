@@ -3,20 +3,24 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Building2, ClipboardCheck } from "lucide-react";
 import { ClinicProfileForm } from "@/components/ClinicProfileForm";
+import { BrandLockup } from "@/components/BrandMark";
 import { setActiveClinicId } from "@/lib/active-clinic";
 import { getSupabase } from "@/lib/supabase";
 import { listMissing, profileRpcArgs, profileToValues, profileUpdateArgs, type ClinicField, type ClinicProfile } from "@/shared/clinic-profile";
 
 function Shell({ icon, title, intro, children }: { icon: ReactNode; title: string; intro: ReactNode; children: ReactNode }) {
   return (
-    <main className="grid min-h-full place-items-center bg-background p-4 sm:p-6" data-mode="clinic">
-      <div className="w-full max-w-xl space-y-4 rounded-2xl border bg-card p-5 sm:p-6">
-        <div className="flex items-center gap-2">
-          {icon}
-          <h1 className="text-lg font-semibold">{title}</h1>
+    <main className="botanical-canvas grid min-h-full place-items-center bg-background p-4 sm:p-6" data-mode="clinic">
+      <div className="w-full max-w-xl space-y-4">
+      <BrandLockup tagline className="mx-auto flex w-fit" />
+      <div className="space-y-4 rounded-3xl border bg-card p-5 shadow-card sm:p-7">
+        <div className="flex items-center gap-2.5">
+          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-accent text-primary">{icon}</span>
+          <h1 className="font-display text-2xl font-black text-[#1b3b2b]">{title}</h1>
         </div>
         <p className="text-sm text-muted-foreground">{intro}</p>
         {children}
+      </div>
       </div>
     </main>
   );
@@ -51,7 +55,7 @@ export function CreateClinic({ email, onCancel, onSignOut }: { email?: string; o
           if (error) throw new Error(error.message);
           setActiveClinicId(data as string);
           await qc.invalidateQueries();
-          navigate("/clinic/queue", { replace: true });
+          navigate("/clinic/dashboard", { replace: true });
         }}
       >
         {onCancel && (

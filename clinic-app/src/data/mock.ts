@@ -210,6 +210,7 @@ export function createMockClient(): DataClient {
         tests: [],
       };
     },
+    recordingUrl: async () => null,
     documentUrl: async () => null,
     uploadClinicReport: async () => {
       throw new Error("Uploading needs the Pawfolio backend.");
@@ -398,6 +399,20 @@ export function createMockClient(): DataClient {
       };
     },
 
+    clinicActivity: async () => {
+      const today = new Date().toISOString().slice(0, 10);
+      const back = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+      const days = Array.from({ length: 7 }, (_, i) => back(6 - i));
+      const done = visits.filter((v) => v.status === "done" && days.includes(v.createdAt.slice(0, 10)));
+      return {
+        days: days.map((day) => ({ day, visits: done.filter((v) => v.createdAt.slice(0, 10) === day).length })),
+        vaccinations: entries.filter((e) => e.kind === "vaccine" && e.visitId && done.some((v) => v.id === e.visitId)).length,
+        seenToday: done.filter((v) => v.createdAt.slice(0, 10) === today).length,
+        waitingToday: visits.filter((v) => ["confirmed", "checked_in", "in_room"].includes(v.status)).length,
+        patients: pets.length,
+      };
+    },
+
     clinicQueue: async (): Promise<QueueRow[]> => {
       const q = activeQueue();
       const rows = visits
@@ -409,9 +424,15 @@ export function createMockClient(): DataClient {
     searchPatients: async (q) => {
       const s = q.trim().toLowerCase();
       if (!s) return pets;
-      if (looksLikePhone(s)) return pets.filter((p) => p.ownerPhone && p.ownerPhone.replace(/D/g, "").includes(phoneKey(s)));
+      if (looksLikePhone(s)) return pets.filter((p) => p.ownerPhone && p.ownerPhone.replace(/\D/g, "").includes(phoneKey(s)));
       return pets.filter((p) => p.name.toLowerCase().includes(s) || p.ownerName?.toLowerCase().includes(s));
     },
+
+    recentPatients: async (limit = 12) =>
+      pets
+        .filter((p) => p.lastVisitOn)
+        .sort((a, b) => (b.lastVisitOn ?? "").localeCompare(a.lastVisitOn ?? ""))
+        .slice(0, limit),
 
     addPetToClinic: async () => {
       throw new Error("Adding from a share link needs the Supabase backend.");

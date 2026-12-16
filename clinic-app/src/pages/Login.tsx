@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Check, Clock, Hash, KeyRound, Mail, Mic, PawPrint, ShieldCheck, Users } from "lucide-react";
-import { BrandLockup } from "@/components/BrandMark";
+import { BrandLockup, BrandMascot } from "@/components/BrandMark";
 import { useAuth } from "@/app/auth";
 import { Button } from "@/components/kit";
 import { PawLoader } from "@/components/PawLoader";
@@ -211,12 +211,12 @@ export default function Login() {
   const errorId = error ? "login-error" : undefined;
 
   return (
-    <main data-mode="brand" className="min-h-full bg-background font-sans text-foreground">
+    <main data-mode="brand" className="botanical-canvas min-h-full bg-background font-sans text-foreground">
       <div className="mx-auto grid min-h-full max-w-[1320px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-6 lg:p-5">
         <section className="flex min-h-full flex-col px-5 pt-5 pb-6 sm:px-10 lg:px-12">
           <header className="flex items-center justify-between gap-4">
             <Link to="/" aria-label="Pawfolio AI home" className="flex min-h-11 items-center">
-              <BrandLockup />
+              <BrandLockup tagline />
             </Link>
             <Link to="/" className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-muted-foreground hover:text-foreground">
               <ArrowLeft className="size-4" aria-hidden />
@@ -229,11 +229,11 @@ export default function Login() {
           <div className="flex flex-1 flex-col justify-center py-10">
             <div className="login-rise mx-auto w-full max-w-[440px]">
               <div aria-hidden="true" className="mb-6 flex lg:hidden">
-                <img src={photo("dog.jpg")} alt="" className="size-16 -rotate-6 rounded-full object-cover shadow-[0_0_0_4px_#FFF9F2]" />
-                <img src={photo("cat.jpg")} alt="" className="-ml-3 mt-3 size-14 rotate-6 rounded-full object-cover shadow-[0_0_0_4px_#FFF9F2]" />
+                <img src={photo("dog.jpg")} alt="" className="size-16 -rotate-6 rounded-full object-cover shadow-[0_0_0_4px_#faf7f0]" />
+                <img src={photo("cat.jpg")} alt="" className="-ml-3 mt-3 size-14 rotate-6 rounded-full object-cover shadow-[0_0_0_4px_#faf7f0]" />
               </div>
-              <p className="font-serif text-xl text-sage-deep italic">clinic portal</p>
-              <h1 className="mt-2 font-serif text-[clamp(34px,4.2vw,48px)] leading-[1.06] font-bold tracking-[-.015em] text-balance">
+              <p className="inline-flex items-center gap-1.5 rounded-full bg-pill-sage px-3 py-1 text-sm font-bold text-pill-sage-ink">Clinic portal</p>
+              <h1 className="mt-3 font-display text-[clamp(34px,4.2vw,48px)] leading-[1.06] font-black tracking-[-.015em] text-balance text-[#1b3b2b]">
                 {tab === "signup" ? "Create your clinic account." : "Welcome back to your clinic."}
               </h1>
               <p className="mt-3 text-[15.5px] leading-relaxed text-muted-foreground">
@@ -242,7 +242,7 @@ export default function Login() {
                   : "Log in with your clinic email and password."}
               </p>
 
-              <div className="mt-7 rounded-[26px] border border-[#49372D]/[.07] bg-card p-6 shadow-[inset_0_1px_0_#fff,0_30px_60px_-40px_rgba(73,55,45,.45)] sm:p-7">
+              <div className="mt-7 rounded-[26px] border border-[#1b3b2b]/[.07] bg-card p-6 shadow-[inset_0_1px_0_#fff,0_30px_60px_-40px_rgba(73,55,45,.45)] sm:p-7">
                 {supabaseMisconfigured() ? (
                   <p role="alert" className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
                     {CONFIG_HELP}
@@ -263,7 +263,7 @@ export default function Login() {
                       <span className="mx-auto grid size-14 place-items-center rounded-full bg-sage-deep text-white">
                         <Mail className="size-6" aria-hidden />
                       </span>
-                      <h2 className="font-serif text-2xl font-bold">Check your email</h2>
+                      <h2 className="font-display text-2xl font-black text-[#1b3b2b]">Check your email</h2>
                       <p className="text-sm leading-relaxed text-muted-foreground">
                         {codeTyped ? "Type the code from the email we sent to" : sentKind === "signup" ? "We sent a verification code to" : "We sent a sign-in code to"}{" "}
                         <b className="font-semibold break-all text-foreground">{sentTo}</b>.{" "}
@@ -462,7 +462,7 @@ export default function Login() {
                   { Icon: Mic, text: "English & اردو" },
                   { Icon: Users, text: "Every doctor, one history" },
                 ].map(({ Icon, text }) => (
-                  <li key={text} className="inline-flex items-center gap-1.5 rounded-full border border-[#49372D]/10 bg-card px-3 py-1.5 text-[13px] font-semibold">
+                  <li key={text} className="inline-flex items-center gap-1.5 rounded-full border border-[#1b3b2b]/10 bg-card px-3 py-1.5 text-[13px] font-semibold">
                     <Icon className="size-4 text-sage-deep" aria-hidden />
                     {text}
                   </li>
@@ -483,15 +483,16 @@ export default function Login() {
           </p>
         </section>
 
-        <aside aria-hidden="true" className="relative hidden overflow-hidden rounded-[36px] bg-[#FDF3D7] lg:block">
+        <aside aria-hidden="true" className="relative hidden overflow-hidden rounded-[36px] bg-[#1b3b2b] lg:block">
           <img src={photo("vet.jpg")} alt="" className="absolute inset-0 size-full object-cover object-[55%_35%]" />
-          <PawPrint className="absolute top-8 right-10 size-8 rotate-12 text-[#FFF9F2]/90" />
+          <span className="absolute inset-0 bg-gradient-to-t from-[#1b3b2b]/70 via-transparent to-[#1b3b2b]/25" />
+          <PawPrint className="absolute top-8 right-10 size-8 rotate-12 text-[#faf7f0]/90" />
 
-          <div className="login-bob absolute top-[9%] left-8 flex items-center gap-2.5 rounded-full bg-[#49372D] py-2 pr-4 pl-2 text-[#FFF9F2] shadow-[0_18px_30px_-16px_rgba(42,33,28,.6)]">
-            <span className="grid size-8 place-items-center rounded-full bg-[#D99578] text-[#2A211C]">
+          <div className="login-bob absolute top-[9%] left-8 flex items-center gap-2.5 rounded-full bg-[#1b3b2b] py-2 pr-4 pl-2 text-[#f4f7f2] shadow-[0_18px_30px_-16px_rgba(13,31,22,.6)]">
+            <span className="grid size-8 place-items-center rounded-full bg-[#1ca396] text-white">
               <Mic className="size-4" />
             </span>
-            <span className="login-bars flex h-5 items-center gap-[3px] text-[#F8DFA0]">
+            <span className="login-bars flex h-5 items-center gap-[3px] text-[#9fe0c0]">
               {[9, 18, 12, 20, 10, 16].map((h, i) => (
                 <i key={i} style={{ height: h, animationDelay: `${-i * 0.2}s` }} />
               ))}
@@ -499,25 +500,25 @@ export default function Login() {
             <span className="text-[13px] font-semibold">Recording · اردو</span>
           </div>
 
-          <div className="login-bob login-bob-slow absolute top-[38%] right-8 rounded-[18px] bg-[#FFF9F2] px-4 py-3 shadow-[0_18px_30px_-16px_rgba(73,55,45,.45)]">
-            <p className="text-[11px] font-bold tracking-[.06em] text-[#6B5A4E] uppercase">SOAP · Bella, 3 yrs</p>
+          <div className="login-bob login-bob-slow absolute top-[38%] right-8 rounded-[18px] bg-[#fffdf8] px-4 py-3 shadow-[0_18px_30px_-16px_rgba(13,31,22,.45)]">
+            <p className="text-[11px] font-bold tracking-[.06em] text-[#56665b] uppercase">Visit notes · SOAP</p>
             <p className="mt-2 flex items-center gap-2 text-[13px] font-semibold">
-              <span className="rounded-full bg-[#F3E8DA] px-2.5 py-1.5">AI draft</span>
-              <ArrowRight className="size-4 text-[#A65A3C]" />
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#536B55] px-2.5 py-1.5 text-white">
+              <span className="rounded-full bg-pill-amber px-2.5 py-1.5 text-pill-amber-ink">AI draft</span>
+              <ArrowRight className="size-4 text-[#2c6e49]" />
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#2c6e49] px-2.5 py-1.5 text-white">
                 <Check className="size-3.5 stroke-[3]" />
                 Vet confirmed
               </span>
             </p>
           </div>
 
-          <div className="absolute inset-x-8 bottom-8 rounded-[24px] bg-[#FFF9F2] p-6 shadow-[0_30px_50px_-30px_rgba(42,33,28,.55)]">
-            <p className="font-serif text-lg text-[#536B55] italic">our safety promise</p>
-            <p className="mt-1 font-serif text-[30px] leading-[1.1] font-bold tracking-[-.01em] text-[#49372D]">
+          <div className="absolute inset-x-8 bottom-8 rounded-[24px] bg-[#fffdf8] p-6 shadow-[0_30px_50px_-30px_rgba(13,31,22,.55)]">
+            <p className="text-sm font-bold tracking-wide text-[#2c6e49] uppercase">Our safety promise</p>
+            <p className="mt-1 font-display text-[30px] leading-[1.1] font-black tracking-[-.01em] text-[#1b3b2b]">
               AI drafts. The veterinarian decides.
             </p>
-            <p className="mt-3 flex items-center gap-2.5 text-sm text-[#6B5A4E]">
-              <span className="grid size-8 flex-none place-items-center rounded-full bg-[#536B55] text-[11px] font-bold text-white">DS</span>
+            <p className="mt-3 flex items-center gap-2.5 text-sm text-[#56665b]">
+              <BrandMascot className="size-10 flex-none" />
               Every note stays a draft until the doctor on duty confirms it.
             </p>
           </div>

@@ -4,7 +4,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearCooldowns } from "@/lib/login";
+import { CLINIC_HOME, clearCooldowns } from "@/lib/login";
 import Login from "./Login";
 
 const h = vi.hoisted(() => {
@@ -178,7 +178,7 @@ describe("Clinic login page: Log in and Sign up", () => {
     expect(await screen.findByText("Check your email")).toBeTruthy();
     expect(screen.getByText("dr.ali@greenpaws.pk")).toBeTruthy();
     expect(screen.getByText(/We sent a verification code/)).toBeTruthy();
-    expect(h.client.auth.signInWithOtp).toHaveBeenCalledWith({ email: "dr.ali@greenpaws.pk", options: { emailRedirectTo: `${window.location.origin}/clinic/queue` } });
+    expect(h.client.auth.signInWithOtp).toHaveBeenCalledWith({ email: "dr.ali@greenpaws.pk", options: { emailRedirectTo: `${window.location.origin}${CLINIC_HOME}` } });
     expect(h.client.auth.signUp).not.toHaveBeenCalled();
 
     fireEvent.change(codeInput(), { target: { value: " 1234 5678 " } });
@@ -197,7 +197,7 @@ describe("Clinic login page: Log in and Sign up", () => {
     renderLogin(from);
     startSignUp();
     await screen.findByText("Check your email");
-    expect(h.client.auth.signInWithOtp.mock.calls[0][0].options.emailRedirectTo).toBe(`${window.location.origin}/clinic/queue`);
+    expect(h.client.auth.signInWithOtp.mock.calls[0][0].options.emailRedirectTo).toBe(`${window.location.origin}${CLINIC_HOME}`);
   });
 
   it("links emails to the public site address when one is set", async () => {
@@ -375,10 +375,10 @@ describe("Clinic login page: session, setup and demo", () => {
     expect(screen.getByTestId("landed").textContent).toBe("/clinic/settings");
   });
 
-  it("sends a signed-in user to the queue when the return page is unsafe", () => {
+  it("sends a signed-in user to the clinic home when the return page is unsafe", () => {
     h.auth.session = { user: { id: "u1" } };
     renderLogin("https://evil.example");
-    expect(screen.getByTestId("landed").textContent).toBe("/clinic/queue");
+    expect(screen.getByTestId("landed").textContent).toBe(CLINIC_HOME);
   });
 
   it("hides the demo buttons unless demo sign-in is on", () => {

@@ -260,6 +260,15 @@ describe("visit report", () => {
     expect(est.patient.find((x) => x.label === "Sex / Age")?.value).toBe("Female, spayed / Not recorded");
   });
 
+  it("still builds the report for a visit whose saved summary has no owner text", () => {
+    const v = sampleVisit();
+    const partial = { ...v, summary: { savedAt: v.summary!.savedAt } } as unknown as Visit;
+    const i = reportInputOf(input({ visit: partial }) as never);
+    expect(i.visit.summaryEn).toBeUndefined();
+    expect(i.visit.summaryUr).toBeUndefined();
+    expect(() => buildVisitReportFor(input({ visit: partial }))).not.toThrow();
+  });
+
   it("uses only the doctor profile linked to the visit", () => {
     const other = { ...input().doctor, id: id(), name: "Dr. Other" };
     expect(reportInputOf(input({ doctor: other }) as never).doctor).toBeNull();

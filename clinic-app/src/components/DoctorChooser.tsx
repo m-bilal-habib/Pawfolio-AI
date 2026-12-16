@@ -55,12 +55,12 @@ export function DoctorChooser() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/50 p-0 sm:items-center sm:p-6">
-      <div role="dialog" aria-modal="true" aria-labelledby="doctor-chooser-title" className="w-full max-w-md space-y-4 rounded-t-2xl bg-card p-5 shadow-lg sm:rounded-2xl">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#0d1f16]/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-6">
+      <div role="dialog" aria-modal="true" aria-labelledby="doctor-chooser-title" className="w-full max-w-md space-y-4 rounded-t-3xl border bg-card p-6 shadow-lift sm:rounded-3xl">
         <div className="flex items-start gap-3">
-          <Stethoscope className="mt-1 size-5 text-primary" aria-hidden />
+          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-accent text-primary"><Stethoscope className="size-5" aria-hidden /></span>
           <div className="min-w-0 flex-1">
-            <h2 id="doctor-chooser-title" className="text-lg font-semibold">Select Doctor Profile</h2>
+            <h2 id="doctor-chooser-title" className="font-display text-xl font-extrabold text-[#1b3b2b]">Select Doctor Profile</h2>
             <p className="text-sm text-muted-foreground">Who's examining at {clinicName}? New visits and Scribe recordings are saved under this doctor.</p>
           </div>
           {canClose && (

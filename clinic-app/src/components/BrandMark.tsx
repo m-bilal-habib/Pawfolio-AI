@@ -1,64 +1,40 @@
-// The Pawfolio AI logo: an "ex libris" bookplate holding a paw print and two leaves. The shapes are a copy of
-// src/components/brand/mark.ts (the website's source of truth); tests/unit/brand-mark.test.mjs fails if they drift.
+// The Pawfolio AI hedgehog logo (built from brand-src/pawfolio-ai-logo.jpg by scripts/build-brand-assets.mjs).
+import logoUrl from "@/assets/brand/pawfolio-ai-logo.webp";
+import mascotUrl from "@/assets/brand/pawfolio-ai-mascot.webp";
+import { cn } from "@/lib/utils";
 
-const INK = "#49372D";
-const CREAM = "#FFF9F2";
-const SAGE = "#536B55";
+/** The full logo: the hedgehog holding the paw with the "Pawfolio AI" banner. Its text is the image's name. */
+export function BrandLogo({ className }: { className?: string }) {
+  return <img src={logoUrl} alt="Pawfolio AI" width={480} height={480} decoding="async" className={cn("h-auto select-none", className)} draggable={false} />;
+}
 
-export const PLATE_PATH = "M9 2H55A7 7 0 0 0 62 9V55A7 7 0 0 0 55 62H9A7 7 0 0 0 2 55V9A7 7 0 0 0 9 2Z";
-export const PLATE_RULE_PATH = "M13 7H51A12.1 12.1 0 0 0 57 13V51A12.1 12.1 0 0 0 51 57H13A12.1 12.1 0 0 0 7 51V13A12.1 12.1 0 0 0 13 7Z";
-export const PAW_PAD_PATH =
-  "M10 9.2c2.6 0 5 3 5 5.3 0 1.7-1.3 2.6-2.9 2.6-.9 0-1.4-.4-2.1-.4s-1.2.4-2.1.4C6.3 17.1 5 16.2 5 14.5c0-2.3 2.4-5.3 5-5.3z";
-export const PAW_TOES = [
-  { cx: 3.6, cy: 8.5, rx: 1.7, ry: 2.2, rotate: -20 },
-  { cx: 7.3, cy: 4.7, rx: 1.8, ry: 2.3, rotate: -6 },
-  { cx: 12.8, cy: 4.5, rx: 1.8, ry: 2.3, rotate: 8 },
-  { cx: 16.4, cy: 8.7, rx: 1.7, ry: 2.1, rotate: 22 },
-] as const;
-export const PAW_TRANSFORM = "translate(14 9) scale(1.8)";
-export const LEAF_PATHS = [
-  "M32 55c-4-.6-6.6-3-7.3-6.4 4 .1 6.6 2.7 7.3 6.4z",
-  "M32 55c4-.6 6.6-3 7.3-6.4-4 .1-6.6 2.7-7.3 6.4z",
-] as const;
-
-/** The bookplate mark. Decorative unless a title is given (then it is announced as an image with that name). */
-export function BrandMark({ className = "", rule = true, title }: { className?: string; rule?: boolean; title?: string }) {
+/** The hedgehog on its own. Decorative unless a title is given. */
+export function BrandMascot({ className, title }: { className?: string; title?: string }) {
   return (
-    <svg
-      viewBox="0 0 64 64"
-      className={className}
-      role={title ? "img" : undefined}
-      aria-label={title}
+    <img
+      src={mascotUrl}
+      alt={title ?? ""}
       aria-hidden={title ? undefined : true}
-      focusable="false"
-    >
-      <path d={PLATE_PATH} fill={CREAM} stroke={INK} strokeWidth={3} />
-      {rule && <path d={PLATE_RULE_PATH} fill="none" stroke={INK} strokeWidth={1.2} />}
-      <g transform={PAW_TRANSFORM} fill={INK}>
-        <path d={PAW_PAD_PATH} />
-        {PAW_TOES.map((t) => (
-          <ellipse key={t.cx} cx={t.cx} cy={t.cy} rx={t.rx} ry={t.ry} transform={`rotate(${t.rotate} ${t.cx} ${t.cy})`} />
-        ))}
-      </g>
-      {LEAF_PATHS.map((d) => (
-        <path key={d} d={d} fill={SAGE} />
-      ))}
-    </svg>
+      width={256}
+      height={256}
+      decoding="async"
+      draggable={false}
+      className={cn("h-auto object-contain select-none", className)}
+    />
   );
 }
 
-/** Mark plus the "Pawfolio" wordmark in the brand serif. */
-export function BrandLockup({ className = "", tone = "ink", label = "AI" }: { className?: string; tone?: "ink" | "light"; label?: string }) {
+/** Hedgehog plus the "Pawfolio AI" wordmark (and optionally the tagline). */
+export function BrandLockup({ className = "", tone = "ink", tagline = false }: { className?: string; tone?: "ink" | "light"; tagline?: boolean }) {
+  const light = tone === "light";
   return (
-    <span className={`inline-flex items-center gap-2.5 ${className}`}>
-      <BrandMark className="size-9 flex-none -rotate-3" />
-      <span className={`font-serif text-[23px] leading-none font-bold tracking-[-.01em] ${tone === "light" ? "text-white" : "text-[#49372D]"}`}>
-        Pawfolio
-        {label && (
-          <span className={`ml-1.5 align-[.3em] font-sans text-[10.5px] font-bold tracking-[.14em] ${tone === "light" ? "text-[#F3C9B4]" : "text-[#A65A3C]"}`}>
-            {label}
-          </span>
-        )}
+    <span className={cn("inline-flex items-center gap-2.5", className)}>
+      <BrandMascot className="size-11 flex-none drop-shadow-sm" />
+      <span className="leading-none">
+        <span className={cn("font-display text-[22px] font-black tracking-[-.01em]", light ? "text-white" : "text-[#1b3b2b]")}>
+          Pawfolio <span className={light ? "text-[#5fd3c6]" : "text-teal-deep"}>AI</span>
+        </span>
+        {tagline && <span className={cn("mt-1 block text-[11px] font-medium", light ? "text-white/75" : "text-muted-foreground")}>Vet Connect · Care More</span>}
       </span>
     </span>
   );

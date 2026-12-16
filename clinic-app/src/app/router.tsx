@@ -4,6 +4,7 @@ import Login from "@/pages/Login";
 import { RequireAuth } from "@/app/auth";
 import { useClinic } from "@/app/clinic-context";
 import { ClinicLayout } from "@/layouts/ClinicLayout";
+import Dashboard from "@/pages/clinic/Dashboard";
 import Queue from "@/pages/clinic/Queue";
 import Patients from "@/pages/clinic/Patients";
 import Scribe from "@/pages/clinic/Scribe";
@@ -18,7 +19,7 @@ import { lazyWithRetry } from "@/lib/lazy-retry";
 function AddClinic() {
   const navigate = useNavigate();
   const { email } = useClinic();
-  return <CreateClinic email={email} onCancel={() => navigate("/clinic/queue")} />;
+  return <CreateClinic email={email} onCancel={() => navigate("/clinic/dashboard")} />;
 }
 
 /** Pages that belong to the website or the owner app are separate pages of the same site, so leave this app with a full load. */
@@ -45,7 +46,8 @@ export const router = createBrowserRouter([
             element: <ClinicLayout />,
             errorElement: <RouteError />,
             children: [
-              { index: true, element: <Navigate to="queue" replace /> },
+              { index: true, element: <Navigate to="dashboard" replace /> },
+              { path: "dashboard", element: <Dashboard /> },
               { path: "queue", element: <Queue /> },
               { path: "scribe", element: <Scribe /> },
               { path: "scribe/:sessionId", element: <ScribeReview /> },

@@ -20,7 +20,7 @@ export const PORTALS = {
 } as const;
 
 export const HERO = {
-  kicker: "one connected record",
+  kicker: "AI drafts, the veterinarian decides",
   titleLead: "The exam room and home, finally on the",
   titleEmphasis: "same page.",
   body:
@@ -75,16 +75,16 @@ export type LoopIcon = "mic" | "soap" | "shield" | "pill" | "folder";
 export const CARE_LOOP: readonly { step: string; title: string; body: string; icon: LoopIcon; tag?: string }[] = [
   { step: "01", title: "Record visit", body: "Voice or upload, in English or Urdu.", icon: "mic" },
   { step: "02", title: "AI drafts SOAP", body: "Structured notes, medicines and follow-ups.", icon: "soap" },
-  { step: "03", title: "Vet confirms", body: "The doctor on duty reviews and signs.", icon: "shield", tag: "Dr. Salim" },
+  { step: "03", title: "Vet confirms", body: "The doctor on duty reviews and signs.", icon: "shield", tag: "Doctor on duty" },
   { step: "04", title: "Home care plan", body: "Dose schedule and reminders, synced live.", icon: "pill", tag: "8:00 AM" },
   { step: "05", title: "Lifetime record", body: "Vaccines, visit history and SOAP PDFs.", icon: "folder", tag: "SOAP PDF" },
 ];
 
-/** The consultation story: Bella's visit with Dr. Salim, from dictation to the plan at home. */
+/** The consultation story: one example visit, from dictation to the plan at home (no real patient or doctor). */
 export const STORY = {
   kicker: "one visit, start to finish",
   title: "Watch a consultation become care at home.",
-  body: "Scroll to follow Bella's visit: Dr. Salim speaks, Pawfolio drafts, the vet confirms, and Bella's family gets a calm plan.",
+  body: "Scroll to follow an example visit: the vet speaks, Pawfolio drafts, the vet confirms, and the family gets a calm plan.",
   steps: ["1 · Spoken", "2 · Verified", "3 · At home"],
   transcript: [
     { lang: "URDU", text: "“Do din se khaansi hai, khana theek kha rahi hai.”" },
@@ -99,7 +99,7 @@ export const STORY = {
   ],
   home: [
     { icon: "pill", title: "Amoxicillin · 1 ml", detail: "8:00 AM and 8:00 PM · 7 days" },
-    { icon: "calendar", title: "Recheck with Dr. Salim", detail: "Friday, 10:30 AM" },
+    { icon: "calendar", title: "Recheck with the same doctor", detail: "Friday, 10:30 AM" },
     { icon: "syringe", title: "Rabies booster", detail: "Reminder set for March" },
     { icon: "download", title: "Visit SOAP PDF", detail: "Ready to download" },
   ],
@@ -112,7 +112,7 @@ export const SAFETY = {
   points: [
     "Nothing enters the record without a vet's confirmation.",
     "Every visit is signed by the doctor on duty.",
-    "Dr. Salim's Monday notes and Dr. Ali's Friday follow-up share one history.",
+    "Monday's notes and another doctor's Friday follow-up share one history.",
   ],
 } as const;
 
@@ -135,7 +135,7 @@ export const VIEWS: Record<Audience, { tab: string; points: readonly string[] }>
     tab: "For clinics",
     points: [
       "Dictate while you examine, in English or Urdu.",
-      "Switch between Dr. Salim and Dr. Ali without signing out.",
+      "Switch between the clinic's doctors without signing out.",
       "Confirm or suggest a new time for every booking request.",
     ],
   },
@@ -169,7 +169,7 @@ export const CTA = {
   body: "Clinics sign in with one email and are set up in about two minutes. Pet parents open the app to book visits and follow every dose.",
   clinicCta: "Start / Sign In as a Clinic",
   ownerCta: "Open Pet Owner App",
-  chips: ["Visit verified by Dr. Ali", "Vaccine reminder sent", "New time suggested · 4:30 PM"],
+  chips: ["Visit verified by the vet", "Vaccine reminder sent", "New time suggested · 4:30 PM"],
 } as const;
 
 export type Moment =
@@ -177,12 +177,12 @@ export type Moment =
   | { kind: "note"; tone: "sage" | "blush"; title: string; detail: string };
 
 export const MOMENTS: readonly Moment[] = [
-  { kind: "photo", photo: "toller", caption: "Rusty · 4 yrs" },
-  { kind: "note", tone: "sage", title: "Visit 14 verified", detail: "Signed by Dr. Salim" },
-  { kind: "photo", photo: "orangeCat", caption: "Mano · 5 yrs" },
-  { kind: "photo", photo: "greyCat", caption: "Smoky · 3 yrs" },
+  { kind: "photo", photo: "toller", caption: "Rusty" },
+  { kind: "note", tone: "sage", title: "Visit 14 verified", detail: "Signed by the doctor on duty" },
+  { kind: "photo", photo: "orangeCat", caption: "Mano" },
+  { kind: "photo", photo: "greyCat", caption: "Smoky" },
   { kind: "note", tone: "blush", title: "Rabies booster due", detail: "Reminder set for March" },
-  { kind: "photo", photo: "kitten", caption: "Laila · 10 wks" },
+  { kind: "photo", photo: "kitten", caption: "Laila" },
 ];
 
 export const FOOTER = {

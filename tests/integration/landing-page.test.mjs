@@ -75,34 +75,37 @@ describe("homepage and clinic login on the production build", { skip }, () => {
     assert.equal((html.match(/<h1[\s>]/g) ?? []).length, 1, "exactly one h1");
   });
 
-  it("shows the bookplate logo in the header and sets headings in Spectral and text in Geist", async () => {
+  it("shows the hedgehog logo in the header and sets headings in Nunito and text in Inter", async () => {
     const home = /<a[^>]*aria-label="Pawfolio AI home"[^>]*>([\s\S]*?)<\/a>/.exec(html);
     assert.ok(home, "home link missing");
-    assert.match(home[1], /<svg[^>]*viewBox="0 0 64 64"/, "the bookplate mark is not in the header");
-    assert.match(home[1], /M9 2H55A7 7 0 0 0 62 9V55/, "header mark is not the bookplate plate");
+    assert.match(home[1], /<img[^>]*(?:\/|%2F)brand(?:\/|%2F)pawfolio-ai-mascot\.webp/, "the hedgehog is not in the header");
+    assert.match(home[1], /Vet Connect · Care More/);
     // next/font serves both fonts from this site; their @font-face rules live in the page's CSS.
     const sheets = [...html.matchAll(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+\.css)"/g)].map((m) => m[1]);
     assert.ok(sheets.length > 0, "no stylesheets");
     let css = "";
     for (const href of sheets) css += await (await get(`${base}${href}`)).text();
-    assert.match(css, /font-family:\s*["']?Geist["']?/);
-    assert.match(css, /font-family:\s*["']?Spectral["']?/);
-    assert.doesNotMatch(css, /font-family:\s*["']?(Nunito|Fraunces)["']?/, "old fonts are still loaded");
+    assert.match(css, /font-family:\s*["']?Inter["']?/);
+    assert.match(css, /font-family:\s*["']?Nunito["']?/);
+    assert.doesNotMatch(css, /font-family:\s*["']?(Spectral|Fraunces|Geist)["']?/, "old fonts are still loaded");
   });
 
-  it("serves the favicon, SVG icon and Apple touch icon", async () => {
+  it("serves the favicon, PNG icon and Apple touch icon", async () => {
     assert.match(html, /<link rel="icon" href="\/favicon\.ico"/);
-    assert.match(html, /<link rel="icon" href="\/icon\.svg[^"]*" type="image\/svg\+xml"/);
+    assert.match(html, /<link rel="icon" href="\/icon\.png[^"]*" type="image\/png"/);
+    assert.doesNotMatch(html, /icon\.svg/, "the old SVG icon is still linked");
     assert.match(html, /<link rel="apple-touch-icon" href="\/apple-icon\.png[^"]*"/);
     const ico = await get(`${base}/favicon.ico`);
     assert.equal(ico.status, 200);
     const bytes = Buffer.from(await ico.arrayBuffer());
     assert.equal(bytes.readUInt16LE(2), 1, "favicon.ico is not an icon file");
     assert.equal(bytes.readUInt16LE(4), 3, "favicon.ico should hold 16, 32 and 48 px");
-    const svg = await get(`${base}/icon.svg`);
-    assert.equal(svg.status, 200);
-    assert.match(svg.headers.get("content-type") ?? "", /^image\/svg\+xml/);
-    assert.match(await svg.text(), /M9 2H55A7 7 0 0 0 62 9V55/);
+    const png = await get(`${base}/icon.png`);
+    assert.equal(png.status, 200);
+    assert.match(png.headers.get("content-type") ?? "", /^image\/png/);
+    const logo = await get(`${base}/brand/pawfolio-ai-logo.webp`);
+    assert.equal(logo.status, 200);
+    assert.match(logo.headers.get("content-type") ?? "", /^image\/webp/);
     const apple = await get(`${base}/apple-icon.png`);
     assert.equal(apple.status, 200);
     assert.match(apple.headers.get("content-type") ?? "", /^image\/png/);
@@ -149,20 +152,20 @@ describe("homepage and clinic login on the production build", { skip }, () => {
     const page = await r.text();
     assert.match(page, /<title>Pawfolio AI Clinic<\/title>/);
     assert.match(page, /<div id="root"><\/div>/);
-    assert.match(page, /fonts\.googleapis\.com\/css2\?[^"]*family=Geist:/);
+    assert.match(page, /fonts\.googleapis\.com\/css2\?[^"]*family=Inter:/);
+    assert.match(page, /fonts\.googleapis\.com\/css2\?[^"]*family=Nunito:/);
     assert.match(page, /fonts\.googleapis\.com\/css2\?[^"]*family=Geist\+Mono/);
-    assert.match(page, /fonts\.googleapis\.com\/css2\?[^"]*family=Spectral/);
-    assert.doesNotMatch(page, /Nunito|Fraunces/);
+    assert.doesNotMatch(page, /Spectral|Fraunces/);
   });
 
-  it("serves the clinic app's bookplate favicon and Apple touch icon", async () => {
+  it("serves the clinic app's hedgehog favicon and Apple touch icon", async () => {
     const page = await (await get(`${base}/clinic/login`)).text();
-    const icon = /<link rel="icon" type="image\/svg\+xml" href="([^"]+)"/.exec(page);
+    const icon = /<link rel="icon" type="image\/png" href="([^"]+)"/.exec(page);
     const touch = /<link rel="apple-touch-icon" href="([^"]+)"/.exec(page);
     assert.ok(icon && touch, "icon links missing");
-    const svg = await get(`${base}${icon[1]}`);
-    assert.equal(svg.status, 200, icon[1]);
-    assert.match(await svg.text(), /M9 2H55A7 7 0 0 0 62 9V55/);
+    const fav = await get(`${base}${icon[1]}`);
+    assert.equal(fav.status, 200, icon[1]);
+    assert.match(fav.headers.get("content-type") ?? "", /^image\/png/);
     const png = await get(`${base}${touch[1]}`);
     assert.equal(png.status, 200, touch[1]);
     assert.match(png.headers.get("content-type") ?? "", /^image\/png/);
