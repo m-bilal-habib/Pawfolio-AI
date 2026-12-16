@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 const { pickActivePet } = await import('../../mobile/src/activePet.ts').catch(async () => {
   // react-native cannot load under Node: use the pure rule's source with the storage imports removed.
   const fs = await import('node:fs');
-  const src = fs.readFileSync(new URL('../../mobile/src/activePet.ts', import.meta.url), 'utf8');
+  // Line endings as checked out (Windows checkouts use CRLF).
+  const src = fs.readFileSync(new URL('../../mobile/src/activePet.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const fn = src.match(/export function pickActivePet[\s\S]*?\n}\n/)[0].replace('export ', '').replace(/: readonly \(string \| null \| undefined\)\[\]|: readonly string\[\]|: string(?= \{)/g, '');
   return { pickActivePet: new Function(`${fn}; return pickActivePet;`)() };
 });

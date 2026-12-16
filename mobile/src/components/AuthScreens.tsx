@@ -1,10 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './BrandText';
 import type { Pet } from '../store';
 import { validateOwnerContact, type OwnerContactErrors, type OwnerContactInput } from '../visitDetails';
 import { demoLoginEnabled, sendEmailCode, signInAsDemoOwner, signInWithPassword, signOut, verifyEmailCode } from '../supabase';
-import { RESEND_COOLDOWN_S, codeProblem, emailProblem, friendlyAuthMessage, isEmailLimit, normalizeCode, waitSeconds } from '../authRules';
+import {
+  RESEND_COOLDOWN_S,
+  codeProblem,
+  emailProblem,
+  friendlyAuthMessage,
+  isNoAccount,
+  isWrongCode,
+  offerPassword,
+  secondsLeft,
+  waitSeconds,
+  type AuthError,
+} from '../authRules';
+import { OtpInput, type OtpInputHandle } from './OtpInput';
 import { Palette, useStyles, useTheme } from '../theme';
 
 // =====================================================================
@@ -17,9 +30,14 @@ type Tab = 'login' | 'signup';
 /** The Pawfolio bookplate mark (built by scripts/build-brand-assets.mjs). */
 const BRAND_MARK = require('../../assets/images/brand-mark.png');
 
+/** Where the resend countdown is kept per address, so closing and reopening the app does not reset it. */
+const COOLDOWN_KEY = 'pawfolio.owner.emailCooldown.';
+const cooldownKey = (email: string) => COOLDOWN_KEY + email.trim().toLowerCase();
+
 /**
- * Log in: email and password, or an emailed code for owners without a password.
- * Sign up: an emailed code verifies the address and creates the account (no password needed).
+ * Log in: email and password, or a 6-digit emailed code for owners without a password (it never creates an account).
+ * Sign up: a 6-digit emailed code verifies the address and creates the account (no password needed).
+ * The email carries only the code, so the whole sign-in happens here; the session is saved on this device.
  */
 export function SignInScreen() {
   const styles = useStyles(makeStyles);
@@ -31,21 +49,53 @@ export function SignInScreen() {
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [codeSent, setCodeSent] = useState(false);
+  /** True when the code step was opened with "Already got a code?" (no email sent just now). */
+  const [codeTyped, setCodeTyped] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [emailLimited, setEmailLimited] = useState(false);
-  const [wait, setWait] = useState(0);
+  const [codeInvalid, setCodeInvalid] = useState(false);
+  /** The email limit or too many attempts: offer password sign-in in one tap. */
+  const [offerPwd, setOfferPwd] = useState(false);
+  /** Log in by code for an email with no account: offer Sign up in one tap. */
+  const [noAccount, setNoAccount] = useState(false);
+  const codeBoxes = useRef<OtpInputHandle>(null);
+  /** Guards against checking the same code twice. */
+  const verifying = useRef(false);
 
-  // Resend countdown, one tick a second.
+  // Resend countdown: kept per address on the device, ticking once a second while it runs.
+  const [until, setUntil] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const wait = secondsLeft(until, now);
   useEffect(() => {
     if (wait <= 0) return;
-    const t = setTimeout(() => setWait((w) => w - 1), 1000);
+    const t = setTimeout(() => setNow(Date.now()), 1000);
     return () => clearTimeout(t);
-  }, [wait]);
+  }, [wait, now]);
+  useEffect(() => {
+    let live = true;
+    AsyncStorage.getItem(cooldownKey(email))
+      .then((v) => {
+        if (!live) return;
+        setUntil(Number(v) || 0);
+        setNow(Date.now());
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [email]);
+  const startWait = (seconds: number) => {
+    const end = Date.now() + seconds * 1000;
+    setUntil(end);
+    setNow(Date.now());
+    AsyncStorage.setItem(cooldownKey(email), String(end)).catch(() => {});
+  };
 
   const reset = () => {
     setError('');
-    setEmailLimited(false);
+    setOfferPwd(false);
+    setNoAccount(false);
+    setCodeInvalid(false);
   };
   const switchTab = (next: Tab, withCode = false) => {
     setTab(next);
@@ -53,6 +103,16 @@ export function SignInScreen() {
     setCodeSent(false);
     setCode('');
     reset();
+  };
+  /** Shows what went wrong; a "wait N seconds" answer also starts the countdown so the next tap cannot fail again. */
+  const showError = (e: unknown) => {
+    const err: AuthError = e instanceof Error ? (e as AuthError) : {};
+    setError(friendlyAuthMessage(err));
+    setOfferPwd(offerPassword(err));
+    setNoAccount(isNoAccount(err));
+    const secs = waitSeconds(err);
+    if (secs !== null) startWait(secs);
+    return err;
   };
 
   const run = async (task: () => Promise<void>) => {
@@ -63,11 +123,7 @@ export function SignInScreen() {
     try {
       await task();
     } catch (e) {
-      const message = e instanceof Error ? e.message : '';
-      setError(friendlyAuthMessage(message));
-      if (isEmailLimit(message)) setEmailLimited(true);
-      const secs = waitSeconds(message);
-      if (secs !== null) setWait(secs);
+      showError(e);
     } finally {
       setBusy(false);
     }
@@ -80,21 +136,47 @@ export function SignInScreen() {
     });
   const sendCode = () =>
     run(async () => {
-      if (wait > 0) throw new Error(`An email was sent a moment ago. You can ask for another in ${wait} seconds; meanwhile, use the code from that email.`);
-      await sendEmailCode(email);
+      if (wait > 0) throw new Error(`A code was sent a moment ago. You can ask for another in ${wait} seconds; meanwhile, use the code from that email.`);
+      await sendEmailCode(email, tab === 'signup');
+      setCode('');
+      setCodeTyped(false);
       setCodeSent(true);
-      setWait(RESEND_COOLDOWN_S);
+      startWait(RESEND_COOLDOWN_S);
     });
-  const verify = () =>
-    run(async () => {
-      const problem = codeProblem(code);
-      if (problem) throw new Error(problem);
-      await verifyEmailCode(email, normalizeCode(code));
-    });
+  const verify = async (typed: string = code) => {
+    if (verifying.current) return;
+    reset();
+    const problem = codeProblem(typed);
+    if (problem) {
+      setCodeInvalid(true);
+      setError(problem);
+      codeBoxes.current?.focus();
+      return;
+    }
+    verifying.current = true;
+    setBusy(true);
+    try {
+      await verifyEmailCode(email, typed);
+      return; // signed in: the store's session listener opens the app
+    } catch (e) {
+      const err = showError(e);
+      if (isWrongCode(err)) {
+        // Empty the boxes for the next try.
+        setCode('');
+        setCodeInvalid(true);
+      }
+      setTimeout(() => codeBoxes.current?.focus(), 0);
+    } finally {
+      verifying.current = false;
+      setBusy(false);
+    }
+  };
   const enterCode = () => {
     reset();
     const problem = emailProblem(email);
     if (problem) return setError(problem);
+    setCode('');
+    setCodeTyped(true);
     setCodeSent(true);
   };
 
@@ -127,13 +209,33 @@ export function SignInScreen() {
 
       {codeSent ? (
         <>
-          <Text style={[styles.note, { color: colors.sageDark }]}>
-            {tab === 'signup' ? 'We sent a verification code' : 'We sent a sign-in code'} to {email.trim()}. {Platform.OS === 'web' ? "Type it below, or open the email's link on this device." : 'Type it below.'}
+          <Text style={[styles.note, { color: colors.sageDark }]} accessibilityLiveRegion="polite">
+            {codeTyped ? 'Enter the 6-digit code from the email we sent to' : 'We sent a 6-digit verification code to'} {email.trim()}.{' '}
+            {codeTyped ? 'It works on any device.' : 'Copy and paste it below to continue.'}
           </Text>
-          <Input label="Code from the email" value={code} onChangeText={setCode} placeholder="e.g. 12345678" keyboardType="number-pad" onSubmit={verify} />
-          <Button label={tab === 'signup' ? 'Verify and create my account' : 'Log in with code'} onPress={verify} busy={busy} />
-          <Pressable onPress={sendCode} disabled={busy || wait > 0} accessibilityRole="button">
-            <Text style={[styles.link, wait > 0 && { color: colors.muted }]}>{wait > 0 ? `Send again in ${wait} s` : 'Send the email again'}</Text>
+          <View style={styles.field}>
+            <Text style={styles.label}>6-digit code</Text>
+            <OtpInput
+              ref={codeBoxes}
+              value={code}
+              onChange={(next) => {
+                setCode(next);
+                setCodeInvalid(false);
+              }}
+              onComplete={(full) => void verify(full)}
+              label="6-digit code"
+              invalid={codeInvalid}
+              disabled={busy}
+              autoFocus
+            />
+          </View>
+          <Button
+            label={busy ? 'Verifying code…' : tab === 'signup' ? 'Verify and create my account' : 'Verify code and log in'}
+            onPress={() => void verify()}
+            busy={busy}
+          />
+          <Pressable onPress={sendCode} disabled={busy || wait > 0} accessibilityRole="button" accessibilityState={{ disabled: busy || wait > 0 }}>
+            <Text style={[styles.link, wait > 0 && { color: colors.muted }]}>{wait > 0 ? `Resend code in ${wait} s` : 'Resend code'}</Text>
           </Pressable>
           <Pressable onPress={() => { setCodeSent(false); setCode(''); reset(); }} accessibilityRole="button">
             <Text style={styles.link}>Use a different email</Text>
@@ -144,14 +246,14 @@ export function SignInScreen() {
           <Input label="Email" value={email} onChangeText={setEmail} placeholder="you@example.com" keyboardType="email-address" onSubmit={byCode ? sendCode : undefined} />
           {!byCode && <Input label="Password" value={password} onChangeText={setPassword} placeholder="Your password" secure onSubmit={logIn} />}
           <Button
-            label={!byCode ? 'Log in' : `${tab === 'signup' ? 'Send verification code' : 'Email me a sign-in code'}${wait > 0 ? ` (${wait} s)` : ''}`}
+            label={!byCode ? 'Log in' : `${tab === 'signup' ? 'Send verification code' : 'Email me a 6-digit code'}${wait > 0 ? ` (${wait} s)` : ''}`}
             onPress={byCode ? sendCode : logIn}
             busy={busy}
             disabled={byCode && wait > 0}
           />
           {tab === 'login' && (
             <Pressable onPress={() => switchTab('login', !loginByCode)} accessibilityRole="button">
-              <Text style={styles.link}>{loginByCode ? 'Use my password instead' : "Don't have a password yet? Log in with an email code"}</Text>
+              <Text style={styles.link}>{loginByCode ? 'Use my password instead' : "Don't have a password yet? Log in with a 6-digit email code"}</Text>
             </Pressable>
           )}
           {byCode && (
@@ -162,10 +264,15 @@ export function SignInScreen() {
         </>
       )}
 
-      {!!error && <Text style={[styles.note, { color: colors.terracottaDark }]} accessibilityRole="alert">{error}</Text>}
-      {emailLimited && !codeSent && (
+      {!!error && <Text style={[styles.note, { color: colors.terracottaDark }]} accessibilityRole="alert" accessibilityLiveRegion="assertive">{error}</Text>}
+      {offerPwd && (
         <Pressable onPress={() => switchTab('login')} accessibilityRole="button">
           <Text style={styles.link}>Log in with a password instead</Text>
+        </Pressable>
+      )}
+      {noAccount && !codeSent && tab === 'login' && (
+        <Pressable onPress={() => switchTab('signup')} accessibilityRole="button">
+          <Text style={styles.link}>Sign up with this email</Text>
         </Pressable>
       )}
 

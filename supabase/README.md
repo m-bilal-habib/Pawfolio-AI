@@ -7,8 +7,14 @@ Everything the backend needs lives here: `migrations/` (database, RLS, RPCs), `f
 
 1. `npx supabase login`, then `npx supabase link --project-ref <ref>`.
 2. `npx supabase db push`: applies `migrations/0001` onwards.
-3. Auth (Dashboard → Authentication → URL Configuration): Site URL = your Vercel URL; add
-   `https://<your-domain>/**`, `http://localhost:3000/**` and `http://localhost:8081/**` to Redirect URLs.
+3. Auth emails: sign-up and sign-in use a 6-digit code typed in the app, never a link. The code length and the
+   code-only email templates are kept in `config.toml` and `templates/`:
+   - Connect your own email sender first (Dashboard → Authentication → Emails → SMTP Settings). Supabase's built-in
+     sender only reaches your own team's addresses, allows 2 emails an hour, and does not allow template changes on the
+     free plan.
+   - Preview with `npx supabase config diff`, apply with `npx supabase config push`. Only what `config.toml` declares
+     is pushed; every other Auth setting stays as it is in the dashboard.
+   - Site URL (Dashboard → Authentication → URL Configuration) = your Vercel URL. No email links back to it.
 4. Edge Function secrets (never in a `NEXT_PUBLIC_*` / `VITE_*` / `EXPO_PUBLIC_*` variable):
    ```
    npx supabase secrets set --remote GEMINI_API_KEYS="key1,key2"

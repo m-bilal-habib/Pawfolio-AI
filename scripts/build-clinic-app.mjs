@@ -24,9 +24,6 @@ pick("VITE_DEFAULT_CLINIC_ID", "VITE_DEFAULT_CLINIC_ID", "NEXT_PUBLIC_DEFAULT_CL
 pick("VITE_TZ_OFFSET", "VITE_TZ_OFFSET", "NEXT_PUBLIC_TZ_OFFSET");
 pick("VITE_LOCAL_ML_URL", "VITE_LOCAL_ML_URL", "NEXT_PUBLIC_LOCAL_ML_URL");
 pick("VITE_DEFAULT_COUNTRY_CODE", "VITE_DEFAULT_COUNTRY_CODE", "NEXT_PUBLIC_DEFAULT_COUNTRY_CODE");
-// Where sign-in emails link back to (falls back to Vercel's production address, then to the page's own address).
-pick("VITE_SITE_URL", "VITE_SITE_URL", "NEXT_PUBLIC_SITE_URL", "VERCEL_PROJECT_PRODUCTION_URL");
-if (viteEnv.VITE_SITE_URL && !/^https?:\/\//.test(viteEnv.VITE_SITE_URL)) viteEnv.VITE_SITE_URL = `https://${viteEnv.VITE_SITE_URL}`;
 // Demo sign-in buttons: only when explicitly turned on. The demo password is public by design in a demo build.
 pick("VITE_ENABLE_DEMO_LOGIN", "VITE_ENABLE_DEMO_LOGIN", "NEXT_PUBLIC_ENABLE_DEMO_LOGIN");
 if (viteEnv.VITE_ENABLE_DEMO_LOGIN === "true") pick("VITE_DEMO_PASSWORD", "VITE_DEMO_PASSWORD", "DEMO_PASSWORD");

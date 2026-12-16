@@ -1,11 +1,12 @@
 // Rules for the owner sign-in page (src/app/owner-login/page.tsx): input checks, the clinic record ("claim") token kept
-// across the whole sign-in, where sign-in emails link back to, and plain-language messages. Pure functions, unit-tested
-// in tests/unit/owner-auth.test.mjs.
+// across the whole sign-in, and plain-language messages. Pure functions, unit-tested in tests/unit/owner-auth.test.mjs.
+// The 6-digit email code itself (typing, pasting, checking) follows ./otp.ts, shared with the clinic and phone apps.
+import { RESEND_COOLDOWN_S, codeFailure, secondsLeft } from "./otp.ts";
+
+export { RESEND_COOLDOWN_S };
 
 /** sessionStorage key backing up the claim token while the owner signs in (cleared once the claim is settled). */
 export const CLAIM_KEY = "pawfolio.owner.claim";
-/** Seconds before another sign-in email can be asked for (Supabase allows one a minute per address). */
-export const RESEND_COOLDOWN_S = 60;
 /** An auth request that takes longer than this is treated as failed. */
 export const AUTH_TIMEOUT_MS = 15_000;
 
@@ -25,27 +26,14 @@ export function checkEmail(raw: string): string | null {
   return null;
 }
 
-/** The code from a sign-in email, digits only (spaces and dashes from copying are dropped). */
-export function normalizeCode(raw: string): string {
-  return raw.replace(/[\s-]/g, "");
-}
-
-/** A problem with a typed email code, or null. Supabase sends 6 to 10 digits, depending on the project setting. */
-export function checkCode(raw: string): string | null {
-  const code = normalizeCode(raw);
-  if (!code) return "Type the code from the email.";
-  if (!/^\d{6,10}$/.test(code)) return "The code is the 6 to 10 digit number in the email.";
-  return null;
-}
-
 /** True for a token shaped like a clinic share link's (letters, digits, - and _, 8 to 200 characters). */
 export function isClaimToken(token: unknown): token is string {
   return typeof token === "string" && /^[A-Za-z0-9_-]{8,200}$/.test(token);
 }
 
 /**
- * The clinic record to save after signing in: the ?claim= in the address wins (the share page and the email link both
- * carry it), else the copy kept in this tab while the owner signs in. Anything not shaped like a token is ignored.
+ * The clinic record to save after signing in: the ?claim= in the address wins (the clinic's share page passes it), else
+ * the copy kept in this tab while the owner signs in. Anything not shaped like a token is ignored.
  */
 export function readClaim(search: string, stored: string | null): string | null {
   const fromUrl = new URLSearchParams(search).get("claim");
@@ -53,30 +41,22 @@ export function readClaim(search: string, stored: string | null): string | null 
   return isClaimToken(stored) ? stored : null;
 }
 
-/**
- * Where a sign-in email links back to: the public site (NEXT_PUBLIC_SITE_URL, origin only) when it is a valid http(s)
- * address, else this page's own address; with the claim token, so a link opened in a new tab still saves the record.
- */
-export function ownerRedirectUrl(opts: { siteUrl?: string; origin: string; claim?: string | null }): string {
-  let base = opts.origin;
-  const site = (opts.siteUrl ?? "").trim();
-  if (site) {
-    try {
-      const u = new URL(site);
-      if (u.protocol === "https:" || u.protocol === "http:") base = u.origin;
-    } catch {
-      // not a URL: this page's own address
-    }
-  }
-  const claim = isClaimToken(opts.claim) ? `?claim=${encodeURIComponent(opts.claim)}` : "";
-  return `${base}/owner-login${claim}`;
-}
-
 export type AuthFailure = { status?: number; code?: string; message?: string; timedOut?: boolean; offline?: boolean };
 
-/** True when the project's hourly sign-in email limit is used up. */
+/** True when the project's hourly email limit is used up. */
 export function isEmailLimit(e: AuthFailure): boolean {
-  return e.code === "over_email_send_rate_limit" || /email rate limit/i.test(e.message ?? "");
+  return codeFailure(e) === "email_limit";
+}
+
+/** True when logging in with a password is the way out: the hourly email limit, or too many attempts in a short time. */
+export function offerPassword(e: AuthFailure): boolean {
+  const kind = codeFailure(e);
+  return kind === "email_limit" || kind === "too_many";
+}
+
+/** True when a code was asked for on Log in for an email with no account (Log in never creates one). */
+export function isNoAccount(e: AuthFailure): boolean {
+  return codeFailure(e) === "no_account";
 }
 
 /** Seconds Supabase asks to wait before another email to the same address ("...after 42 seconds"), or null. */
@@ -90,21 +70,21 @@ export function ownerAuthMessage(e: AuthFailure): string {
   if (e.timedOut) return "Signing in is taking too long. Check your internet connection and try again.";
   if (e.offline) return "Can't reach Pawfolio right now. Check your internet connection and try again.";
   const m = (e.message ?? "").toLowerCase();
+  const kind = codeFailure(e);
   if (e.code === "invalid_credentials" || m.includes("invalid login credentials")) {
-    return "That email and password don't match. Try again, or log in with an email code instead.";
+    return "That email and password don't match. Try again, or log in with a 6-digit email code instead.";
   }
   if (e.code === "email_not_confirmed" || m.includes("email not confirmed")) {
-    return "This email isn't verified yet. Choose Sign up to get a verification code.";
+    return "This email isn't verified yet. Choose Sign up to get a 6-digit verification code.";
   }
-  if (isEmailLimit(e)) {
-    return "Pawfolio's email service has reached its limit of sign-in emails for this hour. If an email already arrived, enter its code. Otherwise log in with a password, or try again in about an hour.";
+  if (kind === "email_limit") {
+    return "Pawfolio's email service has reached its limit of verification emails for this hour. If a code already arrived, enter it. Otherwise log in with your password, or try again in about an hour.";
   }
   const wait = waitSeconds(e);
-  if (wait !== null) return `An email was sent a moment ago. You can ask for another in ${wait} seconds; meanwhile, use the code from that email.`;
-  if (e.code === "otp_expired" || m.includes("expired") || m.includes("invalid otp") || m.includes("token is invalid")) {
-    return "That code is wrong or has expired. Use the code from the newest email, or ask for a new one.";
-  }
-  if (e.status === 429) return "Too many attempts in a short time. Wait a minute, then try again.";
+  if (wait !== null) return `A code was sent a moment ago. You can ask for another in ${wait} seconds; meanwhile, use the code from that email.`;
+  if (kind === "wrong_or_expired") return "That code is wrong or has expired. Check the newest email and enter its 6-digit code, or resend the code.";
+  if (kind === "no_account") return "No Pawfolio account uses this email yet. Choose Sign up to create one.";
+  if (kind === "too_many") return "Too many attempts in a short time. Wait a minute and try again, or log in with your password.";
   if (e.status !== undefined && e.status >= 500) return "Pawfolio's sign-in service is having trouble. Please try again in a few minutes.";
   return e.message?.trim() || "Something went wrong while signing in. Please try again.";
 }
@@ -150,7 +130,7 @@ export function cooldownLeft(email: string, now: number = Date.now()): number {
   } catch {
     // no storage
   }
-  return until > now ? Math.ceil((until - now) / 1000) : 0;
+  return secondsLeft(until, now);
 }
 
 export function startCooldown(email: string, seconds: number = RESEND_COOLDOWN_S, now: number = Date.now()): void {

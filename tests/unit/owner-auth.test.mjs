@@ -1,14 +1,14 @@
-// Owner sign-in page rules: input checks, the clinic record token kept across sign-in, email link address, messages.
+// Owner sign-in page rules: input checks, the clinic record token kept across sign-in, messages and the resend countdown.
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import {
-  checkCode, checkEmail, claimFailure, clearCooldowns, cooldownLeft, isClaimToken, isEmailLimit, normalizeCode,
-  normalizeEmail, ownerAuthMessage, ownerRedirectUrl, readClaim, startCooldown, waitSeconds,
+  RESEND_COOLDOWN_S, checkEmail, claimFailure, clearCooldowns, cooldownLeft, isClaimToken, isEmailLimit, isNoAccount,
+  normalizeEmail, offerPassword, ownerAuthMessage, readClaim, startCooldown, waitSeconds,
 } from "../../src/lib/owner-auth.ts";
 
 const TOKEN = "3f2a9c1e0b7d4e8fa6c5b2d1e0f9a8b7";
 
-describe("email and code checks", () => {
+describe("email checks", () => {
   it("cleans up and checks the email", () => {
     assert.equal(normalizeEmail("  Ayesha@Mail.PK "), "ayesha@mail.pk");
     assert.equal(checkEmail("ayesha@mail.pk"), null);
@@ -16,16 +16,6 @@ describe("email and code checks", () => {
     for (const bad of ["ayesha", "ayesha@", "a@b", "a b@c.pk", `${"x".repeat(250)}@a.pk`]) assert.match(checkEmail(bad), /doesn't look right/, bad);
   });
 
-  it("accepts the 8-digit code Supabase sends, with spaces or dashes from copying", () => {
-    assert.equal(normalizeCode(" 1234 5678 "), "12345678");
-    assert.equal(normalizeCode("1234-5678"), "12345678");
-    assert.equal(checkCode("1234 5678"), null);
-    assert.equal(checkCode("123456"), null);
-    assert.match(checkCode(""), /Type the code/);
-    assert.match(checkCode("12345"), /6 to 10 digit/);
-    assert.match(checkCode("12ab5678"), /6 to 10 digit/);
-    assert.match(checkCode("12345678901"), /6 to 10 digit/);
-  });
 });
 
 describe("clinic record token", () => {
@@ -38,39 +28,23 @@ describe("clinic record token", () => {
   it("prefers the address, then the copy kept in this tab", () => {
     assert.equal(readClaim(`?claim=${TOKEN}`, null), TOKEN);
     assert.equal(readClaim(`?claim=${TOKEN}`, "otherToken123"), TOKEN);
-    assert.equal(readClaim("", TOKEN), TOKEN, "survives the email link and a reload");
+    assert.equal(readClaim("", TOKEN), TOKEN, "survives a reload while the owner enters the code");
     assert.equal(readClaim("?claim=bad%20token", TOKEN), TOKEN);
     assert.equal(readClaim("?claim=bad", "also bad"), null);
     assert.equal(readClaim("", null), null);
   });
 });
 
-describe("where sign-in emails link back to", () => {
-  it("uses the public site address and keeps the record token", () => {
-    assert.equal(ownerRedirectUrl({ siteUrl: "https://pawfolio-ai.vercel.app/", origin: "http://127.0.0.1:3000", claim: TOKEN }), `https://pawfolio-ai.vercel.app/owner-login?claim=${TOKEN}`);
-    assert.equal(ownerRedirectUrl({ siteUrl: "https://pawfolio-ai.vercel.app/some/path", origin: "x", claim: null }), "https://pawfolio-ai.vercel.app/owner-login");
-  });
-
-  it("falls back to this page's address when the site address is missing or not http(s)", () => {
-    assert.equal(ownerRedirectUrl({ origin: "https://preview-1.vercel.app" }), "https://preview-1.vercel.app/owner-login");
-    assert.equal(ownerRedirectUrl({ siteUrl: "not a url", origin: "https://a.vercel.app" }), "https://a.vercel.app/owner-login");
-    assert.equal(ownerRedirectUrl({ siteUrl: "javascript:alert(1)", origin: "https://a.vercel.app" }), "https://a.vercel.app/owner-login");
-  });
-
-  it("drops a token that is not shaped like one", () => {
-    assert.equal(ownerRedirectUrl({ origin: "https://a.vercel.app", claim: "x&next=//evil" }), "https://a.vercel.app/owner-login");
-  });
-});
-
 describe("messages", () => {
   it("explains each sign-in failure in plain words", () => {
-    assert.match(ownerAuthMessage({ status: 400, code: "invalid_credentials", message: "Invalid login credentials" }), /don't match.*email code/);
+    assert.match(ownerAuthMessage({ status: 400, code: "invalid_credentials", message: "Invalid login credentials" }), /don't match.*6-digit email code/);
     assert.match(ownerAuthMessage({ status: 400, message: "Email not confirmed" }), /Choose Sign up/);
-    assert.match(ownerAuthMessage({ status: 403, code: "otp_expired", message: "Token has expired or is invalid" }), /wrong or has expired/);
+    assert.match(ownerAuthMessage({ status: 403, code: "otp_expired", message: "Token has expired or is invalid" }), /wrong or has expired.*6-digit code/);
+    assert.match(ownerAuthMessage({ status: 422, code: "otp_disabled", message: "Signups not allowed for otp" }), /No Pawfolio account uses this email yet\. Choose Sign up/);
     assert.match(ownerAuthMessage({ timedOut: true }), /taking too long/);
     assert.match(ownerAuthMessage({ offline: true }), /Can't reach Pawfolio/);
     assert.match(ownerAuthMessage({ status: 503 }), /having trouble/);
-    assert.match(ownerAuthMessage({ status: 429 }), /Too many attempts/);
+    assert.match(ownerAuthMessage({ status: 429 }), /Too many attempts.*password/);
     assert.match(ownerAuthMessage({}), /Something went wrong/);
   });
 
@@ -79,7 +53,15 @@ describe("messages", () => {
     assert.equal(isEmailLimit(limit), true);
     assert.equal(isEmailLimit({ message: "Email rate limit exceeded" }), true);
     assert.equal(isEmailLimit({ status: 429 }), false);
-    assert.match(ownerAuthMessage(limit), /enter its code.*password/);
+    assert.match(ownerAuthMessage(limit), /If a code already arrived, enter it.*password/);
+  });
+
+  it("offers the password when emails or attempts run out, and Sign up when there is no account", () => {
+    assert.equal(offerPassword({ status: 429, code: "over_email_send_rate_limit" }), true);
+    assert.equal(offerPassword({ status: 429, code: "over_request_rate_limit", message: "Request rate limit reached" }), true);
+    assert.equal(offerPassword({ status: 403, code: "otp_expired" }), false);
+    assert.equal(isNoAccount({ status: 422, code: "otp_disabled", message: "Signups not allowed for otp" }), true);
+    assert.equal(isNoAccount({ status: 422, code: "signup_disabled", message: "Signups not allowed for this instance" }), false);
   });
 
   it("reads Supabase's wait time", () => {
@@ -105,6 +87,8 @@ describe("messages", () => {
 
 describe("resend countdown", () => {
   beforeEach(() => clearCooldowns());
+
+  it("lasts a minute", () => assert.equal(RESEND_COOLDOWN_S, 60));
 
   it("counts down per address, case-insensitively", () => {
     const t = 1_000_000;

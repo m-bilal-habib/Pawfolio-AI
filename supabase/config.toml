@@ -1,0 +1,26 @@
+# Live Supabase settings kept in the repo. Push with: npx supabase config push
+# Only what this file declares is pushed; every other live setting (redirect URLs, rate limits, MFA, ...) is left as
+# it is. Preview first with: npx supabase config diff
+project_id = "ezmwrsgvdsppdoxttntp"
+
+[auth.email]
+# Sign-up and sign-in emails carry a 6-digit code and no link; the apps verify it with verifyOtp({ type: "email" }).
+otp_length = 6
+# Seconds a code stays valid (1 hour, as the emails say).
+otp_expiry = 3600
+
+[auth.email.template.confirmation]
+subject = "Your Pawfolio AI verification code"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.magic_link]
+subject = "Your Pawfolio AI verification code"
+content_path = "./supabase/templates/magic_link.html"
+
+[auth.email.template.email_change]
+subject = "Your Pawfolio AI verification code"
+content_path = "./supabase/templates/email_change.html"
+
+[auth.email.template.reauthentication]
+subject = "Your Pawfolio AI verification code"
+content_path = "./supabase/templates/reauthentication.html"

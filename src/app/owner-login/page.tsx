@@ -1,36 +1,37 @@
 "use client";
 
-import { ArrowRight, Hash, KeyRound, Mail, PawPrint, ShieldCheck } from "lucide-react";
+import { ArrowRight, Hash, KeyRound, Mail, PawPrint, ShieldCheck, UserPlus } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { OtpInput, type OtpInputHandle } from "@/components/OtpInput";
 import {
   AUTH_TIMEOUT_MS,
   CLAIM_KEY,
-  checkCode,
   checkEmail,
   claimFailure,
   cooldownLeft,
-  isEmailLimit,
-  normalizeCode,
+  isNoAccount,
   normalizeEmail,
+  offerPassword,
   ownerAuthMessage,
-  ownerRedirectUrl,
   readClaim,
   startCooldown,
   waitSeconds,
   type AuthFailure,
   type OwnerTab,
 } from "@/lib/owner-auth";
+import { codeDigits, codeFailure, codeProblem } from "@/lib/otp";
 
 // Owner sign-in for the app served at /owner, and the landing page of the clinic's WhatsApp link
 // (/share/<token> → "Keep this record in my Pawfolio app" → /owner-login?claim=<token>).
-//  - Log in: email and password (no email needed), or an emailed code for owners without a password;
-//  - Sign up: an emailed code verifies the address and creates the account.
-// The session is stored where the owner app reads it (same-origin localStorage). After signing in, a clinic record in
-// ?claim= (kept in this tab and in the email link until it is settled) is saved to the account, then /owner opens on it.
+//  - Log in: email and password (no email needed), or a 6-digit emailed code for owners without a password (it never
+//    creates an account);
+//  - Sign up: a 6-digit emailed code verifies the address and creates the account.
+// The emails carry only the code (supabase/templates), so the whole sign-in happens on this page. The session is stored
+// where the owner app reads it (same-origin localStorage). After signing in, a clinic record in ?claim= (kept in this
+// tab until it is settled) is saved to the account, then /owner opens on it.
 const SUPABASE_URL = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
 const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "";
 const SESSION_KEY = "pawfolio.owner.session"; // keep in sync with mobile/src/supabase.ts
 const ACTIVE_PET_KEY = (userId: string) => `pawfolio.owner.activePet.v1.${userId}`; // keep in sync with mobile/src/activePet.ts
 
@@ -152,10 +153,16 @@ export default function OwnerLogin() {
   /** True when the code step was opened with "Already got a code?" (no email sent just now). */
   const [codeTyped, setCodeTyped] = useState(false);
   const [busy, setBusy] = useState(false);
-  /** Finishing a sign-in that started elsewhere (the email link, or a session saved on this device). */
+  /** Finishing a sign-in with a session already saved on this device. */
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState("");
-  const [emailLimited, setEmailLimited] = useState(false);
+  /** The email limit or too many attempts: offer password sign-in in one tap. */
+  const [offerPwd, setOfferPwd] = useState(false);
+  /** Log in by code for an email with no account: offer Sign up in one tap. */
+  const [noAccount, setNoAccount] = useState(false);
+  const codeBoxes = useRef<OtpInputHandle>(null);
+  /** Guards against checking the same code twice (a paste and an Enter, or a double click). */
+  const verifying = useRef(false);
   const [invalid, setInvalid] = useState<"email" | "password" | "code" | null>(null);
   const [wait, setWait] = useState(0);
   const [claim, setClaim] = useState<string | null>(null);
@@ -204,28 +211,6 @@ export default function OwnerLogin() {
         .catch(() => setPreview(undefined)); // banner falls back to general wording
     }
 
-    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-    const keepSearch = window.location.pathname + window.location.search;
-    if (hash.get("error_description")) {
-      const expired = hash.get("error_code") === "otp_expired";
-      setError(expired ? "That email link has expired or was already used. Ask for a new code below." : hash.get("error_description")!.replace(/\+/g, " "));
-      history.replaceState(null, "", keepSearch);
-      return;
-    }
-    if (hash.get("access_token") && hash.get("refresh_token")) {
-      history.replaceState(null, "", keepSearch);
-      setRestoring(true);
-      saveSession({
-        access_token: hash.get("access_token")!,
-        refresh_token: hash.get("refresh_token")!,
-        expires_in: Number(hash.get("expires_in") ?? 3600),
-        expires_at: hash.get("expires_at") ? Number(hash.get("expires_at")) : undefined,
-      })
-        .then(finish)
-        .catch((e) => setError(ownerAuthMessage(e instanceof RequestFailed ? e.failure : {})))
-        .finally(() => setRestoring(false));
-      return;
-    }
     const stored = readStored();
     if (!stored) return;
     // Already signed in on this device: save the clinic record straight away, or finish the first-pet step.
@@ -267,38 +252,42 @@ export default function OwnerLogin() {
     setTab(next);
     setLoginByCode(byCode);
     setError("");
-    setEmailLimited(false);
+    setOfferPwd(false);
+    setNoAccount(false);
     setInvalid(null);
   };
 
-  const fail = (e: unknown, address?: string) => {
+  const fail = (e: unknown, address?: string): AuthFailure => {
     const f: AuthFailure = e instanceof RequestFailed ? e.failure : { message: (e as Error)?.message };
     setError(ownerAuthMessage(f));
-    if (isEmailLimit(f)) setEmailLimited(true);
+    setOfferPwd(offerPassword(f));
+    setNoAccount(isNoAccount(f));
     const secs = waitSeconds(f);
     if (secs !== null && address) {
       startCooldown(address, secs);
       setWait(secs);
     }
+    return f;
   };
 
+  /** Emails a 6-digit code (no link). Sign up creates the account if needed; Log in never does. */
   const sendCode = async (address: string) => {
     const left = cooldownLeft(address);
     if (left > 0) {
       setWait(left);
-      setError(`An email was sent a moment ago. You can ask for another in ${left} seconds; meanwhile, use the code from that email.`);
+      setError(`A code was sent a moment ago. You can ask for another in ${left} seconds; meanwhile, use the code from that email.`);
       return;
     }
     setBusy(true);
     setError("");
-    setEmailLimited(false);
+    setOfferPwd(false);
+    setNoAccount(false);
     try {
-      const keep = readClaim(window.location.search, sessionStorage.getItem(CLAIM_KEY));
-      const redirect = encodeURIComponent(ownerRedirectUrl({ siteUrl: SITE_URL, origin: window.location.origin, claim: keep }));
-      await call(`/auth/v1/otp?redirect_to=${redirect}`, { method: "POST", headers: authHeaders, body: JSON.stringify({ email: address, create_user: true }) });
+      await call("/auth/v1/otp", { method: "POST", headers: authHeaders, body: JSON.stringify({ email: address, create_user: tab === "signup" }) });
       startCooldown(address);
       setWait(cooldownLeft(address));
       setCodeTyped(false);
+      setCode("");
       setSentTo(address);
     } catch (e) {
       fail(e, address);
@@ -323,7 +312,8 @@ export default function OwnerLogin() {
     if (mode === "code") return sendCode(address);
     setBusy(true);
     setError("");
-    setEmailLimited(false);
+    setOfferPwd(false);
+    setNoAccount(false);
     try {
       const s = await saveSession(await call("/auth/v1/token?grant_type=password", { method: "POST", headers: authHeaders, body: JSON.stringify({ email: address, password }) }));
       await finish(s);
@@ -341,25 +331,42 @@ export default function OwnerLogin() {
     }
     setInvalid(null);
     setError("");
-    setEmailLimited(false);
+    setOfferPwd(false);
+    setNoAccount(false);
     setCodeTyped(true);
+    setCode("");
     setSentTo(normalizeEmail(email));
   };
 
-  const verify = async (e: FormEvent) => {
-    e.preventDefault();
-    if (busy) return;
-    const problem = checkCode(code);
+  /** Checks the code (typed, pasted or autofilled), stores the session, then saves the clinic record if there is one. */
+  const verify = async (typed: string = code) => {
+    if (verifying.current) return;
+    const problem = codeProblem(typed);
     setInvalid(problem ? "code" : null);
-    if (problem) return setError(problem);
+    if (problem) {
+      setError(problem);
+      codeBoxes.current?.focus();
+      return;
+    }
+    verifying.current = true;
     setBusy(true);
     setError("");
+    setOfferPwd(false);
     try {
-      const s = await saveSession(await call("/auth/v1/verify", { method: "POST", headers: authHeaders, body: JSON.stringify({ type: "email", email: sentTo, token: normalizeCode(code) }) }));
+      const s = await saveSession(await call("/auth/v1/verify", { method: "POST", headers: authHeaders, body: JSON.stringify({ type: "email", email: sentTo, token: codeDigits(typed) }) }));
       await finish(s);
     } catch (err) {
-      fail(err, sentTo);
+      const f = fail(err, sentTo);
+      if (codeFailure(f) === "wrong_or_expired") {
+        // Empty the boxes for the next try and put the cursor back in the first one.
+        setCode("");
+        setInvalid("code");
+        setTimeout(() => codeBoxes.current?.focus(0), 0);
+      } else {
+        setTimeout(() => codeBoxes.current?.focus(), 0);
+      }
     }
+    verifying.current = false;
     setBusy(false);
   };
 
@@ -404,9 +411,9 @@ export default function OwnerLogin() {
   const errorBox = error && (
     <div id="owner-login-error" role="alert" className="space-y-2 rounded-2xl border border-[#A65A3C]/40 bg-[#A65A3C]/10 px-4 py-3 text-sm text-[#8A4128]">
       <p>{error}</p>
-      {emailLimited && (
+      {offerPwd && (
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => { setSentTo(""); switchTab("login"); }} className={chipButton}>
+          <button type="button" onClick={() => { setSentTo(""); setCode(""); switchTab("login"); }} className={chipButton}>
             <KeyRound className="size-4" aria-hidden /> Log in with a password
           </button>
           {!sentTo && (
@@ -415,6 +422,11 @@ export default function OwnerLogin() {
             </button>
           )}
         </div>
+      )}
+      {noAccount && !sentTo && tab === "login" && (
+        <button type="button" onClick={() => switchTab("signup")} className={chipButton}>
+          <UserPlus className="size-4" aria-hidden /> Sign up with this email
+        </button>
       )}
     </div>
   );
@@ -478,37 +490,52 @@ export default function OwnerLogin() {
             </span>
             <h2 className="font-serif text-2xl font-bold">Check your email</h2>
             <p className="text-sm leading-relaxed text-[#6B5A4E]">
-              {codeTyped ? "Type the code from the email we sent to" : tab === "signup" ? "We sent a verification code to" : "We sent a sign-in code to"}{" "}
+              {codeTyped ? "Enter the 6-digit code from the email we sent to" : "We sent a 6-digit verification code to"}{" "}
               <b className="break-all text-[#2A211C]">{sentTo}</b>.{" "}
-              {codeTyped ? "It works on any device." : "Type it below (works on any device), or open the email's link on this device."}
+              {codeTyped ? "It works on any device." : "Copy and paste it below to continue."}
             </p>
           </div>
-          <form onSubmit={verify} noValidate className="space-y-3">
-            <Field label="Code from the email" icon={<Hash className={fieldIcon} aria-hidden />}>
-              <input
-                name="code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={14}
-                placeholder="e.g. 12345678"
+          <form
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              void verify();
+            }}
+            noValidate
+            className="space-y-3"
+          >
+            <div className="space-y-2">
+              <span id="owner-code-label" className="block text-sm font-semibold text-[#2A211C]">
+                6-digit code
+              </span>
+              <OtpInput
+                ref={codeBoxes}
                 value={code}
-                onChange={(e) => setCode(e.target.value)}
-                aria-invalid={invalid === "code" || undefined}
-                aria-describedby={errorId}
-                className={`${iconInput} tracking-[.2em]`}
+                onChange={(next) => {
+                  setCode(next);
+                  if (invalid === "code") setInvalid(null);
+                }}
+                onComplete={(full) => void verify(full)}
+                labelledBy="owner-code-label"
+                describedBy={errorId}
+                invalid={invalid === "code"}
+                disabled={busy}
+                autoFocus
               />
-            </Field>
+            </div>
+            <p aria-live="polite" className="sr-only">
+              {busy ? "Verifying code…" : ""}
+            </p>
             {errorBox}
             <button type="submit" disabled={busy} aria-busy={busy || undefined} className={primary}>
-              {busy ? "Checking…" : claim ? "Verify and save the record" : tab === "signup" ? "Verify and create my account" : "Log in with code"}
+              {busy ? "Verifying code…" : claim ? "Verify and save the record" : tab === "signup" ? "Verify and create my account" : "Verify code and log in"}
               {!busy && <ArrowRight className="size-4" aria-hidden />}
             </button>
           </form>
           <div className="flex flex-wrap justify-center gap-x-2 text-sm">
             <button type="button" disabled={busy || wait > 0} onClick={() => void sendCode(sentTo)} className={linkButton}>
-              {wait > 0 ? `Send again in ${wait} s` : "Send the email again"}
+              {wait > 0 ? `Resend code in ${wait} s` : "Resend code"}
             </button>
-            <button type="button" onClick={() => { setSentTo(""); setCode(""); setError(""); setInvalid(null); }} className={linkButton}>
+            <button type="button" onClick={() => { setSentTo(""); setCode(""); setError(""); setInvalid(null); setOfferPwd(false); }} className={linkButton}>
               Use a different email
             </button>
           </div>
@@ -569,13 +596,13 @@ export default function OwnerLogin() {
               ? mode === "password" ? "Logging in…" : "Sending code…"
               : mode === "password"
                 ? "Log in"
-                : `${tab === "signup" ? "Send verification code" : "Email me a sign-in code"}${wait > 0 ? ` (${wait} s)` : ""}`}
+                : `${tab === "signup" ? "Send verification code" : "Email me a 6-digit code"}${wait > 0 ? ` (${wait} s)` : ""}`}
             {!busy && <ArrowRight className="size-4" aria-hidden />}
           </button>
           <div className="flex flex-col items-center gap-0.5 text-sm">
             {tab === "login" && (
               <button type="button" onClick={() => switchTab("login", !loginByCode)} className={linkButton}>
-                {loginByCode ? "Use my password instead" : "Don't have a password yet? Log in with an email code"}
+                {loginByCode ? "Use my password instead" : "Don't have a password yet? Log in with a 6-digit email code"}
               </button>
             )}
             {mode === "code" && (

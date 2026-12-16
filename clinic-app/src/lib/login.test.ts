@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AUTH_TIMEOUT_MS,
   AuthTimeoutError,
-  authRedirectUrl,
-  checkCode,
+  RESEND_COOLDOWN_S,
   checkNewPassword,
   clearCooldowns,
   cooldownLeft,
   isEmailLimit,
-  normalizeCode,
+  isNoAccount,
+  offerPassword,
   startCooldown,
   waitSeconds,
   CLINIC_HOME,
@@ -29,25 +29,25 @@ describe("normalizeEmail", () => {
 });
 
 describe("validateLogin", () => {
-  it("accepts a normal email for an email link", () => {
-    expect(validateLogin({ mode: "link", email: "vet@clinic.pk", password: "" })).toBeNull();
+  it("accepts a normal email for an email code", () => {
+    expect(validateLogin({ mode: "code", email: "vet@clinic.pk", password: "" })).toBeNull();
   });
   it("accepts an email and password for password sign-in", () => {
     expect(validateLogin({ mode: "password", email: " Vet@Clinic.pk ", password: "secret" })).toBeNull();
   });
   it("asks for an email when it is empty or only spaces", () => {
-    expect(validateLogin({ mode: "link", email: "  ", password: "" })).toEqual({ field: "email", message: "Enter your email address." });
+    expect(validateLogin({ mode: "code", email: "  ", password: "" })).toEqual({ field: "email", message: "Enter your email address." });
   });
   it.each(["vet", "vet@", "@clinic.pk", "vet@clinic", "vet@clinic.p", "vet clinic@x.pk", "a@b@c.pk"])("rejects the malformed address %s", (email) => {
-    expect(validateLogin({ mode: "link", email, password: "" })?.field).toBe("email");
+    expect(validateLogin({ mode: "code", email, password: "" })?.field).toBe("email");
   });
   it("rejects an address longer than 254 characters", () => {
     const email = `${"a".repeat(250)}@x.pk`;
-    expect(validateLogin({ mode: "link", email, password: "" })?.field).toBe("email");
+    expect(validateLogin({ mode: "code", email, password: "" })?.field).toBe("email");
   });
   it("asks for a password only in password mode", () => {
     expect(validateLogin({ mode: "password", email: "vet@clinic.pk", password: "" })).toEqual({ field: "password", message: "Enter your password." });
-    expect(validateLogin({ mode: "link", email: "vet@clinic.pk", password: "" })).toBeNull();
+    expect(validateLogin({ mode: "code", email: "vet@clinic.pk", password: "" })).toBeNull();
   });
   it("checks the email before the password", () => {
     expect(validateLogin({ mode: "password", email: "", password: "" })?.field).toBe("email");
@@ -138,7 +138,7 @@ describe("friendlyAuthError", () => {
     expect(friendlyAuthError(err)).toMatch(/Too many attempts/);
   });
   it("explains disabled sign-ups", () => {
-    expect(friendlyAuthError({ message: "Signups not allowed for otp", status: 422 })).toMatch(/clinic admin/);
+    expect(friendlyAuthError({ message: "Signups not allowed for this instance", status: 422, code: "signup_disabled" })).toMatch(/clinic admin/);
   });
   it.each([new TypeError("Failed to fetch"), new TypeError("NetworkError when attempting to fetch resource."), new TypeError("Load failed"), "fetch failed"])(
     "explains a network failure (%s)",
@@ -160,28 +160,8 @@ describe("friendlyAuthError", () => {
   });
 });
 
-describe("sign-in emails, codes and new passwords", () => {
-  it("links emails to the public site when it is set, and to this page's address otherwise", () => {
-    expect(authRedirectUrl("/clinic/queue", { siteUrl: "https://pawfolio-ai.vercel.app/", origin: "http://localhost:3000" })).toBe("https://pawfolio-ai.vercel.app/clinic/queue");
-    expect(authRedirectUrl("/clinic/queue", { siteUrl: "", origin: "http://localhost:3000" })).toBe("http://localhost:3000/clinic/queue");
-    expect(authRedirectUrl("/clinic/queue", { siteUrl: "  ", origin: "http://127.0.0.1:3000" })).toBe("http://127.0.0.1:3000/clinic/queue");
-  });
-  it("uses only the site's origin and the checked clinic path", () => {
-    expect(authRedirectUrl("/clinic/x", { siteUrl: "https://pawfolio-ai.vercel.app/some/path?q=1", origin: "http://a" })).toBe("https://pawfolio-ai.vercel.app/clinic/x");
-    expect(authRedirectUrl("//evil.example", { siteUrl: "https://pawfolio-ai.vercel.app", origin: "http://a" })).toBe(`https://pawfolio-ai.vercel.app${CLINIC_HOME}`);
-  });
-  it.each(["javascript:alert(1)", "not a url", "ftp://files.example"])("ignores the unusable site address %s", (siteUrl) => {
-    expect(authRedirectUrl("/clinic/queue", { siteUrl, origin: "http://localhost:3000" })).toBe("http://localhost:3000/clinic/queue");
-  });
-
-  it("accepts 6 to 10 digit codes, ignoring spaces and dashes", () => {
-    expect(checkCode("123456")).toBeNull();
-    expect(checkCode(" 1234-5678 ")).toBeNull();
-    expect(normalizeCode(" 1234-5678 ")).toBe("12345678");
-  });
-  it.each(["", "12345", "12345678901", "12ab56", "١٢٣٤٥٦"])("rejects the code %j", (code) => {
-    expect(checkCode(code)).toMatch(/code/);
-  });
+describe("sign-in codes and new passwords", () => {
+  it("waits a minute between code emails", () => expect(RESEND_COOLDOWN_S).toBe(60));
 
   it("asks for a long enough password typed the same twice", () => {
     expect(checkNewPassword("short", "short")).toMatch(/at least 8/);
@@ -196,7 +176,20 @@ describe("sign-in emails, codes and new passwords", () => {
     expect(isEmailLimit({ message: "email rate limit exceeded", status: 429 })).toBe(true);
     expect(isEmailLimit({ message: "Too many requests", status: 429 })).toBe(false);
     expect(isEmailLimit(null)).toBe(false);
-    expect(friendlyAuthError({ code: "over_email_send_rate_limit", message: "email rate limit exceeded", status: 429 })).toMatch(/limit of sign-in emails for this hour/);
+    expect(friendlyAuthError({ code: "over_email_send_rate_limit", message: "email rate limit exceeded", status: 429 })).toMatch(/limit of verification emails for this hour/);
+  });
+  it("offers the password when emails or attempts run out", () => {
+    expect(offerPassword({ code: "over_email_send_rate_limit", status: 429 })).toBe(true);
+    expect(offerPassword({ code: "over_request_rate_limit", status: 429, message: "Request rate limit reached" })).toBe(true);
+    expect(offerPassword({ status: 403, code: "otp_expired", message: "Token has expired or is invalid" })).toBe(false);
+    expect(offerPassword(null)).toBe(false);
+    expect(friendlyAuthError({ status: 429, message: "Request rate limit reached" })).toMatch(/log in with your password/);
+  });
+  it("says when a code log-in has no account behind it", () => {
+    const err = { status: 422, code: "otp_disabled", message: "Signups not allowed for otp" };
+    expect(isNoAccount(err)).toBe(true);
+    expect(isNoAccount({ status: 403, message: "Token has expired or is invalid" })).toBe(false);
+    expect(friendlyAuthError(err)).toMatch(/No Pawfolio clinic account uses this email yet\. Choose Sign up/);
   });
   it("reads Supabase's wait time and explains it", () => {
     const err = { message: "For security purposes, you can only request this after 42 seconds.", status: 429 };
@@ -205,7 +198,8 @@ describe("sign-in emails, codes and new passwords", () => {
     expect(friendlyAuthError(err)).toMatch(/another in 42 seconds/);
   });
   it("explains wrong codes and weak passwords", () => {
-    expect(friendlyAuthError({ message: "Token has expired or is invalid", status: 403 })).toMatch(/wrong or has expired/);
+    expect(friendlyAuthError({ message: "Token has expired or is invalid", status: 403 })).toMatch(/wrong or has expired.*6-digit code/);
+    expect(friendlyAuthError({ code: "otp_expired", status: 403, message: "Email link is invalid or has expired" })).toMatch(/wrong or has expired/);
     expect(friendlyAuthError({ message: "Password should be at least 6 characters.", status: 422 })).toMatch(/stronger password/);
   });
 

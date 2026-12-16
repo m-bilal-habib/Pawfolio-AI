@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { useEffect, useState } from 'react';
 import { AppState, Platform } from 'react-native';
+import { AuthCallError } from './authRules';
 
 export const SUPABASE_URL = (process.env.EXPO_PUBLIC_SUPABASE_URL ?? '').replace(/\/+$/, '');
 export const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
@@ -59,27 +60,25 @@ const need = () => {
   if (!supabase) throw new Error('Pawfolio is not connected to its server.');
   return supabase;
 };
-const plain = (e: { message?: string } | null, fallback: string) => new Error(e?.message || fallback);
 
 export async function signInWithPassword(email: string, password: string) {
   const { error } = await need().auth.signInWithPassword({ email: email.trim(), password });
-  if (error) throw plain(error, 'Could not sign in.');
+  if (error) throw new AuthCallError(error, 'Could not sign in.');
 }
 
 /**
- * Emails a one-time code (and a link). New emails get an account. On the web the link opens the website's
- * /owner-login page, which stores the session where this app reads it and then opens /owner (this client ignores
- * sessions in the address). In the phone app the owner types the code.
+ * Emails a 6-digit code (the email has no link; the owner types or pastes the code). createAccount: Sign up may create
+ * the account; Log in never does, so a mistyped address gets "no account" instead of a new empty account.
  */
-export async function sendEmailCode(email: string) {
-  const emailRedirectTo = Platform.OS === 'web' && typeof window !== 'undefined' ? `${window.location.origin}/owner-login` : undefined;
-  const { error } = await need().auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true, emailRedirectTo } });
-  if (error) throw plain(error, 'Could not send the code.');
+export async function sendEmailCode(email: string, createAccount: boolean) {
+  const { error } = await need().auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: createAccount } });
+  if (error) throw new AuthCallError(error, 'Could not send the code.');
 }
 
+/** Checks the 6-digit code; on success the session is saved on this device and the store opens the app. */
 export async function verifyEmailCode(email: string, code: string) {
-  const { error } = await need().auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email' });
-  if (error) throw plain(error, 'That code did not work. Check it and try again.');
+  const { error } = await need().auth.verifyOtp({ email: email.trim(), token: code, type: 'email' });
+  if (error) throw new AuthCallError(error, 'That code did not work. Check it and try again.');
 }
 
 export async function signInAsDemoOwner() {

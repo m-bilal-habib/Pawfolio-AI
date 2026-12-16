@@ -6,7 +6,8 @@ let client: SupabaseClient | null = null;
 /** Lazy; returns null until VITE_SUPABASE_* are set (mock mode never needs it). */
 export function getSupabase(): SupabaseClient | null {
   if (!env.supabaseUrl || !env.supabaseAnonKey) return null;
-  client ??= createClient(env.supabaseUrl, env.supabaseAnonKey);
+  // Sign-in is by 6-digit code on the login page, never by a link, so sessions are not read from the address bar.
+  client ??= createClient(env.supabaseUrl, env.supabaseAnonKey, { auth: { detectSessionInUrl: false } });
   return client;
 }
 

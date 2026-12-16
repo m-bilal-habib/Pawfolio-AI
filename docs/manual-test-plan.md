@@ -26,7 +26,7 @@ Use two windows side by side (owner on the phone, clinic in the browser) for the
 | # | Step | Expected |
 | --- | --- | --- |
 | 1.1 | Open `/` | Landing page loads with no console errors. "Clinic Login" and "Pet Owner Login" both work |
-| 1.2 | Open `/owner-login`, enter a test email | "Email me a sign-in link" sends the email; the link opens `/owner` already signed in |
+| 1.2 | Open `/owner-login`, choose Sign up, enter a test email | "Send verification code" emails a 6-digit code (no link). Pasting it into the six boxes signs in and opens `/owner` |
 | 1.3 | Open `/clinic` while signed out | Redirects to `/clinic/login` |
 | 1.4 | Open `/share/not-a-real-token` | Friendly "link not found / expired" message, no crash |
 
@@ -34,7 +34,7 @@ Use two windows side by side (owner on the phone, clinic in the browser) for the
 
 | # | Step | Expected |
 | --- | --- | --- |
-| 2.1 | Create an account (email + password, or email code) | Lands on the Welcome screen with 0 pets, no sample data |
+| 2.1 | Create an account (Sign up with a 6-digit email code) | Lands on the Welcome screen with 0 pets, no sample data |
 | 2.2 | Add a first pet | The pet appears. Reload and it is still there (saved to Supabase, not only on the device) |
 | 2.3 | Sign in with the same account on the other device | The same pet is shown |
 | 2.4 | Change the routine, notes or schedule on one device | The other device updates within a few seconds without a reload |

@@ -12,7 +12,7 @@ const h = vi.hoisted(() => {
   return {
     client,
     auth: { enabled: true, loading: false, session: null as null | { user: { id: string } }, signOut: vi.fn() },
-    env: { dataMode: "supabase" as "mock" | "supabase", demoPassword: "demo-pass", enableDemoLogin: false, siteUrl: "" },
+    env: { dataMode: "supabase" as "mock" | "supabase", demoPassword: "demo-pass", enableDemoLogin: false },
     sb: { client: client as typeof client | null, misconfigured: false },
     demo: { enabled: false },
   };
@@ -58,7 +58,9 @@ const passwordInput = () => screen.getByPlaceholderText("Your password") as HTML
 const typeEmail = (value: string) => fireEvent.change(emailInput(), { target: { value } });
 const submitButton = () => document.querySelector("form button[type=submit]") as HTMLButtonElement;
 const tabButton = (name: "Log in" | "Sign up") => within(screen.getByRole("group", { name: "Log in or sign up" })).getByRole("button", { name });
-const codeInput = () => screen.getByPlaceholderText("e.g. 12345678") as HTMLInputElement;
+const codeBoxes = () => screen.getAllByRole("textbox", { name: /^Digit \d of 6$/ }) as HTMLInputElement[];
+/** Pastes text into the first code box, as copying the code from the email does. */
+const pasteCode = (text: string) => fireEvent.paste(codeBoxes()[0], { clipboardData: { getData: () => text } as unknown as DataTransfer });
 /** Sign up with an email: the verification-code path. */
 const startSignUp = (address = "vet@clinic.pk") => {
   fireEvent.click(tabButton("Sign up"));
@@ -74,7 +76,6 @@ beforeEach(() => {
   h.sb.client = h.client;
   h.sb.misconfigured = false;
   h.demo.enabled = false;
-  h.env.siteUrl = "";
   clearCooldowns(); // the resend countdown is kept per address
   h.client.auth.signUp.mockReset().mockResolvedValue({ data: { session: null }, error: null });
   h.client.auth.verifyOtp.mockReset().mockResolvedValue({ data: {}, error: null });
@@ -151,9 +152,11 @@ describe("Clinic login page: Log in and Sign up", () => {
     expect(screen.queryByPlaceholderText("Your password")).toBeNull();
     expect(tabButton("Log in").getAttribute("aria-pressed")).toBe("true");
     typeEmail("vet@clinic.pk");
-    fireEvent.click(screen.getByRole("button", { name: /^email me a sign-in code$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^email me a 6-digit code$/i }));
     expect(await screen.findByText("Check your email")).toBeTruthy();
-    expect(screen.getByText(/We sent a sign-in code/)).toBeTruthy();
+    expect(screen.getByText(/We sent a 6-digit verification code/)).toBeTruthy();
+    // Log in never creates an account.
+    expect(h.client.auth.signInWithOtp).toHaveBeenCalledWith({ email: "vet@clinic.pk", options: { shouldCreateUser: false } });
     fireEvent.click(screen.getByRole("button", { name: "Use a different email" }));
     fireEvent.click(screen.getByRole("button", { name: /use my password instead/i }));
     expect(passwordInput()).toBeTruthy();
@@ -177,35 +180,48 @@ describe("Clinic login page: Log in and Sign up", () => {
     fireEvent.click(submitButton());
     expect(await screen.findByText("Check your email")).toBeTruthy();
     expect(screen.getByText("dr.ali@greenpaws.pk")).toBeTruthy();
-    expect(screen.getByText(/We sent a verification code/)).toBeTruthy();
-    expect(h.client.auth.signInWithOtp).toHaveBeenCalledWith({ email: "dr.ali@greenpaws.pk", options: { emailRedirectTo: `${window.location.origin}${CLINIC_HOME}` } });
+    expect(screen.getByText(/We sent a 6-digit verification code to/)).toBeTruthy();
+    expect(screen.getByText(/Copy and paste it below to continue/)).toBeTruthy();
+    // Sign up may create the account; the email carries only the code (no link back to any page).
+    expect(h.client.auth.signInWithOtp).toHaveBeenCalledWith({ email: "dr.ali@greenpaws.pk", options: { shouldCreateUser: true } });
     expect(h.client.auth.signUp).not.toHaveBeenCalled();
 
-    fireEvent.change(codeInput(), { target: { value: " 1234 5678 " } });
-    fireEvent.click(screen.getByRole("button", { name: /verify and create my account/i }));
-    await waitFor(() => expect(h.client.auth.verifyOtp).toHaveBeenCalledWith({ email: "dr.ali@greenpaws.pk", token: "12345678", type: "email" }));
+    // Six labelled boxes; pasting the code (spaces and all) checks it straight away.
+    expect(screen.getByRole("group", { name: "6-digit code" })).toBeTruthy();
+    expect(codeBoxes()).toHaveLength(6);
+    expect(document.activeElement).toBe(codeBoxes()[0]);
+    pasteCode(" 123 456 ");
+    await waitFor(() => expect(h.client.auth.verifyOtp).toHaveBeenCalledWith({ email: "dr.ali@greenpaws.pk", token: "123456", type: "email" }));
+    expect(submitButton().textContent).toMatch(/Verifying code…/);
+    expect(screen.getByText("Verifying code…", { selector: ".sr-only" })).toBeTruthy();
   });
 
-  it("sends the email link back to the clinic page the user asked for", async () => {
+  it("never asks Supabase to put a link in the email, wherever the user came from", async () => {
     renderLogin("/clinic/patients/42?tab=visits");
     startSignUp();
     await screen.findByText("Check your email");
-    expect(h.client.auth.signInWithOtp.mock.calls[0][0].options.emailRedirectTo).toBe(`${window.location.origin}/clinic/patients/42?tab=visits`);
+    expect(Object.keys(h.client.auth.signInWithOtp.mock.calls[0][0].options)).toEqual(["shouldCreateUser"]);
   });
 
-  it.each(["//evil.example/clinic", "https://evil.example/clinic", "/owner", "/clinic/login"])("ignores the unsafe return page %s", async (from) => {
-    renderLogin(from);
+  it("checks the code once when it is pasted and Enter is pressed too", async () => {
+    let finish: (v: unknown) => void = () => {};
+    h.client.auth.verifyOtp.mockReturnValue(new Promise((r) => (finish = r)));
+    renderLogin();
     startSignUp();
     await screen.findByText("Check your email");
-    expect(h.client.auth.signInWithOtp.mock.calls[0][0].options.emailRedirectTo).toBe(`${window.location.origin}${CLINIC_HOME}`);
+    pasteCode("482913");
+    fireEvent.submit(codeBoxes()[0].closest("form")!);
+    fireEvent.click(submitButton());
+    finish({ data: {}, error: null });
+    await waitFor(() => expect(h.client.auth.verifyOtp).toHaveBeenCalledTimes(1));
   });
 
-  it("links emails to the public site address when one is set", async () => {
-    h.env.siteUrl = "https://pawfolio-ai.vercel.app/";
-    renderLogin("/clinic/patients/7");
+  it("checks a code typed digit by digit as soon as the last box is filled", async () => {
+    renderLogin();
     startSignUp();
     await screen.findByText("Check your email");
-    expect(h.client.auth.signInWithOtp.mock.calls[0][0].options.emailRedirectTo).toBe("https://pawfolio-ai.vercel.app/clinic/patients/7");
+    for (const [i, d] of [..."048291"].entries()) fireEvent.change(codeBoxes()[i], { target: { value: d } });
+    await waitFor(() => expect(h.client.auth.verifyOtp).toHaveBeenCalledWith({ email: "vet@clinic.pk", token: "048291", type: "email" }));
   });
 
   it("goes straight to the code box when a code already arrived, without sending another email", () => {
@@ -214,9 +230,9 @@ describe("Clinic login page: Log in and Sign up", () => {
     typeEmail("vet@clinic.pk");
     fireEvent.click(screen.getByRole("button", { name: /already got a code\? enter it here/i }));
     expect(screen.getByText("Check your email")).toBeTruthy();
-    expect(codeInput()).toBeTruthy();
+    expect(codeBoxes()).toHaveLength(6);
     expect(h.client.auth.signInWithOtp).not.toHaveBeenCalled();
-    expect(screen.getByText(/Type the code from the email we sent to/)).toBeTruthy();
+    expect(screen.getByText(/Enter the 6-digit code from the email we sent to/)).toBeTruthy();
     expect(screen.queryByText(/We sent a/)).toBeNull();
   });
 
@@ -228,32 +244,62 @@ describe("Clinic login page: Log in and Sign up", () => {
     expect(screen.queryByText("Check your email")).toBeNull();
   });
 
-  it("does not check a code that is not 6 to 10 digits", async () => {
+  it("does not check a code with empty boxes", async () => {
     renderLogin();
     startSignUp();
     await screen.findByText("Check your email");
-    fireEvent.change(codeInput(), { target: { value: "12ab" } });
+    pasteCode("12");
     fireEvent.click(screen.getByRole("button", { name: /verify and create my account/i }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/6 to 10 digit/);
-    expect(codeInput().getAttribute("aria-invalid")).toBe("true");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/has 6 digits/);
+    expect(codeBoxes().every((b) => b.getAttribute("aria-invalid") === "true")).toBe(true);
+    expect(screen.getByRole("group", { name: "6-digit code" }).getAttribute("aria-describedby")).toBe("login-error");
     expect(h.client.auth.verifyOtp).not.toHaveBeenCalled();
   });
 
-  it("explains a wrong or expired code", async () => {
-    h.client.auth.verifyOtp.mockResolvedValue({ data: {}, error: { message: "Token has expired or is invalid", status: 403 } });
+  it("explains a wrong or expired code, empties the boxes and puts the cursor back in the first", async () => {
+    h.client.auth.verifyOtp.mockResolvedValue({ data: {}, error: { message: "Token has expired or is invalid", status: 403, code: "otp_expired" } });
     renderLogin();
     startSignUp();
     await screen.findByText("Check your email");
-    fireEvent.change(codeInput(), { target: { value: "123456" } });
-    fireEvent.click(screen.getByRole("button", { name: /verify and create my account/i }));
+    pasteCode("123456");
     expect((await screen.findByRole("alert")).textContent).toMatch(/wrong or has expired/);
+    await waitFor(() => expect(codeBoxes().map((b) => b.value).join("")).toBe(""));
+    await waitFor(() => expect(document.activeElement).toBe(codeBoxes()[0]));
+    expect(submitButton().disabled).toBe(false);
+  });
+
+  it("offers password log-in when code checks are rate limited", async () => {
+    h.client.auth.verifyOtp.mockResolvedValue({ data: {}, error: { message: "Request rate limit reached", status: 429, code: "over_request_rate_limit" } });
+    renderLogin();
+    fireEvent.click(screen.getByRole("button", { name: /don't have a password yet/i }));
+    typeEmail("vet@clinic.pk");
+    fireEvent.click(submitButton());
+    await screen.findByText("Check your email");
+    pasteCode("123456");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Too many attempts/);
+    fireEvent.click(screen.getByRole("button", { name: /log in with a password instead/i }));
+    expect(emailInput().value).toBe("vet@clinic.pk");
+    expect(passwordInput()).toBeTruthy();
+  });
+
+  it("explains that Log in by code needs an account, and switches to Sign up in one tap", async () => {
+    h.client.auth.signInWithOtp.mockResolvedValue({ data: {}, error: { message: "Signups not allowed for otp", status: 422, code: "otp_disabled" } });
+    renderLogin();
+    fireEvent.click(screen.getByRole("button", { name: /don't have a password yet/i }));
+    typeEmail("new@clinic.pk");
+    fireEvent.click(submitButton());
+    expect((await screen.findByRole("alert")).textContent).toMatch(/No Pawfolio clinic account uses this email yet/);
+    expect(screen.queryByText("Check your email")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /sign up with this email/i }));
+    expect(tabButton("Sign up").getAttribute("aria-pressed")).toBe("true");
+    expect(emailInput().value).toBe("new@clinic.pk");
   });
 
   it("starts a 60 second countdown before the email can be sent again", async () => {
     renderLogin();
     startSignUp();
     await screen.findByText("Check your email");
-    const again = screen.getByRole("button", { name: /send again in (59|60) s/i }) as HTMLButtonElement;
+    const again = screen.getByRole("button", { name: /resend code in (59|60) s/i }) as HTMLButtonElement;
     expect(again.disabled).toBe(true);
     fireEvent.click(again);
     expect(h.client.auth.signInWithOtp).toHaveBeenCalledTimes(1);
@@ -274,7 +320,7 @@ describe("Clinic login page: Log in and Sign up", () => {
     startSignUp();
     await screen.findByText("Check your email");
     clearCooldowns();
-    fireEvent.click(await screen.findByRole("button", { name: "Send the email again" }, { timeout: 2500 }));
+    fireEvent.click(await screen.findByRole("button", { name: "Resend code" }, { timeout: 2500 }));
     await waitFor(() => expect(h.client.auth.signInWithOtp).toHaveBeenCalledTimes(2));
   });
 
@@ -284,7 +330,7 @@ describe("Clinic login page: Log in and Sign up", () => {
     fireEvent.click(screen.getByRole("button", { name: /don't have a password yet/i }));
     typeEmail("vet@clinic.pk");
     fireEvent.click(submitButton());
-    expect((await screen.findByRole("alert")).textContent).toMatch(/limit of sign-in emails for this hour/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/limit of verification emails for this hour/);
     fireEvent.click(screen.getByRole("button", { name: /log in with a password instead/i }));
     expect(emailInput().value).toBe("vet@clinic.pk");
     expect(passwordInput()).toBeTruthy();
@@ -294,7 +340,7 @@ describe("Clinic login page: Log in and Sign up", () => {
     h.client.auth.signInWithOtp.mockResolvedValue({ data: {}, error: { message: "email rate limit exceeded", status: 429, code: "over_email_send_rate_limit" } });
     renderLogin();
     startSignUp();
-    expect((await screen.findByRole("alert")).textContent).toMatch(/If an email already arrived, enter its code/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/If a code already arrived, enter it/);
     expect(screen.getByRole("button", { name: /already got a code/i })).toBeTruthy();
   });
 

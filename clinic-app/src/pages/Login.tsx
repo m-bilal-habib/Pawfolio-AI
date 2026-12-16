@@ -1,22 +1,21 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Check, Clock, Hash, KeyRound, Mail, Mic, PawPrint, ShieldCheck, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Clock, KeyRound, Mail, Mic, PawPrint, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { BrandLockup, BrandMascot } from "@/components/BrandMark";
 import { useAuth } from "@/app/auth";
 import { Button } from "@/components/kit";
+import { OtpInput, type OtpInputHandle } from "@/components/OtpInput";
 import { PawLoader } from "@/components/PawLoader";
 import { cn } from "@/lib/utils";
 import { env } from "@/lib/env";
 import { DEMO_VETS, demoLoginEnabled } from "@/lib/demo";
 import {
   AUTH_TIMEOUT_MS,
-  authRedirectUrl,
-  checkCode,
   cooldownLeft,
   friendlyAuthError,
-  isEmailLimit,
-  normalizeCode,
+  isNoAccount,
   normalizeEmail,
+  offerPassword,
   safeRedirect,
   startCooldown,
   validateLogin,
@@ -24,6 +23,7 @@ import {
   withTimeout,
   type LoginTab,
 } from "@/lib/login";
+import { codeDigits, codeFailure, codeProblem } from "@/lib/otp";
 import { CONFIG_HELP, getSupabase, supabaseMisconfigured } from "@/lib/supabase";
 
 /** Photos in public/login (served under the app's base path). */
@@ -36,9 +36,10 @@ const primaryButton = "h-12 w-full rounded-full text-[15px] font-semibold shadow
 
 /**
  * Clinic sign-in at /clinic/login, two choices:
- *  - Log in: email and password (no email needed, so the hourly email limit never blocks it), with a fallback to an
- *    emailed code for accounts that have no password yet;
- *  - Sign up: an emailed code (or link) verifies the address and creates the account; clinic setup opens next.
+ *  - Log in: email and password (no email needed, so the hourly email limit never blocks it), with a fallback to a
+ *    6-digit emailed code for accounts that have no password yet (it never creates an account);
+ *  - Sign up: a 6-digit emailed code verifies the address and creates the account; clinic setup opens next.
+ * The emails carry only the code (supabase/templates), so the whole sign-in happens on this page.
  */
 export default function Login() {
   const navigate = useNavigate();
@@ -48,7 +49,7 @@ export default function Login() {
   const [tab, setTab] = useState<LoginTab>("login");
   /** Log in with an emailed code instead of a password (an account that never set one). */
   const [loginByCode, setLoginByCode] = useState(false);
-  const mode = tab === "signup" || loginByCode ? "link" : "password";
+  const mode = tab === "signup" || loginByCode ? "code" : "password";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [sentTo, setSentTo] = useState("");
@@ -58,8 +59,13 @@ export default function Login() {
   const [codeTyped, setCodeTyped] = useState(false);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
-  /** The email limit was hit: offer password sign-in in one tap. */
-  const [emailLimited, setEmailLimited] = useState(false);
+  /** The email limit or too many attempts: offer password sign-in in one tap. */
+  const [offerPwd, setOfferPwd] = useState(false);
+  /** Log in by code for an email with no account: offer Sign up in one tap. */
+  const [noAccount, setNoAccount] = useState(false);
+  const codeBoxes = useRef<OtpInputHandle>(null);
+  /** Guards against checking the same code twice (a paste and an Enter, or a double click). */
+  const verifying = useRef(false);
   const [invalid, setInvalid] = useState<"email" | "password" | "code" | null>(null);
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(0);
@@ -74,23 +80,23 @@ export default function Login() {
   if (enabled && loading) return <PawLoader label="Checking your session" fullScreen />;
   if (enabled && session) return <Navigate to={dest} replace />;
 
-  const redirectTo = authRedirectUrl(dest, { siteUrl: env.siteUrl, origin: window.location.origin });
-
   const switchTab = (next: LoginTab, byCode = false) => {
     setTab(next);
     setLoginByCode(byCode);
     setError("");
-    setEmailLimited(false);
+    setOfferPwd(false);
+    setNoAccount(false);
     setInvalid(null);
   };
 
   /** "Already got a code?": go straight to the code step for the typed address, without sending another email. */
   const enterCode = () => {
-    const problem = validateLogin({ mode: "link", email, password: "" });
+    const problem = validateLogin({ mode: "code", email, password: "" });
     setInvalid(problem?.field ?? null);
     if (problem) return setError(problem.message);
     setError("");
-    setEmailLimited(false);
+    setOfferPwd(false);
+    setNoAccount(false);
     setSentKind(tab);
     setCodeTyped(true);
     setSentTo(normalizeEmail(email));
@@ -99,7 +105,8 @@ export default function Login() {
   /** Shows an auth error; an email limit or "wait N seconds" also starts the countdown so the next click cannot fail again. */
   const showError = (err: unknown, address: string) => {
     setError(friendlyAuthError(err));
-    if (isEmailLimit(err)) setEmailLimited(true);
+    setOfferPwd(offerPassword(err));
+    setNoAccount(isNoAccount(err));
     const secs = waitSeconds(err);
     if (secs !== null && address) {
       startCooldown(address, secs);
@@ -107,26 +114,31 @@ export default function Login() {
     }
   };
 
-  /** Sends (or re-sends) the email with its code and link. It signs in an existing account or creates a new one. */
+  /** Sends (or re-sends) the email with its 6-digit code. Sign up creates the account if needed; Log in never does. */
   const sendEmail = async (address: string, kind: LoginTab) => {
     const sb = getSupabase();
     if (!sb) return setError(CONFIG_HELP);
     const left = cooldownLeft(address);
     if (left > 0) {
       setWait(left);
-      setError(`An email was sent a moment ago. You can ask for another in ${left} seconds; meanwhile, use the code from that email.`);
+      setError(`A code was sent a moment ago. You can ask for another in ${left} seconds; meanwhile, use the code from that email.`);
       return;
     }
     setBusy(true);
     setError("");
-    setEmailLimited(false);
+    setOfferPwd(false);
+    setNoAccount(false);
     try {
-      const { error: err } = await withTimeout(sb.auth.signInWithOtp({ email: address, options: { emailRedirectTo: redirectTo } }), AUTH_TIMEOUT_MS);
+      const { error: err } = await withTimeout(
+        sb.auth.signInWithOtp({ email: address, options: { shouldCreateUser: kind === "signup" } }),
+        AUTH_TIMEOUT_MS,
+      );
       if (err) throw err;
       startCooldown(address);
       setWait(cooldownLeft(address));
       setSentKind(kind);
       setCodeTyped(false);
+      setCode("");
       setSentTo(address);
     } catch (err) {
       showError(err, address);
@@ -134,26 +146,38 @@ export default function Login() {
     setBusy(false);
   };
 
-  const verify = async (e: FormEvent) => {
-    e.preventDefault();
-    if (busy) return;
-    const problem = checkCode(code);
+  /** Checks the code (typed, pasted or autofilled); the session listener then opens the app. */
+  const verify = async (typed: string = code) => {
+    if (verifying.current) return;
+    const problem = codeProblem(typed);
     setInvalid(problem ? "code" : null);
-    if (problem) return setError(problem);
+    if (problem) {
+      setError(problem);
+      codeBoxes.current?.focus();
+      return;
+    }
     const sb = getSupabase();
     if (!sb) return setError(CONFIG_HELP);
+    verifying.current = true;
     setBusy(true);
     setError("");
+    setOfferPwd(false);
     try {
-      const { error: err } = await withTimeout(
-        sb.auth.verifyOtp({ email: sentTo, token: normalizeCode(code), type: "email" }),
-        AUTH_TIMEOUT_MS,
-      );
+      const { error: err } = await withTimeout(sb.auth.verifyOtp({ email: sentTo, token: codeDigits(typed), type: "email" }), AUTH_TIMEOUT_MS);
       if (err) throw err;
-      return; // signed in: the session listener opens the app
+      return; // signed in: keep the button busy while the session listener opens the app
     } catch (err) {
       showError(err, sentTo);
+      if (codeFailure(err as { message?: unknown }) === "wrong_or_expired") {
+        // Empty the boxes for the next try and put the cursor back in the first one.
+        setCode("");
+        setInvalid("code");
+        setTimeout(() => codeBoxes.current?.focus(0), 0);
+      } else {
+        setTimeout(() => codeBoxes.current?.focus(), 0);
+      }
     }
+    verifying.current = false;
     setBusy(false);
   };
 
@@ -161,6 +185,8 @@ export default function Login() {
     setSentTo("");
     setCode("");
     setError("");
+    setOfferPwd(false);
+    setNoAccount(false);
     setInvalid(null);
   };
 
@@ -194,10 +220,11 @@ export default function Login() {
       return;
     }
     const address = normalizeEmail(email);
-    if (mode === "link") return sendEmail(address, tab);
+    if (mode === "code") return sendEmail(address, tab);
     setBusy(true);
     setError("");
-    setEmailLimited(false);
+    setOfferPwd(false);
+    setNoAccount(false);
     try {
       const { error: err } = await withTimeout(sb.auth.signInWithPassword({ email: address, password }), AUTH_TIMEOUT_MS);
       if (err) throw err;
@@ -265,37 +292,60 @@ export default function Login() {
                       </span>
                       <h2 className="font-display text-2xl font-black text-[#1b3b2b]">Check your email</h2>
                       <p className="text-sm leading-relaxed text-muted-foreground">
-                        {codeTyped ? "Type the code from the email we sent to" : sentKind === "signup" ? "We sent a verification code to" : "We sent a sign-in code to"}{" "}
+                        {codeTyped ? "Enter the 6-digit code from the email we sent to" : "We sent a 6-digit verification code to"}{" "}
                         <b className="font-semibold break-all text-foreground">{sentTo}</b>.{" "}
-                        {codeTyped ? "It works on any device." : "Type it below (works on any device), or open the email's link on this device."}
+                        {codeTyped ? "It works on any device." : "Copy and paste it below to continue."}
                       </p>
                     </div>
-                    <form onSubmit={verify} noValidate className="space-y-3">
-                      <label className="block space-y-1.5">
-                        <span className="text-sm font-semibold">Code from the email</span>
-                        <span className="relative block">
-                          <Hash className="pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2 text-muted-foreground" aria-hidden />
-                          <input
-                            name="code"
-                            inputMode="numeric"
-                            autoComplete="one-time-code"
-                            maxLength={14}
-                            placeholder="e.g. 12345678"
-                            value={code}
-                            onChange={(e) => setCode(e.target.value)}
-                            aria-invalid={invalid === "code" || undefined}
-                            aria-describedby={errorId}
-                            className={cn(inputClass, "tracking-[.2em]")}
-                          />
+                    <form
+                      onSubmit={(e: FormEvent) => {
+                        e.preventDefault();
+                        void verify();
+                      }}
+                      noValidate
+                      className="space-y-3"
+                    >
+                      <div className="space-y-2">
+                        <span id="code-label" className="block text-sm font-semibold">
+                          6-digit code
                         </span>
-                      </label>
+                        <OtpInput
+                          ref={codeBoxes}
+                          value={code}
+                          onChange={(next) => {
+                            setCode(next);
+                            if (invalid === "code") setInvalid(null);
+                          }}
+                          onComplete={(full) => void verify(full)}
+                          labelledBy="code-label"
+                          describedBy={errorId}
+                          invalid={invalid === "code"}
+                          disabled={busy}
+                          autoFocus
+                        />
+                      </div>
+                      <p aria-live="polite" className="sr-only">
+                        {busy ? "Verifying code…" : ""}
+                      </p>
                       {error && (
-                        <p id="login-error" role="alert" className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                          {error}
-                        </p>
+                        <div id="login-error" role="alert" className="space-y-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                          <p>{error}</p>
+                          {offerPwd && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                backToForm();
+                                switchTab("login");
+                              }}
+                              className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-card px-4 font-semibold text-foreground shadow-sm hover:bg-secondary"
+                            >
+                              <KeyRound className="size-4" aria-hidden /> Log in with a password instead
+                            </button>
+                          )}
+                        </div>
                       )}
                       <Button type="submit" loading={busy} className={primaryButton}>
-                        {busy ? "Checking…" : sentKind === "signup" ? "Verify and create my account" : "Log in with code"}
+                        {busy ? "Verifying code…" : sentKind === "signup" ? "Verify and create my account" : "Verify code and log in"}
                         {!busy && <ArrowRight className="size-4" aria-hidden />}
                       </Button>
                     </form>
@@ -306,7 +356,7 @@ export default function Login() {
                         onClick={() => void sendEmail(sentTo, sentKind)}
                         className="inline-flex min-h-11 cursor-pointer items-center rounded-full px-3 font-semibold text-sage-deep hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
                       >
-                        {wait > 0 ? `Send again in ${wait} s` : "Send the email again"}
+                        {wait > 0 ? `Resend code in ${wait} s` : "Resend code"}
                       </button>
                       <button
                         type="button"
@@ -382,7 +432,7 @@ export default function Login() {
                     {error && (
                       <div id="login-error" role="alert" className="space-y-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
                         <p>{error}</p>
-                        {emailLimited && tab === "login" && (
+                        {offerPwd && tab === "login" && (
                           <button
                             type="button"
                             onClick={() => switchTab("login")}
@@ -391,17 +441,26 @@ export default function Login() {
                             <KeyRound className="size-4" aria-hidden /> Log in with a password instead
                           </button>
                         )}
+                        {noAccount && tab === "login" && (
+                          <button
+                            type="button"
+                            onClick={() => switchTab("signup")}
+                            className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-card px-4 font-semibold text-foreground shadow-sm hover:bg-secondary"
+                          >
+                            <UserPlus className="size-4" aria-hidden /> Sign up with this email
+                          </button>
+                        )}
                       </div>
                     )}
 
-                    <Button type="submit" loading={busy} disabled={mode === "link" && wait > 0} className={primaryButton}>
+                    <Button type="submit" loading={busy} disabled={mode === "code" && wait > 0} className={primaryButton}>
                       {busy
                         ? mode === "password" ? "Logging in…" : "Sending code…"
                         : mode === "password"
                           ? "Log in"
                           : tab === "signup"
                             ? wait > 0 ? `Send verification code (${wait} s)` : "Send verification code"
-                            : wait > 0 ? `Email me a sign-in code (${wait} s)` : "Email me a sign-in code"}
+                            : wait > 0 ? `Email me a 6-digit code (${wait} s)` : "Email me a 6-digit code"}
                       {!busy && <ArrowRight className="size-4" aria-hidden />}
                     </Button>
 
@@ -412,10 +471,10 @@ export default function Login() {
                           onClick={() => switchTab("login", !loginByCode)}
                           className="inline-flex min-h-10 cursor-pointer items-center rounded-full px-3 font-semibold text-sage-deep hover:underline"
                         >
-                          {loginByCode ? "Use my password instead" : "Don't have a password yet? Log in with an email code"}
+                          {loginByCode ? "Use my password instead" : "Don't have a password yet? Log in with a 6-digit email code"}
                         </button>
                       )}
-                      {mode === "link" && (
+                      {mode === "code" && (
                         <button
                           type="button"
                           onClick={enterCode}
@@ -429,9 +488,9 @@ export default function Login() {
                     <p className="flex items-start gap-2 text-[13px] leading-snug text-muted-foreground">
                       <Clock className="mt-px size-4 flex-none text-sage-deep" aria-hidden />
                       {tab === "signup"
-                        ? "We email you a verification code. Once it's verified, clinic setup opens; it takes about 2 minutes."
-                        : mode === "link"
-                          ? "We email you a sign-in code. Tip: set a password in Settings › Account to log in without waiting for email."
+                        ? "We email you a 6-digit verification code. Once it's verified, clinic setup opens; it takes about 2 minutes."
+                        : mode === "code"
+                          ? "We email you a 6-digit code. Tip: set a password in Settings › Account to log in without waiting for email."
                           : "New clinic? Choose Sign up to create your account."}
                     </p>
                   </form>

@@ -1,5 +1,9 @@
 // Sign-in rules for the clinic login page (src/pages/Login.tsx): input checks, where to go after signing in, a time
 // limit on the auth calls and plain-language error messages. Pure functions, unit-tested in login.test.ts.
+// The 6-digit email code itself (typing, pasting, checking) follows lib/otp.ts, shared with the owner apps.
+import { RESEND_COOLDOWN_S, codeFailure, secondsLeft } from "./otp.ts";
+
+export { RESEND_COOLDOWN_S };
 
 /** Where a clinic user lands after signing in when no other page was asked for. */
 export const CLINIC_HOME = "/clinic/dashboard";
@@ -7,17 +11,14 @@ export const CLINIC_HOME = "/clinic/dashboard";
 /** An auth request that takes longer than this is treated as failed, so the button never spins forever. */
 export const AUTH_TIMEOUT_MS = 15_000;
 
-/** How the form signs in: "link" = an emailed code (and link), "password" = email and password. */
-export type LoginMode = "link" | "password";
+/** How the form signs in: "code" = a 6-digit code sent by email, "password" = email and password. */
+export type LoginMode = "code" | "password";
 
 /** The two choices on the sign-in page. Log in uses a password (or a code, for accounts without one); Sign up a code. */
 export type LoginTab = "login" | "signup";
 
 /** New passwords (Settings › Account): at least this long (Supabase's own minimum is lower). */
 export const MIN_PASSWORD = 8;
-
-/** Seconds before another sign-in email can be asked for (Supabase allows one a minute per address). */
-export const RESEND_COOLDOWN_S = 60;
 
 const MAX_EMAIL = 254;
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -48,44 +49,24 @@ export function checkNewPassword(password: string, confirm: string): string | nu
   return null;
 }
 
-/** The code from a sign-in email: digits only (spaces and dashes from copying are dropped). */
-export function normalizeCode(raw: string): string {
-  return raw.replace(/[\s-]/g, "");
-}
-
-/** A problem with a typed email code, or null. Supabase sends 6 to 10 digits, depending on the project setting. */
-export function checkCode(raw: string): string | null {
-  const code = normalizeCode(raw);
-  if (!code) return "Type the code from the email.";
-  if (!/^\d{6,10}$/.test(code)) return "The code is the 6 to 10 digit number in the email.";
-  return null;
-}
-
-/**
- * The address a sign-in email links back to: the public site (VITE_SITE_URL) when it is set to a valid http(s)
- * address, else the address this page is open on. Only the origin of the site URL is used, and the path is the
- * already-checked page inside the clinic app, so the link can never point anywhere else.
- */
-export function authRedirectUrl(path: string, opts: { siteUrl?: string; origin: string }): string {
-  let base = opts.origin;
-  const site = (opts.siteUrl ?? "").trim();
-  if (site) {
-    try {
-      const u = new URL(site);
-      if (u.protocol === "https:" || u.protocol === "http:") base = u.origin;
-    } catch {
-      // not a URL: use the page's own address
-    }
-  }
-  return `${base}${safeRedirect(path)}`;
-}
+type ErrorLike = { status?: unknown; code?: unknown; message?: unknown };
+const asError = (error: unknown): ErrorLike =>
+  error && typeof error === "object" ? (error as ErrorLike) : { message: typeof error === "string" ? error : "" };
 
 /** True when Supabase refused to send another email because the project's hourly email limit is used up. */
 export function isEmailLimit(error: unknown): boolean {
-  const e = (error ?? {}) as { code?: unknown; message?: unknown };
-  const code = String(e.code ?? "");
-  const m = String(e.message ?? "").toLowerCase();
-  return code === "over_email_send_rate_limit" || m.includes("email rate limit");
+  return codeFailure(asError(error)) === "email_limit";
+}
+
+/** True when logging in with a password is the way out: the hourly email limit, or too many attempts in a short time. */
+export function offerPassword(error: unknown): boolean {
+  const kind = codeFailure(asError(error));
+  return kind === "email_limit" || kind === "too_many";
+}
+
+/** True when a code was asked for on Log in for an email with no account (Log in never creates one). */
+export function isNoAccount(error: unknown): boolean {
+  return codeFailure(asError(error)) === "no_account";
 }
 
 /** Seconds Supabase asks to wait before another email to the same address ("...after 42 seconds"), or null. */
@@ -111,8 +92,7 @@ function readUntil(key: string): number {
 
 /** Whole seconds until another email may be asked for at this address (0 = now). */
 export function cooldownLeft(email: string, now: number = Date.now()): number {
-  const until = readUntil(COOLDOWN_KEY + normalizeEmail(email));
-  return until > now ? Math.ceil((until - now) / 1000) : 0;
+  return secondsLeft(readUntil(COOLDOWN_KEY + normalizeEmail(email)), now);
 }
 
 export function startCooldown(email: string, seconds: number = RESEND_COOLDOWN_S, now: number = Date.now()): void {
@@ -139,7 +119,7 @@ export function clearCooldowns(): void {
 /**
  * The page to open after signing in. Only a path inside the clinic app is accepted (the route guard passes the page the
  * user asked for); anything else, such as another site, a protocol-relative URL or the login page itself, falls back
- * to the queue. The result also becomes the magic link's redirect, so this check stops open redirects.
+ * to the dashboard, so a crafted address or router state can never send anyone to another site.
  */
 export function safeRedirect(from: unknown, fallback: string = CLINIC_HOME): string {
   if (typeof from !== "string") return fallback;
@@ -178,19 +158,19 @@ export function friendlyAuthError(error: unknown): string {
   const status = error && typeof error === "object" && "status" in error ? Number((error as { status: unknown }).status) : NaN;
   const m = message.toLowerCase();
 
-  if (m.includes("invalid login credentials")) return "That email and password don't match. Try again, or log in with an email code instead.";
-  if (isEmailLimit(error)) {
-    return "Pawfolio's email service has reached its limit of sign-in emails for this hour. If an email already arrived, enter its code. Otherwise log in with a password, or try the email again in about an hour.";
+  const kind = codeFailure(asError(error));
+  if (m.includes("invalid login credentials")) return "That email and password don't match. Try again, or log in with a 6-digit email code instead.";
+  if (kind === "email_limit") {
+    return "Pawfolio's email service has reached its limit of verification emails for this hour. If a code already arrived, enter it. Otherwise log in with your password, or try again in about an hour.";
   }
   const wait = waitSeconds(error);
-  if (wait !== null) return `An email was sent a moment ago. You can ask for another in ${wait} seconds; meanwhile, use the code from that email.`;
-  if (m.includes("token has expired") || m.includes("otp has expired") || m.includes("invalid otp") || m.includes("token is invalid")) {
-    return "That code is wrong or has expired. Use the code from the newest email, or ask for a new one.";
-  }
+  if (wait !== null) return `A code was sent a moment ago. You can ask for another in ${wait} seconds; meanwhile, use the code from that email.`;
+  if (kind === "wrong_or_expired") return "That code is wrong or has expired. Check the newest email and enter its 6-digit code, or resend the code.";
+  if (kind === "no_account") return "No Pawfolio clinic account uses this email yet. Choose Sign up to create one.";
   if (m.includes("weak password") || m.includes("password should be")) return `Choose a stronger password: at least ${MIN_PASSWORD} characters.`;
-  if (m.includes("email not confirmed")) return "This email isn't verified yet. Choose Sign up to get a verification code, or log in with an email code.";
-  if (status === 429 || m.includes("rate limit") || m.includes("too many") || m.includes("security purposes")) {
-    return "Too many attempts in a short time. Wait a minute, then try again.";
+  if (m.includes("email not confirmed")) return "This email isn't verified yet. Choose Sign up to get a 6-digit verification code.";
+  if (kind === "too_many" || status === 429 || m.includes("security purposes")) {
+    return "Too many attempts in a short time. Wait a minute and try again, or log in with your password.";
   }
   if (m.includes("signups not allowed") || m.includes("signup is disabled") || m.includes("signups are disabled")) {
     return "New sign-ups are switched off. Ask your clinic admin to add you.";

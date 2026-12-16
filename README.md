@@ -5,7 +5,7 @@ them live, log doses, book visits and keep their own notes. AI only ever drafts:
 
 | Part | Folder | Served at |
 | --- | --- | --- |
-| Website (landing page, owner sign-in link) | `src/` (Next.js) | `/`, `/owner-login` |
+| Website (landing page, owner sign-in) | `src/` (Next.js) | `/`, `/owner-login` |
 | Owner app (Expo: Expo Go on phones, web build for browsers) | `mobile/` | `/owner` |
 | Clinic app (Vite + React) | `clinic-app/` | `/clinic`, `/share/:token` |
 | Database, security rules, Edge Functions | `supabase/` | Supabase project |
