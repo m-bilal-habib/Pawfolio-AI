@@ -30,10 +30,14 @@ export default function TimelineScreen() {
   const styles = useStyles(makeStyles);
   const { colors } = useTheme();
   const router = useRouter();
-  const params = useLocalSearchParams<{ doc?: string }>();
+  const params = useLocalSearchParams<{ doc?: string; filter?: string }>();
   const data = useData();
   const { activePetId, setActivePetId, petById, pets } = data;
   const [filter, setFilter] = useState<Filter>('all');
+  // Opened from a pet's Medicines row (or another link) on one kind of record.
+  useEffect(() => {
+    if (FILTERS.some((f) => f.id === params.filter)) setFilter(params.filter as Filter);
+  }, [params.filter]);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<TimelineItem | null>(null);
 

@@ -5,7 +5,7 @@
 //  Not configured (no EXPO_PUBLIC_SUPABASE_URL / _ANON_KEY) = the app uses its sample data (development only).
 // =====================================================================
 import { minutesToTime, timeToMinutes, toISO } from './dates';
-import type { DocType, DocumentItem, Dose, Pet, ShareLink, Vaccine, Visit, VisitStatus, VisitSummary } from './store';
+import type { CurrentMedicine, DocType, DocumentItem, Dose, Pet, ShareLink, Vaccine, Visit, VisitStatus, VisitSummary } from './store';
 import { backendConfigured, SUPABASE_ANON_KEY, SUPABASE_URL, supabase } from './supabase';
 import { inList, ownerNotificationFilter, ownPetIds } from './ownerScope';
 import { contactFromRow, soapOf, suggestionOf, type OwnerContactInput } from './visitDetails';
@@ -148,12 +148,30 @@ function dosesFromCare(items: Row[], todayISO: string): Dose[] {
   return out;
 }
 
+/** Every medicine the pet is on now: active, not stopped, and still within its course. Unlike dosesFromCare this
+ * keeps medicines that have no daily times (a monthly chew, drops the clinic gave without a schedule). */
+function currentMedsFromCare(items: Row[], todayISO: string): CurrentMedicine[] {
+  return items
+    .filter((c) => {
+      const r = c.rule;
+      if (c.type !== 'medicine' || !c.active) return false;
+      if (c.stopped_on && todayISO >= c.stopped_on) return false;
+      return !(r?.durationDays && r?.startDate && todayISO > addDaysISO(r.startDate, r.durationDays - 1));
+    })
+    .map((c) => ({
+      id: c.id,
+      name: c.title,
+      detail: [c.dose, c.instructions].filter(Boolean).join(' · '),
+      source: c.provenance === 'owner_added' ? ('owner' as const) : ('vet' as const),
+    }));
+}
+
 // ------------------------------------------------------------ mappers
 const SPECIES_OUT: Record<string, Pet['species']> = { dog: 'Dog', cat: 'Cat' };
 const EMOJI: Record<string, string> = { dog: '🐶', cat: '🐱', rabbit: '🐰', bird: '🐦' };
 export const speciesToDb = (s: Pet['species']) => s.toLowerCase();
 
-function petFromRow(r: Row, doses: Dose[]): Pet {
+function petFromRow(r: Row, doses: Dose[], currentMedicines: CurrentMedicine[]): Pet {
   return {
     id: r.id,
     name: r.name,
@@ -171,6 +189,7 @@ function petFromRow(r: Row, doses: Dose[]): Pet {
     allergies: r.allergies ?? [],
     notes: '',
     doses,
+    currentMedicines,
   };
 }
 /** Pet fields that exist in the database, from a (partial) store patch. */
@@ -358,7 +377,10 @@ export async function loadLive(todayISO: string): Promise<LiveData> {
     try { aheadMap[v.id] = (await sb.rpc('queue_position', { p_visit: v.id })) as number | null; } catch { aheadMap[v.id] = null; }
   }));
 
-  const pets = petRows.map((p) => petFromRow(p, dosesFromCare(careRows.filter((c) => c.pet_id === p.id), todayISO)));
+  const pets = petRows.map((p) => {
+    const care = careRows.filter((c) => c.pet_id === p.id);
+    return petFromRow(p, dosesFromCare(care, todayISO), currentMedsFromCare(care, todayISO));
+  });
   const visits = visitRows.map((v) => visitFromRow(v, nameOf(v.clinic_id), careRows, s.user.id, aheadMap[v.id]));
   const vaccines: Vaccine[] = entryRows.map((e) => ({
     id: e.id, petId: e.pet_id, name: e.title, givenISO: e.occurred_on, nextDueISO: e.due_on ?? undefined,

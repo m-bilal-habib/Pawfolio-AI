@@ -4,7 +4,7 @@ import { Text } from '../../../components/BrandText';
 import { Avatar, Btn, Card, EmptyState, ListRow, Pill, Screen, ScreenHeader, Trust } from '../../../components/ui';
 import { ageText, fmtFull, fromISO, relativeDay } from '../../../dates';
 import { showAlert, useToast } from '../../../feedback';
-import { fmtWeight, useData } from '../../../store';
+import { fmtWeight, medicineNames, useData } from '../../../store';
 import { speciesBreed } from '../../../report-kit/model.ts';
 import { Palette, useStyles } from '../../../theme';
 
@@ -24,7 +24,7 @@ export default function PetProfile() {
   }
   const nv = nextVisitFor(pet.id);
   const vx = vaccines.filter((v) => v.petId === pet.id);
-  const doses = dosesFor(pet.id);
+  const meds = medicineNames(pet, dosesFor(pet.id));
 
   const facts: { label: string; value: string }[] = [
     { label: 'Species', value: pet.species },
@@ -84,7 +84,7 @@ export default function PetProfile() {
       </Card>
 
       <Card delay={200} style={{ paddingVertical: 4 }}>
-        <ListRow emoji="💊" title="Medicines" subtitle={doses.length ? doses.map((d) => `${d.medicine} ${d.time}`).join(' · ') : 'No medicines right now'} onPress={() => router.push('/')} />
+        <ListRow emoji="💊" title="Medicines" subtitle={meds.length ? `${meds.length} now: ${meds.join(' · ')}` : 'No medicines right now'} onPress={() => { setActivePetId(pet.id); router.push({ pathname: '/timeline', params: { filter: 'medicine' } }); }} />
         <ListRow emoji="💉" title="Vaccines" subtitle={`${vx.length} on record`} onPress={() => { setActivePetId(pet.id); router.push('/more/vaccines'); }} />
         <ListRow emoji="🩺" title="Next visit" subtitle={nv ? `${relativeDay(fromISO(nv.dateISO))} · ${nv.time} · ${nv.reason}` : 'None booked'} onPress={() => { setActivePetId(pet.id); router.push('/visits'); }} />
         <ListRow emoji="🕒" title="Timeline" subtitle="Full history" onPress={() => { setActivePetId(pet.id); router.push('/timeline'); }} last />

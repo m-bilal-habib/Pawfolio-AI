@@ -41,6 +41,15 @@ export type Dose = {
   startISO?: string;
 };
 
+/** A medicine the pet is on now, whether or not it has daily dose times (e.g. "1 chew every 3 months"). */
+export type CurrentMedicine = { id: string; name: string; detail: string; source: 'vet' | 'owner' };
+
+/** The medicines a pet is on now, each once: the clinic's current medicines (with or without dose times) plus any
+ * medicine with dose times, including the owner's own reminders. */
+export function medicineNames(pet: Pet, doses: Dose[]): string[] {
+  return [...new Set([...(pet.currentMedicines ?? []).map((m) => m.name), ...doses.map((d) => d.medicine)])];
+}
+
 export type Pet = {
   id: string;
   name: string;
@@ -63,6 +72,9 @@ export type Pet = {
   allergies: string[]; // entered by the owner: not verified
   notes: string;
   doses: Dose[]; // medicines from vet orders
+  /** Every current medicine (from the clinic's records), including ones without dose times. Absent for pets kept on
+   * this device only: then the doses are the medicines. */
+  currentMedicines?: CurrentMedicine[];
 };
 export type PetData = Pet;
 

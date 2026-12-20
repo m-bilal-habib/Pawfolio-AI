@@ -3,19 +3,20 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/BrandText';
 import { Avatar, Btn, Card, EmptyState, Pill, Screen, ScreenHeader } from '../../components/ui';
 import { ageText, fmtShort, fromISO } from '../../dates';
-import { fmtWeight, useData } from '../../store';
+import { fmtWeight, medicineNames, useData } from '../../store';
 import { speciesBreed } from '../../report-kit/model.ts';
 import { Palette, useStyles } from '../../theme';
 
 export default function PetsScreen() {
   const styles = useStyles(makeStyles);
   const router = useRouter();
-  const { pets, activePetId, setActivePetId, nextVisitFor, settings } = useData();
+  const { pets, activePetId, setActivePetId, nextVisitFor, settings, dosesFor } = useData();
   return (
     <Screen header={<ScreenHeader title="My pets" subtitle="Tap a pet to see the full profile" back right={<Btn label="Add" icon="add" small onPress={() => router.push('/more/pet-edit')} />} />}>
       {pets.length === 0 && <Card tone="sand"><EmptyState emoji="🐾" title="No pets yet" text="Add your first pet to start tracking medicines, visits and records." action={{ label: 'Add a pet', onPress: () => router.push('/more/pet-edit') }} /></Card>}
       {pets.map((p, i) => {
         const nv = nextVisitFor(p.id);
+        const medCount = medicineNames(p, dosesFor(p.id)).length;
         return (
           <Card key={p.id} delay={i * 80} style={{ gap: 14 }}>
             {/* The pet opens its profile; Switch sits beside it (a button inside a button is invalid). */}
@@ -31,7 +32,7 @@ export default function PetsScreen() {
               {p.id === activePetId ? <Pill tone="sage" label="Showing now" /> : <Btn label="Switch" small variant="secondary" onPress={() => setActivePetId(p.id)} />}
             </View>
             <View style={styles.pillRow}>
-              <Pill icon="medkit-outline" label={`${p.doses.length} ${p.doses.length === 1 ? 'medicine' : 'medicines'}`} />
+              <Pill icon="medkit-outline" label={`${medCount} ${medCount === 1 ? 'medicine' : 'medicines'}`} />
               <Pill icon="calendar-outline" label={nv ? `Visit ${fmtShort(fromISO(nv.dateISO))}` : 'No visit booked'} />
             </View>
           </Card>
