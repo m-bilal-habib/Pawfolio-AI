@@ -2,6 +2,38 @@
 // (clinic-app/src/lib/otp.ts), the owner website (src/lib/otp.ts) and the owner phone app (mobile/src/otp.ts).
 // The three copies must stay byte-identical (tests/unit/otp-parity.test.mjs checks it).
 
+/**
+ * What sign-in emails carry. "link": Supabase's default emails (confirm-your-email and sign-in links), used until a
+ * custom SMTP sender lets the code-only templates in supabase/config.toml be pushed (Supabase does not allow template
+ * changes with its built-in sender). "code": those templates, with a 6-digit code typed on the page. Switching back to
+ * "code" brings back the code screens in all three apps; nothing else needs to change.
+ */
+export const EMAIL_SIGN_IN: "link" | "code" = "link";
+
+/** Shortest password a new account may choose (Supabase's own minimum is lower). */
+export const MIN_NEW_PASSWORD = 8;
+
+/** The problem with a password chosen at sign-up, or null. */
+export function newPasswordProblem(password: string): string | null {
+  if (password.trim().length < MIN_NEW_PASSWORD) return `Choose a password of at least ${MIN_NEW_PASSWORD} characters.`;
+  if (password.length > 72) return "Keep the password under 72 characters.";
+  return null;
+}
+
+/**
+ * The problem reported by an email link that could not sign in, read from the address the link opened
+ * ("#error=access_denied&error_code=otp_expired..."), or null when the address carries none.
+ */
+export function emailLinkProblem(hash: string): string | null {
+  const p = new URLSearchParams(String(hash ?? "").replace(/^#/, ""));
+  if (!p.get("error") && !p.get("error_code")) return null;
+  const code = (p.get("error_code") ?? "").toLowerCase();
+  if (code === "otp_expired" || /expired|invalid/i.test(p.get("error_description") ?? "")) {
+    return "That email link has expired or was already used. Ask for a new one below.";
+  }
+  return "That email link didn't work. Ask for a new one below.";
+}
+
 /** Digits in the code Supabase emails (project setting auth.email.otp_length in supabase/config.toml). */
 export const OTP_LENGTH = 6;
 

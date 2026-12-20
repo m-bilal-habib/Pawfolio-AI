@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import {
-  RESEND_COOLDOWN_S, checkEmail, claimFailure, clearCooldowns, cooldownLeft, isClaimToken, isEmailLimit, isNoAccount,
-  normalizeEmail, offerPassword, ownerAuthMessage, readClaim, startCooldown, waitSeconds,
+  LINK_EMAILS, RESEND_COOLDOWN_S, checkEmail, claimFailure, clearCooldowns, cooldownLeft, isClaimToken, isEmailLimit,
+  isExistingAccount, isNoAccount, linkTarget, normalizeEmail, offerPassword, ownerAuthMessage, readClaim, readLinkSession, startCooldown,
+  waitSeconds,
 } from "../../src/lib/owner-auth.ts";
 
 const TOKEN = "3f2a9c1e0b7d4e8fa6c5b2d1e0f9a8b7";
@@ -37,8 +38,12 @@ describe("clinic record token", () => {
 
 describe("messages", () => {
   it("explains each sign-in failure in plain words", () => {
-    assert.match(ownerAuthMessage({ status: 400, code: "invalid_credentials", message: "Invalid login credentials" }), /don't match.*6-digit email code/);
-    assert.match(ownerAuthMessage({ status: 400, message: "Email not confirmed" }), /Choose Sign up/);
+    // Supabase's default link emails are in use (EMAIL_SIGN_IN = "link"): the way out is a sign-in link, not a code.
+    assert.equal(LINK_EMAILS, true);
+    assert.match(ownerAuthMessage({ status: 400, code: "invalid_credentials", message: "Invalid login credentials" }), /don't match.*Email me a sign-in link/);
+    assert.match(ownerAuthMessage({ status: 400, code: "email_not_confirmed", message: "Email not confirmed" }), /isn't confirmed yet.*link.*Sign up again/);
+    assert.match(ownerAuthMessage({ status: 422, code: "weak_password", message: "Password should be at least 6 characters." }), /at least 8 characters/);
+    assert.match(ownerAuthMessage({ status: 400, message: "Email not confirmed" }), /choose Sign up again/);
     assert.match(ownerAuthMessage({ status: 403, code: "otp_expired", message: "Token has expired or is invalid" }), /wrong or has expired.*6-digit code/);
     assert.match(ownerAuthMessage({ status: 422, code: "otp_disabled", message: "Signups not allowed for otp" }), /No Pawfolio account uses this email yet\. Choose Sign up/);
     assert.match(ownerAuthMessage({ timedOut: true }), /taking too long/);
@@ -53,7 +58,7 @@ describe("messages", () => {
     assert.equal(isEmailLimit(limit), true);
     assert.equal(isEmailLimit({ message: "Email rate limit exceeded" }), true);
     assert.equal(isEmailLimit({ status: 429 }), false);
-    assert.match(ownerAuthMessage(limit), /If a code already arrived, enter it.*password/);
+    assert.match(ownerAuthMessage(limit), /If an email already arrived, use its link.*password/);
   });
 
   it("offers the password when emails or attempts run out, and Sign up when there is no account", () => {
@@ -103,5 +108,32 @@ describe("resend countdown", () => {
     startCooldown("a@b.pk", 60);
     clearCooldowns();
     assert.equal(cooldownLeft("a@b.pk"), 0);
+  });
+});
+
+describe("email links", () => {
+  it("reads the session an email link brings back, and ignores incomplete ones", () => {
+    const hash = "#access_token=aaa.bbb.ccc&expires_at=1900000000&expires_in=3600&refresh_token=rrr&token_type=bearer&type=signup";
+    assert.deepEqual(readLinkSession(hash), { access_token: "aaa.bbb.ccc", refresh_token: "rrr", expires_in: 3600, expires_at: 1900000000, token_type: "bearer" });
+    assert.equal(readLinkSession("#access_token=aaa"), null);
+    assert.equal(readLinkSession("#error=access_denied&error_code=otp_expired"), null);
+    assert.equal(readLinkSession(""), null);
+    assert.deepEqual(readLinkSession("access_token=a&refresh_token=r&expires_in=oops"), { access_token: "a", refresh_token: "r", expires_in: undefined, expires_at: undefined, token_type: undefined });
+  });
+
+  it("opens this page from the link, keeping a valid clinic record token and nothing else", () => {
+    assert.equal(linkTarget("https://pawfolio-ai.vercel.app", null), "https://pawfolio-ai.vercel.app/owner-login");
+    assert.equal(linkTarget("https://pawfolio-ai.vercel.app", TOKEN), `https://pawfolio-ai.vercel.app/owner-login?claim=${TOKEN}`);
+    assert.equal(linkTarget("https://pawfolio-ai.vercel.app", "bad token<script>"), "https://pawfolio-ai.vercel.app/owner-login");
+  });
+});
+
+describe("signing up with an email that has an account", () => {
+  it("recognises Supabase's answer and points to Log in", () => {
+    const dup = { status: 422, code: "user_already_exists", message: "User already registered" };
+    assert.equal(isExistingAccount(dup), true);
+    assert.equal(isExistingAccount({ message: "User already registered" }), true);
+    assert.equal(isExistingAccount({ status: 400, message: "Invalid login credentials" }), false);
+    assert.match(ownerAuthMessage(dup), /already exists\. Log in with your password/);
   });
 });

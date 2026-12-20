@@ -28,8 +28,9 @@ describe("owner app sign-in checks", () => {
 
 describe("owner app sign-in messages", () => {
   it("explains wrong passwords, unverified emails and wrong or expired codes", () => {
-    assert.match(friendlyAuthMessage("Invalid login credentials"), /don't match.*6-digit email code/);
-    assert.match(friendlyAuthMessage("Email not confirmed"), /Choose Sign up/);
+    assert.match(friendlyAuthMessage("Invalid login credentials"), /don't match.*Email me a sign-in link/);
+    assert.match(friendlyAuthMessage("Email not confirmed"), /isn't confirmed yet.*link/);
+    assert.match(friendlyAuthMessage("Email not confirmed"), /choose Sign up again/);
     assert.match(friendlyAuthMessage({ status: 403, code: "otp_expired", message: "Token has expired or is invalid" }), /wrong or has expired.*6-digit code/);
     assert.equal(isWrongCode({ status: 403, code: "otp_expired", message: "Token has expired or is invalid" }), true);
     assert.match(friendlyAuthMessage("TypeError: Network request failed"), /Can't reach Pawfolio/);
@@ -46,7 +47,7 @@ describe("owner app sign-in messages", () => {
     assert.equal(offerPassword({ status: 429, code: "over_email_send_rate_limit", message: "email rate limit exceeded" }), true);
     assert.equal(offerPassword({ status: 429, code: "over_request_rate_limit", message: "Request rate limit reached" }), true);
     assert.equal(offerPassword({ status: 403, code: "otp_expired" }), false);
-    assert.match(friendlyAuthMessage("email rate limit exceeded"), /If a code already arrived, enter it.*password/);
+    assert.match(friendlyAuthMessage("email rate limit exceeded"), /If an email already arrived, use its link.*password/);
     const wait = "For security purposes, you can only request this after 37 seconds.";
     assert.equal(waitSeconds(wait), 37);
     assert.equal(waitSeconds({ message: wait }), 37);

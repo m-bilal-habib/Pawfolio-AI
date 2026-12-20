@@ -34,6 +34,9 @@ vi.mock("@/lib/demo", () => ({
     return h.demo.enabled;
   },
 }));
+// These runs cover the 6-digit code emails (EMAIL_SIGN_IN = "code"); Login.link.test.tsx covers Supabase's default link
+// emails, used until a custom SMTP sender is set up.
+vi.mock("@/lib/otp", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/otp")>()), EMAIL_SIGN_IN: "code" }));
 // A short time limit so the timeout case runs quickly; everything else is the real module.
 vi.mock("@/lib/login", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/login")>()), AUTH_TIMEOUT_MS: 40 }));
 

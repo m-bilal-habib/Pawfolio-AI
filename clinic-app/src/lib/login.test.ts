@@ -128,7 +128,8 @@ describe("friendlyAuthError", () => {
     expect(friendlyAuthError({ message: "Invalid login credentials", status: 400 })).toMatch(/don't match/);
   });
   it("explains an unconfirmed email", () => {
-    expect(friendlyAuthError({ message: "Email not confirmed", status: 400 })).toMatch(/isn.t verified yet.*Sign up/);
+    // Link emails (EMAIL_SIGN_IN = "link"): the confirm link from signing up, or Sign up again for a new one.
+    expect(friendlyAuthError({ message: "Email not confirmed", status: 400 })).toMatch(/isn.t confirmed yet.*link.*Sign up again/);
   });
   it.each([
     { message: "Request rate limit reached", status: 429 },
@@ -176,7 +177,7 @@ describe("sign-in codes and new passwords", () => {
     expect(isEmailLimit({ message: "email rate limit exceeded", status: 429 })).toBe(true);
     expect(isEmailLimit({ message: "Too many requests", status: 429 })).toBe(false);
     expect(isEmailLimit(null)).toBe(false);
-    expect(friendlyAuthError({ code: "over_email_send_rate_limit", message: "email rate limit exceeded", status: 429 })).toMatch(/limit of verification emails for this hour/);
+    expect(friendlyAuthError({ code: "over_email_send_rate_limit", message: "email rate limit exceeded", status: 429 })).toMatch(/limit of emails for this hour.*use its link/);
   });
   it("offers the password when emails or attempts run out", () => {
     expect(offerPassword({ code: "over_email_send_rate_limit", status: 429 })).toBe(true);

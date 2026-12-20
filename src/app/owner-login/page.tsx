@@ -7,27 +7,33 @@ import { OtpInput, type OtpInputHandle } from "@/components/OtpInput";
 import {
   AUTH_TIMEOUT_MS,
   CLAIM_KEY,
+  LINK_EMAILS,
   checkEmail,
   claimFailure,
   cooldownLeft,
+  isExistingAccount,
   isNoAccount,
+  linkTarget,
   normalizeEmail,
   offerPassword,
   ownerAuthMessage,
   readClaim,
+  readLinkSession,
   startCooldown,
   waitSeconds,
   type AuthFailure,
   type OwnerTab,
 } from "@/lib/owner-auth";
-import { codeDigits, codeFailure, codeProblem } from "@/lib/otp";
+import { codeDigits, codeFailure, codeProblem, emailLinkProblem, newPasswordProblem } from "@/lib/otp";
 
 // Owner sign-in for the app served at /owner, and the landing page of the clinic's WhatsApp link
 // (/share/<token> → "Keep this record in my Pawfolio app" → /owner-login?claim=<token>).
-//  - Log in: email and password (no email needed), or a 6-digit emailed code for owners without a password (it never
-//    creates an account);
-//  - Sign up: a 6-digit emailed code verifies the address and creates the account.
-// The emails carry only the code (supabase/templates), so the whole sign-in happens on this page. The session is stored
+//  - Log in: email and password (no email needed), or, for owners without a password, an emailed sign-in link (with
+//    Supabase's default emails, EMAIL_SIGN_IN = "link") or a 6-digit code (with the code-only templates); it never
+//    creates an account;
+//  - Sign up: an email and a new password confirmed by the link in Supabase's "Confirm your email" message, or a
+//    6-digit code with the code-only templates.
+// Email links open this page with the session in the address; it is read once and removed. The session is stored
 // where the owner app reads it (same-origin localStorage). After signing in, a clinic record in ?claim= (kept in this
 // tab until it is settled) is saved to the account, then /owner opens on it.
 const SUPABASE_URL = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
@@ -145,7 +151,12 @@ const forgetClaim = () => {
 export default function OwnerLogin() {
   const [tab, setTab] = useState<OwnerTab>("login");
   const [loginByCode, setLoginByCode] = useState(false);
-  const mode = tab === "signup" || loginByCode ? "code" : "password";
+  const mode: "password" | "code" | "link" | "newPassword" =
+    tab === "signup" ? (LINK_EMAILS ? "newPassword" : "code") : loginByCode ? (LINK_EMAILS ? "link" : "code") : "password";
+  /** The confirm or sign-in link was emailed: which address and which tab sent it. */
+  const [linkSent, setLinkSent] = useState<{ to: string; kind: OwnerTab } | null>(null);
+  /** Sign up with an email that already has an account: offer Log in in one tap. */
+  const [existing, setExisting] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -211,6 +222,20 @@ export default function OwnerLogin() {
         .catch(() => setPreview(undefined)); // banner falls back to general wording
     }
 
+    // Back from an email link: the session (or the reason it failed) is in the address. Read it once and remove it.
+    const fromLink = readLinkSession(window.location.hash);
+    const linkProblem = emailLinkProblem(window.location.hash);
+    if (fromLink || linkProblem) history.replaceState(null, "", window.location.pathname + window.location.search);
+    if (linkProblem) setError(linkProblem);
+    if (fromLink) {
+      setRestoring(true);
+      saveSession(fromLink)
+        .then((s) => finish(s))
+        .catch(() => setError("Could not finish signing in from the email link. Log in, or ask for a new link."))
+        .finally(() => setRestoring(false));
+      return;
+    }
+
     const stored = readStored();
     if (!stored) return;
     // Already signed in on this device: save the clinic record straight away, or finish the first-pet step.
@@ -254,6 +279,7 @@ export default function OwnerLogin() {
     setError("");
     setOfferPwd(false);
     setNoAccount(false);
+    setExisting(false);
     setInvalid(null);
   };
 
@@ -262,6 +288,7 @@ export default function OwnerLogin() {
     setError(ownerAuthMessage(f));
     setOfferPwd(offerPassword(f));
     setNoAccount(isNoAccount(f));
+    setExisting(isExistingAccount(f));
     const secs = waitSeconds(f);
     if (secs !== null && address) {
       startCooldown(address, secs);
@@ -295,6 +322,54 @@ export default function OwnerLogin() {
     setBusy(false);
   };
 
+  /**
+   * Link emails: Sign up creates the account with the typed password and Supabase emails a confirm link; Log in emails a
+   * sign-in link (never creating an account). Both links open this page, which finishes the sign-in.
+   */
+  const sendLink = async (address: string, kind: OwnerTab, resend = false) => {
+    const left = cooldownLeft(address);
+    if (left > 0) {
+      setWait(left);
+      setError(`An email was sent a moment ago. You can ask for another in ${left} seconds; meanwhile, use the link in that email.`);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setOfferPwd(false);
+    setNoAccount(false);
+    setExisting(false);
+    const qs = `?redirect_to=${encodeURIComponent(linkTarget(window.location.origin, claim))}`;
+    try {
+      if (kind === "signup" && resend) {
+        await call(`/auth/v1/resend${qs}`, { method: "POST", headers: authHeaders, body: JSON.stringify({ type: "signup", email: address }) });
+      } else if (kind === "signup") {
+        type SignUpAnswer = Partial<StoredSession> & { identities?: unknown[] };
+        const r = await call<SignUpAnswer>(`/auth/v1/signup${qs}`, { method: "POST", headers: authHeaders, body: JSON.stringify({ email: address, password }) });
+        if (r.access_token && r.refresh_token) {
+          // Email confirmation is off: already signed in.
+          await finish(await saveSession({ ...r, access_token: r.access_token, refresh_token: r.refresh_token }));
+          setBusy(false);
+          return;
+        }
+        // Supabase answers an address that already has an account with a user that has no identities.
+        if (Array.isArray(r.identities) && r.identities.length === 0) {
+          setError("An account with this email already exists. Log in with your password, or ask for a sign-in link.");
+          setExisting(true);
+          setBusy(false);
+          return;
+        }
+      } else {
+        await call(`/auth/v1/otp${qs}`, { method: "POST", headers: authHeaders, body: JSON.stringify({ email: address, create_user: false }) });
+      }
+      startCooldown(address);
+      setWait(cooldownLeft(address));
+      setLinkSent({ to: address, kind });
+    } catch (err) {
+      fail(err, address);
+    }
+    setBusy(false);
+  };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
@@ -307,9 +382,15 @@ export default function OwnerLogin() {
       setInvalid("password");
       return setError("Enter your password.");
     }
+    const passwordProblem = mode === "newPassword" ? newPasswordProblem(password) : null;
+    if (passwordProblem) {
+      setInvalid("password");
+      return setError(passwordProblem);
+    }
     setInvalid(null);
     const address = normalizeEmail(email);
     if (mode === "code") return sendCode(address);
+    if (mode === "link" || mode === "newPassword") return sendLink(address, tab);
     setBusy(true);
     setError("");
     setOfferPwd(false);
@@ -423,6 +504,11 @@ export default function OwnerLogin() {
           )}
         </div>
       )}
+      {existing && tab === "signup" && (
+        <button type="button" onClick={() => switchTab("login")} className={chipButton}>
+          <KeyRound className="size-4" aria-hidden /> Log in with this email
+        </button>
+      )}
       {noAccount && !sentTo && tab === "login" && (
         <button type="button" onClick={() => switchTab("signup")} className={chipButton}>
           <UserPlus className="size-4" aria-hidden /> Sign up with this email
@@ -481,6 +567,31 @@ export default function OwnerLogin() {
             Open Pawfolio <ArrowRight className="size-4" aria-hidden />
           </a>
           <button type="button" onClick={signOut} className={linkButton}>Log out and use another account</button>
+        </div>
+      ) : linkSent ? (
+        <div className="space-y-4">
+          <div role="status" aria-live="polite" className="space-y-2 text-center">
+            <span className="mx-auto grid size-12 place-items-center rounded-full bg-[#536B55] text-white">
+              <Mail className="size-5" aria-hidden />
+            </span>
+            <h2 className="font-serif text-2xl font-bold">Check your email</h2>
+            <p className="text-sm leading-relaxed text-[#6B5A4E]">
+              {linkSent.kind === "signup" ? "We sent a link to confirm" : "We sent a sign-in link to"}{" "}
+              <b className="break-all text-[#2A211C]">{linkSent.to}</b>.{" "}
+              {linkSent.kind === "signup" ? "Open it to finish creating your account." : "Open it to log in; it brings you straight back here."}
+              {claim ? " Your pet's record is saved as soon as you're in." : ""}
+            </p>
+            <p className="text-[13px] leading-snug text-[#6B5A4E]">The email comes from Supabase Auth. Not there in a minute? Check your spam folder.</p>
+          </div>
+          {errorBox}
+          <div className="flex flex-wrap justify-center gap-x-2 text-sm">
+            <button type="button" disabled={busy || wait > 0} onClick={() => void sendLink(linkSent.to, linkSent.kind, true)} className={linkButton}>
+              {wait > 0 ? `Send again in ${wait} s` : "Send the email again"}
+            </button>
+            <button type="button" onClick={() => { setLinkSent(null); setError(""); }} className={linkButton}>
+              Use a different email
+            </button>
+          </div>
         </div>
       ) : sentTo ? (
         <div className="space-y-4">
@@ -560,7 +671,11 @@ export default function OwnerLogin() {
               </button>
             ))}
           </div>
-          {tab === "signup" && <p className="text-sm text-[#6B5A4E]">New to Pawfolio? Verify your email to create your account.</p>}
+          {tab === "signup" && (
+            <p className="text-sm text-[#6B5A4E]">
+              {LINK_EMAILS ? "New to Pawfolio? Create your account with your email and a password." : "New to Pawfolio? Verify your email to create your account."}
+            </p>
+          )}
           <Field label="Email" icon={<Mail className={fieldIcon} aria-hidden />}>
             <input
               name="email"
@@ -575,13 +690,13 @@ export default function OwnerLogin() {
               className={iconInput}
             />
           </Field>
-          {mode === "password" && (
-            <Field label="Password" icon={<KeyRound className={fieldIcon} aria-hidden />}>
+          {(mode === "password" || mode === "newPassword") && (
+            <Field label={mode === "newPassword" ? "Create a password" : "Password"} icon={<KeyRound className={fieldIcon} aria-hidden />}>
               <input
                 name="password"
                 type="password"
-                autoComplete="current-password"
-                placeholder="Your password"
+                autoComplete={mode === "newPassword" ? "new-password" : "current-password"}
+                placeholder={mode === "newPassword" ? "At least 8 characters" : "Your password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 aria-invalid={invalid === "password" || undefined}
@@ -591,18 +706,22 @@ export default function OwnerLogin() {
             </Field>
           )}
           {errorBox}
-          <button type="submit" disabled={busy || (mode === "code" && wait > 0)} aria-busy={busy || undefined} className={primary}>
+          <button type="submit" disabled={busy || ((mode === "code" || mode === "link") && wait > 0)} aria-busy={busy || undefined} className={primary}>
             {busy
-              ? mode === "password" ? "Logging in…" : "Sending code…"
+              ? mode === "password" ? "Logging in…" : mode === "newPassword" ? "Creating your account…" : mode === "link" ? "Sending link…" : "Sending code…"
               : mode === "password"
                 ? "Log in"
-                : `${tab === "signup" ? "Send verification code" : "Email me a 6-digit code"}${wait > 0 ? ` (${wait} s)` : ""}`}
+                : mode === "newPassword"
+                  ? "Create my account"
+                  : mode === "link"
+                    ? `Email me a sign-in link${wait > 0 ? ` (${wait} s)` : ""}`
+                    : `${tab === "signup" ? "Send verification code" : "Email me a 6-digit code"}${wait > 0 ? ` (${wait} s)` : ""}`}
             {!busy && <ArrowRight className="size-4" aria-hidden />}
           </button>
           <div className="flex flex-col items-center gap-0.5 text-sm">
             {tab === "login" && (
               <button type="button" onClick={() => switchTab("login", !loginByCode)} className={linkButton}>
-                {loginByCode ? "Use my password instead" : "Don't have a password yet? Log in with a 6-digit email code"}
+                {loginByCode ? "Use my password instead" : LINK_EMAILS ? "No password? Email me a sign-in link" : "Don't have a password yet? Log in with a 6-digit email code"}
               </button>
             )}
             {mode === "code" && (

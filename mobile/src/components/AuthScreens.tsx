@@ -4,14 +4,27 @@ import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, Sc
 import { Text, TextInput } from './BrandText';
 import type { Pet } from '../store';
 import { validateOwnerContact, type OwnerContactErrors, type OwnerContactInput } from '../visitDetails';
-import { demoLoginEnabled, sendEmailCode, signInAsDemoOwner, signInWithPassword, signOut, verifyEmailCode } from '../supabase';
 import {
+  demoLoginEnabled,
+  resendSignUpLink,
+  sendEmailCode,
+  sendSignInLink,
+  signInAsDemoOwner,
+  signInWithPassword,
+  signOut,
+  signUpWithPassword,
+  verifyEmailCode,
+} from '../supabase';
+import {
+  LINK_EMAILS,
   RESEND_COOLDOWN_S,
   codeProblem,
   emailProblem,
   friendlyAuthMessage,
+  isExistingAccount,
   isNoAccount,
   isWrongCode,
+  newPasswordProblem,
   offerPassword,
   secondsLeft,
   waitSeconds,
@@ -35,16 +48,23 @@ const COOLDOWN_KEY = 'pawfolio.owner.emailCooldown.';
 const cooldownKey = (email: string) => COOLDOWN_KEY + email.trim().toLowerCase();
 
 /**
- * Log in: email and password, or a 6-digit emailed code for owners without a password (it never creates an account).
- * Sign up: a 6-digit emailed code verifies the address and creates the account (no password needed).
- * The email carries only the code, so the whole sign-in happens here; the session is saved on this device.
+ * Log in: email and password; for owners without a password, an emailed sign-in link (Supabase's default emails,
+ * EMAIL_SIGN_IN = "link") or a 6-digit code (code-only templates). It never creates an account.
+ * Sign up: an email and a new password confirmed by the link in Supabase's "Confirm your email" message, or a 6-digit
+ * code with the code-only templates. Email links open the website's /owner-login page (in Expo Go: the phone's browser).
  */
 export function SignInScreen() {
   const styles = useStyles(makeStyles);
   const { colors } = useTheme();
   const [tab, setTab] = useState<Tab>('login');
   const [loginByCode, setLoginByCode] = useState(false);
-  const byCode = tab === 'signup' || loginByCode;
+  const mode: 'password' | 'code' | 'link' | 'newPassword' =
+    tab === 'signup' ? (LINK_EMAILS ? 'newPassword' : 'code') : loginByCode ? (LINK_EMAILS ? 'link' : 'code') : 'password';
+  const byCode = mode === 'code';
+  /** The confirm or sign-in link was emailed: which address and which tab sent it. */
+  const [linkSent, setLinkSent] = useState<{ to: string; kind: Tab } | null>(null);
+  /** Sign up with an email that already has an account: offer Log in in one tap. */
+  const [existing, setExisting] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -95,12 +115,14 @@ export function SignInScreen() {
     setError('');
     setOfferPwd(false);
     setNoAccount(false);
+    setExisting(false);
     setCodeInvalid(false);
   };
   const switchTab = (next: Tab, withCode = false) => {
     setTab(next);
     setLoginByCode(withCode);
     setCodeSent(false);
+    setLinkSent(null);
     setCode('');
     reset();
   };
@@ -110,6 +132,7 @@ export function SignInScreen() {
     setError(friendlyAuthMessage(err));
     setOfferPwd(offerPassword(err));
     setNoAccount(isNoAccount(err));
+    setExisting(isExistingAccount(err));
     const secs = waitSeconds(err);
     if (secs !== null) startWait(secs);
     return err;
@@ -143,6 +166,29 @@ export function SignInScreen() {
       setCodeSent(true);
       startWait(RESEND_COOLDOWN_S);
     });
+  /** Link emails: Sign up creates the account and Supabase emails a confirm link; Log in emails a sign-in link. */
+  const sendLink = (kind: Tab, resend = false) =>
+    run(async () => {
+      if (wait > 0) throw new Error(`An email was sent a moment ago. You can ask for another in ${wait} seconds; meanwhile, use the link in that email.`);
+      if (kind === 'signup' && !resend) {
+        const problem = newPasswordProblem(password);
+        if (problem) throw new Error(problem);
+        const outcome = await signUpWithPassword(email, password);
+        if (outcome === 'signed-in') return; // email confirmation is off: the store's session listener opens the app
+        if (outcome === 'exists') {
+          setExisting(true);
+          throw new Error('An account with this email already exists. Log in with your password, or ask for a sign-in link.');
+        }
+      } else if (kind === 'signup') {
+        await resendSignUpLink(email);
+      } else {
+        await sendSignInLink(email);
+      }
+      setLinkSent({ to: email.trim().toLowerCase(), kind });
+      startWait(RESEND_COOLDOWN_S);
+    });
+  const submitForm = () => (mode === 'password' ? logIn() : mode === 'code' ? sendCode() : sendLink(tab));
+
   const verify = async (typed: string = code) => {
     if (verifying.current) return;
     reset();
@@ -205,9 +251,36 @@ export function SignInScreen() {
         ))}
       </View>
 
-      {tab === 'signup' && !codeSent && <Text style={styles.sub}>New to Pawfolio? Verify your email to create your account.</Text>}
+      {tab === 'signup' && !codeSent && !linkSent && (
+        <Text style={styles.sub}>
+          {LINK_EMAILS ? 'New to Pawfolio? Create your account with your email and a password.' : 'New to Pawfolio? Verify your email to create your account.'}
+        </Text>
+      )}
 
-      {codeSent ? (
+      {linkSent ? (
+        <>
+          <Text style={[styles.note, { color: colors.sageDark }]} accessibilityLiveRegion="polite">
+            {linkSent.kind === 'signup' ? 'We sent a link to confirm' : 'We sent a sign-in link to'} {linkSent.to}.{' '}
+            {linkSent.kind === 'signup'
+              ? Platform.OS === 'web'
+                ? 'Open it to finish creating your account.'
+                : 'Open it to confirm your email, then come back here and log in with your password.'
+              : Platform.OS === 'web'
+                ? 'Open it to log in.'
+                : 'It opens Pawfolio in your browser, signed in.'}
+          </Text>
+          <Text style={styles.sub}>The email comes from Supabase Auth. Not there in a minute? Check your spam folder.</Text>
+          {linkSent.kind === 'signup' && Platform.OS !== 'web' && (
+            <Button label="I've confirmed: log in" onPress={() => switchTab('login')} />
+          )}
+          <Pressable onPress={() => void sendLink(linkSent.kind, true)} disabled={busy || wait > 0} accessibilityRole="button" accessibilityState={{ disabled: busy || wait > 0 }}>
+            <Text style={[styles.link, wait > 0 && { color: colors.muted }]}>{wait > 0 ? `Send again in ${wait} s` : 'Send the email again'}</Text>
+          </Pressable>
+          <Pressable onPress={() => { setLinkSent(null); reset(); }} accessibilityRole="button">
+            <Text style={styles.link}>Use a different email</Text>
+          </Pressable>
+        </>
+      ) : codeSent ? (
         <>
           <Text style={[styles.note, { color: colors.sageDark }]} accessibilityLiveRegion="polite">
             {codeTyped ? 'Enter the 6-digit code from the email we sent to' : 'We sent a 6-digit verification code to'} {email.trim()}.{' '}
@@ -243,17 +316,36 @@ export function SignInScreen() {
         </>
       ) : (
         <>
-          <Input label="Email" value={email} onChangeText={setEmail} placeholder="you@example.com" keyboardType="email-address" onSubmit={byCode ? sendCode : undefined} />
-          {!byCode && <Input label="Password" value={password} onChangeText={setPassword} placeholder="Your password" secure onSubmit={logIn} />}
+          <Input label="Email" value={email} onChangeText={setEmail} placeholder="you@example.com" keyboardType="email-address" onSubmit={mode === 'code' || mode === 'link' ? submitForm : undefined} />
+          {(mode === 'password' || mode === 'newPassword') && (
+            <Input
+              label={mode === 'newPassword' ? 'Create a password' : 'Password'}
+              value={password}
+              onChangeText={setPassword}
+              placeholder={mode === 'newPassword' ? 'At least 8 characters' : 'Your password'}
+              secure
+              onSubmit={submitForm}
+            />
+          )}
           <Button
-            label={!byCode ? 'Log in' : `${tab === 'signup' ? 'Send verification code' : 'Email me a 6-digit code'}${wait > 0 ? ` (${wait} s)` : ''}`}
-            onPress={byCode ? sendCode : logIn}
+            label={
+              mode === 'password'
+                ? 'Log in'
+                : mode === 'newPassword'
+                  ? 'Create my account'
+                  : mode === 'link'
+                    ? `Email me a sign-in link${wait > 0 ? ` (${wait} s)` : ''}`
+                    : `${tab === 'signup' ? 'Send verification code' : 'Email me a 6-digit code'}${wait > 0 ? ` (${wait} s)` : ''}`
+            }
+            onPress={submitForm}
             busy={busy}
-            disabled={byCode && wait > 0}
+            disabled={(mode === 'code' || mode === 'link') && wait > 0}
           />
           {tab === 'login' && (
             <Pressable onPress={() => switchTab('login', !loginByCode)} accessibilityRole="button">
-              <Text style={styles.link}>{loginByCode ? 'Use my password instead' : "Don't have a password yet? Log in with a 6-digit email code"}</Text>
+              <Text style={styles.link}>
+                {loginByCode ? 'Use my password instead' : LINK_EMAILS ? 'No password? Email me a sign-in link' : "Don't have a password yet? Log in with a 6-digit email code"}
+              </Text>
             </Pressable>
           )}
           {byCode && (
@@ -268,6 +360,11 @@ export function SignInScreen() {
       {offerPwd && (
         <Pressable onPress={() => switchTab('login')} accessibilityRole="button">
           <Text style={styles.link}>Log in with a password instead</Text>
+        </Pressable>
+      )}
+      {existing && tab === 'signup' && (
+        <Pressable onPress={() => switchTab('login')} accessibilityRole="button">
+          <Text style={styles.link}>Log in with this email</Text>
         </Pressable>
       )}
       {noAccount && !codeSent && tab === 'login' && (

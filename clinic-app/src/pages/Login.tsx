@@ -11,8 +11,10 @@ import { env } from "@/lib/env";
 import { DEMO_VETS, demoLoginEnabled } from "@/lib/demo";
 import {
   AUTH_TIMEOUT_MS,
+  LINK_EMAILS,
   cooldownLeft,
   friendlyAuthError,
+  isExistingAccount,
   isNoAccount,
   normalizeEmail,
   offerPassword,
@@ -21,9 +23,10 @@ import {
   validateLogin,
   waitSeconds,
   withTimeout,
+  type LoginMode,
   type LoginTab,
 } from "@/lib/login";
-import { codeDigits, codeFailure, codeProblem } from "@/lib/otp";
+import { codeDigits, codeFailure, codeProblem, emailLinkProblem } from "@/lib/otp";
 import { CONFIG_HELP, getSupabase, supabaseMisconfigured } from "@/lib/supabase";
 
 /** Photos in public/login (served under the app's base path). */
@@ -34,12 +37,15 @@ const inputClass =
   "placeholder:text-muted-foreground/70 focus:border-sage-deep focus:ring-4 focus:ring-sage-soft/40 aria-[invalid=true]:border-destructive";
 const primaryButton = "h-12 w-full rounded-full text-[15px] font-semibold shadow-[inset_0_-3px_0_rgba(0,0,0,.25)]";
 
+/** Where the links in Supabase's default emails open: this page, which reads the session and opens the app. */
+const linkTarget = () => `${window.location.origin}/clinic/login`;
+
 /**
  * Clinic sign-in at /clinic/login, two choices:
- *  - Log in: email and password (no email needed, so the hourly email limit never blocks it), with a fallback to a
- *    6-digit emailed code for accounts that have no password yet (it never creates an account);
- *  - Sign up: a 6-digit emailed code verifies the address and creates the account; clinic setup opens next.
- * The emails carry only the code (supabase/templates), so the whole sign-in happens on this page.
+ *  - Log in: email and password (no email needed, so the hourly email limit never blocks it), with a fallback for
+ *    accounts that have no password yet: an emailed sign-in link, or a 6-digit code (it never creates an account);
+ *  - Sign up: with link emails (EMAIL_SIGN_IN = "link"), an email and a new password, confirmed by the link in
+ *    Supabase's "Confirm your email" message; with code emails, a 6-digit code. Clinic setup opens next.
  */
 export default function Login() {
   const navigate = useNavigate();
@@ -49,7 +55,12 @@ export default function Login() {
   const [tab, setTab] = useState<LoginTab>("login");
   /** Log in with an emailed code instead of a password (an account that never set one). */
   const [loginByCode, setLoginByCode] = useState(false);
-  const mode = tab === "signup" || loginByCode ? "code" : "password";
+  const mode: LoginMode =
+    tab === "signup" ? (LINK_EMAILS ? "newPassword" : "code") : loginByCode ? (LINK_EMAILS ? "link" : "code") : "password";
+  /** The confirm or sign-in link was emailed: which address and which tab sent it. */
+  const [linkSent, setLinkSent] = useState<{ to: string; kind: LoginTab } | null>(null);
+  /** Sign up with an email that already has an account: offer Log in in one tap. */
+  const [existing, setExisting] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [sentTo, setSentTo] = useState("");
@@ -70,6 +81,14 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(0);
 
+  // An email link that could not sign in (expired or already used) opens this page with the reason in the address.
+  useEffect(() => {
+    const problem = emailLinkProblem(window.location.hash);
+    if (!problem) return;
+    setError(problem);
+    history.replaceState(history.state, "", window.location.pathname + window.location.search);
+  }, []);
+
   // Resend countdown: one tick a second while it runs.
   useEffect(() => {
     if (wait <= 0) return;
@@ -86,7 +105,55 @@ export default function Login() {
     setError("");
     setOfferPwd(false);
     setNoAccount(false);
+    setExisting(false);
     setInvalid(null);
+  };
+
+  /**
+   * Link emails: Sign up creates the account with the typed password and Supabase emails a confirm link; Log in emails
+   * a sign-in link (never creating an account). Both links open this page signed in.
+   */
+  const sendLink = async (address: string, kind: LoginTab, resend = false) => {
+    const sb = getSupabase();
+    if (!sb) return setError(CONFIG_HELP);
+    const left = cooldownLeft(address);
+    if (left > 0) {
+      setWait(left);
+      setError(`An email was sent a moment ago. You can ask for another in ${left} seconds; meanwhile, use the link in that email.`);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setOfferPwd(false);
+    setNoAccount(false);
+    setExisting(false);
+    try {
+      const options = { emailRedirectTo: linkTarget() };
+      if (kind === "signup" && resend) {
+        const { error: err } = await withTimeout(sb.auth.resend({ type: "signup", email: address, options }), AUTH_TIMEOUT_MS);
+        if (err) throw err;
+      } else if (kind === "signup") {
+        const { data, error: err } = await withTimeout(sb.auth.signUp({ email: address, password, options }), AUTH_TIMEOUT_MS);
+        if (err) throw err;
+        if (data.session) return; // email confirmation is off: signed in, the session listener opens the app
+        // Supabase answers an address that already has an account with a user that has no identities (and no email).
+        if (data.user && data.user.identities?.length === 0) {
+          setError("An account with this email already exists. Log in with your password, or ask for a sign-in link.");
+          setExisting(true);
+          setBusy(false);
+          return;
+        }
+      } else {
+        const { error: err } = await withTimeout(sb.auth.signInWithOtp({ email: address, options: { ...options, shouldCreateUser: false } }), AUTH_TIMEOUT_MS);
+        if (err) throw err;
+      }
+      startCooldown(address);
+      setWait(cooldownLeft(address));
+      setLinkSent({ to: address, kind });
+    } catch (err) {
+      showError(err, address);
+    }
+    setBusy(false);
   };
 
   /** "Already got a code?": go straight to the code step for the typed address, without sending another email. */
@@ -107,6 +174,7 @@ export default function Login() {
     setError(friendlyAuthError(err));
     setOfferPwd(offerPassword(err));
     setNoAccount(isNoAccount(err));
+    setExisting(isExistingAccount(err));
     const secs = waitSeconds(err);
     if (secs !== null && address) {
       startCooldown(address, secs);
@@ -221,6 +289,7 @@ export default function Login() {
     }
     const address = normalizeEmail(email);
     if (mode === "code") return sendEmail(address, tab);
+    if (mode === "link" || mode === "newPassword") return sendLink(address, tab);
     setBusy(true);
     setError("");
     setOfferPwd(false);
@@ -265,7 +334,9 @@ export default function Login() {
               </h1>
               <p className="mt-3 text-[15.5px] leading-relaxed text-muted-foreground">
                 {tab === "signup"
-                  ? "New to Pawfolio? Verify your email to create your clinic account. Setup takes about 2 minutes."
+                  ? LINK_EMAILS
+                    ? "New to Pawfolio? Create your clinic account with your email and a password. Setup takes about 2 minutes."
+                    : "New to Pawfolio? Verify your email to create your clinic account. Setup takes about 2 minutes."
                   : "Log in with your clinic email and password."}
               </p>
 
@@ -283,6 +354,50 @@ export default function Login() {
                       Continue to the clinic
                       <ArrowRight className="size-4" aria-hidden />
                     </Button>
+                  </div>
+                ) : linkSent ? (
+                  <div className="space-y-4">
+                    <div role="status" aria-live="polite" className="space-y-3 text-center">
+                      <span className="mx-auto grid size-14 place-items-center rounded-full bg-sage-deep text-white">
+                        <Mail className="size-6" aria-hidden />
+                      </span>
+                      <h2 className="font-display text-2xl font-black text-forest">Check your email</h2>
+                      <p className="text-sm leading-relaxed text-muted-foreground">
+                        {linkSent.kind === "signup" ? "We sent a link to confirm" : "We sent a sign-in link to"}{" "}
+                        <b className="font-semibold break-all text-foreground">{linkSent.to}</b>.{" "}
+                        {linkSent.kind === "signup"
+                          ? "Open it to finish creating your account; clinic setup opens next."
+                          : "Open it to log in; it brings you straight back here."}
+                      </p>
+                      <p className="text-[13px] leading-snug text-muted-foreground">
+                        The email comes from Supabase Auth. Not there in a minute? Check your spam folder.
+                      </p>
+                    </div>
+                    {error && (
+                      <div id="login-error" role="alert" className="space-y-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                        <p>{error}</p>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center justify-center gap-x-2 text-sm">
+                      <button
+                        type="button"
+                        disabled={busy || wait > 0}
+                        onClick={() => void sendLink(linkSent.to, linkSent.kind, true)}
+                        className="inline-flex min-h-11 cursor-pointer items-center rounded-full px-3 font-semibold text-sage-deep hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
+                      >
+                        {wait > 0 ? `Send again in ${wait} s` : "Send the email again"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLinkSent(null);
+                          setError("");
+                        }}
+                        className="inline-flex min-h-11 cursor-pointer items-center rounded-full px-3 font-semibold text-sage-deep hover:underline"
+                      >
+                        Use a different email
+                      </button>
+                    </div>
                   </div>
                 ) : sentTo ? (
                   <div className="space-y-4">
@@ -409,16 +524,16 @@ export default function Login() {
                         />
                       </span>
                     </label>
-                    {mode === "password" && (
+                    {(mode === "password" || mode === "newPassword") && (
                       <label className="block space-y-1.5">
-                        <span className="text-sm font-semibold">Password</span>
+                        <span className="text-sm font-semibold">{mode === "newPassword" ? "Create a password" : "Password"}</span>
                         <span className="relative block">
                           <KeyRound className="pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2 text-muted-foreground" aria-hidden />
                           <input
                             name="password"
                             type="password"
-                            autoComplete="current-password"
-                            placeholder="Your password"
+                            autoComplete={mode === "newPassword" ? "new-password" : "current-password"}
+                            placeholder={mode === "newPassword" ? "At least 8 characters" : "Your password"}
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             aria-invalid={invalid === "password" || undefined}
@@ -441,6 +556,15 @@ export default function Login() {
                             <KeyRound className="size-4" aria-hidden /> Log in with a password instead
                           </button>
                         )}
+                        {existing && tab === "signup" && (
+                          <button
+                            type="button"
+                            onClick={() => switchTab("login")}
+                            className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-card px-4 font-semibold text-foreground shadow-sm hover:bg-secondary"
+                          >
+                            <KeyRound className="size-4" aria-hidden /> Log in with this email
+                          </button>
+                        )}
                         {noAccount && tab === "login" && (
                           <button
                             type="button"
@@ -453,11 +577,15 @@ export default function Login() {
                       </div>
                     )}
 
-                    <Button type="submit" loading={busy} disabled={mode === "code" && wait > 0} className={primaryButton}>
+                    <Button type="submit" loading={busy} disabled={(mode === "code" || mode === "link") && wait > 0} className={primaryButton}>
                       {busy
-                        ? mode === "password" ? "Logging in…" : "Sending code…"
+                        ? mode === "password" ? "Logging in…" : mode === "newPassword" ? "Creating your account…" : mode === "link" ? "Sending link…" : "Sending code…"
                         : mode === "password"
                           ? "Log in"
+                          : mode === "newPassword"
+                            ? "Create my account"
+                          : mode === "link"
+                            ? wait > 0 ? `Email me a sign-in link (${wait} s)` : "Email me a sign-in link"
                           : tab === "signup"
                             ? wait > 0 ? `Send verification code (${wait} s)` : "Send verification code"
                             : wait > 0 ? `Email me a 6-digit code (${wait} s)` : "Email me a 6-digit code"}
@@ -471,7 +599,11 @@ export default function Login() {
                           onClick={() => switchTab("login", !loginByCode)}
                           className="inline-flex min-h-10 cursor-pointer items-center rounded-full px-3 font-semibold text-sage-deep hover:underline"
                         >
-                          {loginByCode ? "Use my password instead" : "Don't have a password yet? Log in with a 6-digit email code"}
+                          {loginByCode
+                            ? "Use my password instead"
+                            : LINK_EMAILS
+                              ? "No password? Email me a sign-in link"
+                              : "Don't have a password yet? Log in with a 6-digit email code"}
                         </button>
                       )}
                       {mode === "code" && (
@@ -488,7 +620,11 @@ export default function Login() {
                     <p className="flex items-start gap-2 text-[13px] leading-snug text-muted-foreground">
                       <Clock className="mt-px size-4 flex-none text-sage-deep" aria-hidden />
                       {tab === "signup"
-                        ? "We email you a 6-digit verification code. Once it's verified, clinic setup opens; it takes about 2 minutes."
+                        ? LINK_EMAILS
+                          ? "Clinic setup opens as soon as your account is created; it takes about 2 minutes."
+                          : "We email you a 6-digit verification code. Once it's verified, clinic setup opens; it takes about 2 minutes."
+                        : mode === "link"
+                          ? "We email you a sign-in link. Tip: set a password in Settings › Account to log in without waiting for email."
                         : mode === "code"
                           ? "We email you a 6-digit code. Tip: set a password in Settings › Account to log in without waiting for email."
                           : "New clinic? Choose Sign up to create your account."}
@@ -496,7 +632,7 @@ export default function Login() {
                   </form>
                 )}
 
-                {demoLoginEnabled && !sentTo && (
+                {demoLoginEnabled && !sentTo && !linkSent && (
                   <div className="mt-5 space-y-2 border-t border-dashed pt-5">
                     <p className="text-sm text-muted-foreground">Just looking? Try Pawfolio with sample patients:</p>
                     {DEMO_VETS.map((d) => (

@@ -1,7 +1,7 @@
 // Rules for the owner sign-in page (src/app/owner-login/page.tsx): input checks, the clinic record ("claim") token kept
 // across the whole sign-in, and plain-language messages. Pure functions, unit-tested in tests/unit/owner-auth.test.mjs.
 // The 6-digit email code itself (typing, pasting, checking) follows ./otp.ts, shared with the clinic and phone apps.
-import { RESEND_COOLDOWN_S, codeFailure, secondsLeft } from "./otp.ts";
+import { EMAIL_SIGN_IN, RESEND_COOLDOWN_S, codeFailure, secondsLeft } from "./otp.ts";
 
 export { RESEND_COOLDOWN_S };
 
@@ -11,6 +11,32 @@ export const CLAIM_KEY = "pawfolio.owner.claim";
 export const AUTH_TIMEOUT_MS = 15_000;
 
 export type OwnerTab = "login" | "signup";
+
+/** True while sign-in emails carry a link (Supabase's default emails) instead of a 6-digit code (see otp.ts). */
+export const LINK_EMAILS = EMAIL_SIGN_IN === "link";
+
+export type LinkSession = { access_token: string; refresh_token: string; expires_in?: number; expires_at?: number; token_type?: string };
+
+/**
+ * The session an email link brought back in the address ("#access_token=...&refresh_token=..."), or null when there is
+ * none (or it is incomplete).
+ */
+export function readLinkSession(hash: string): LinkSession | null {
+  const p = new URLSearchParams(String(hash ?? "").replace(/^#/, ""));
+  const access_token = p.get("access_token");
+  const refresh_token = p.get("refresh_token");
+  if (!access_token || !refresh_token) return null;
+  const num = (k: string) => {
+    const n = Number(p.get(k));
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  };
+  return { access_token, refresh_token, expires_in: num("expires_in"), expires_at: num("expires_at"), token_type: p.get("token_type") ?? undefined };
+}
+
+/** Where an email link opens: this page, keeping the clinic record being saved (a link may open in a new tab). */
+export function linkTarget(origin: string, claim: string | null): string {
+  return `${origin}/owner-login${isClaimToken(claim) ? `?claim=${encodeURIComponent(claim)}` : ""}`;
+}
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -54,6 +80,11 @@ export function offerPassword(e: AuthFailure): boolean {
   return kind === "email_limit" || kind === "too_many";
 }
 
+/** True when Sign up was asked for an email that already has an account. */
+export function isExistingAccount(e: AuthFailure): boolean {
+  return e.code === "user_already_exists" || /already (been )?registered|already exists/i.test(e.message ?? "");
+}
+
 /** True when a code was asked for on Log in for an email with no account (Log in never creates one). */
 export function isNoAccount(e: AuthFailure): boolean {
   return codeFailure(e) === "no_account";
@@ -71,17 +102,29 @@ export function ownerAuthMessage(e: AuthFailure): string {
   if (e.offline) return "Can't reach Pawfolio right now. Check your internet connection and try again.";
   const m = (e.message ?? "").toLowerCase();
   const kind = codeFailure(e);
+  if (isExistingAccount(e)) return "An account with this email already exists. Log in with your password, or ask for a sign-in link.";
   if (e.code === "invalid_credentials" || m.includes("invalid login credentials")) {
-    return "That email and password don't match. Try again, or log in with a 6-digit email code instead.";
+    return LINK_EMAILS
+      ? "That email and password don't match. Try again, or choose \"No password? Email me a sign-in link\"."
+      : "That email and password don't match. Try again, or log in with a 6-digit email code instead.";
   }
   if (e.code === "email_not_confirmed" || m.includes("email not confirmed")) {
-    return "This email isn't verified yet. Choose Sign up to get a 6-digit verification code.";
+    return LINK_EMAILS
+      ? "This email isn't confirmed yet. Open the link in the email we sent when you signed up, or choose Sign up again to get a new one."
+      : "This email isn't verified yet. Choose Sign up to get a 6-digit verification code.";
   }
   if (kind === "email_limit") {
-    return "Pawfolio's email service has reached its limit of verification emails for this hour. If a code already arrived, enter it. Otherwise log in with your password, or try again in about an hour.";
+    return LINK_EMAILS
+      ? "Pawfolio's email service has reached its limit of emails for this hour. If an email already arrived, use its link. Otherwise log in with your password, or try again in about an hour."
+      : "Pawfolio's email service has reached its limit of verification emails for this hour. If a code already arrived, enter it. Otherwise log in with your password, or try again in about an hour.";
   }
+  if (m.includes("weak password") || m.includes("password should be")) return "Choose a stronger password: at least 8 characters.";
   const wait = waitSeconds(e);
-  if (wait !== null) return `A code was sent a moment ago. You can ask for another in ${wait} seconds; meanwhile, use the code from that email.`;
+  if (wait !== null) {
+    return LINK_EMAILS
+      ? `An email was sent a moment ago. You can ask for another in ${wait} seconds; meanwhile, use the link in that email.`
+      : `A code was sent a moment ago. You can ask for another in ${wait} seconds; meanwhile, use the code from that email.`;
+  }
   if (kind === "wrong_or_expired") return "That code is wrong or has expired. Check the newest email and enter its 6-digit code, or resend the code.";
   if (kind === "no_account") return "No Pawfolio account uses this email yet. Choose Sign up to create one.";
   if (kind === "too_many") return "Too many attempts in a short time. Wait a minute and try again, or log in with your password.";

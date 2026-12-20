@@ -43,6 +43,9 @@ export const supabase: SupabaseClient | null = backendConfigured
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: false,
+        // Email links carry the session itself (not a code to swap), so the website's /owner-login page can finish a
+        // sign-in that was asked for in the app or on another device.
+        flowType: 'implicit',
       },
     })
   : null;
@@ -60,6 +63,14 @@ const need = () => {
   if (!supabase) throw new Error('Pawfolio is not connected to its server.');
   return supabase;
 };
+
+/**
+ * Where the links in Supabase's default emails open (EMAIL_SIGN_IN = "link" in otp.ts): the website's /owner-login page,
+ * which signs in and opens the owner app at /owner. In Expo Go the link opens in the phone's browser.
+ */
+const SITE_URL = (process.env.EXPO_PUBLIC_SITE_URL ?? '').replace(/\/+$/, '') || 'https://pawfolio-ai.vercel.app';
+export const linkTarget = () =>
+  `${Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : SITE_URL}/owner-login`;
 
 export async function signInWithPassword(email: string, password: string) {
   const { error } = await need().auth.signInWithPassword({ email: email.trim(), password });
@@ -79,6 +90,31 @@ export async function sendEmailCode(email: string, createAccount: boolean) {
 export async function verifyEmailCode(email: string, code: string) {
   const { error } = await need().auth.verifyOtp({ email: email.trim(), token: code, type: 'email' });
   if (error) throw new AuthCallError(error, 'That code did not work. Check it and try again.');
+}
+
+/**
+ * Sign up with an email and a new password. "check-email": Supabase emailed a confirm link; "signed-in": email
+ * confirmation is off and the session is saved; "exists": the address already has an account (Log in instead).
+ */
+export async function signUpWithPassword(email: string, password: string): Promise<'check-email' | 'signed-in' | 'exists'> {
+  const { data, error } = await need().auth.signUp({ email: email.trim().toLowerCase(), password, options: { emailRedirectTo: linkTarget() } });
+  if (error) throw new AuthCallError(error, 'Could not create the account.');
+  if (data.session) return 'signed-in';
+  // Supabase answers an address that already has an account with a user that has no identities.
+  if (data.user && data.user.identities?.length === 0) return 'exists';
+  return 'check-email';
+}
+
+/** Emails the confirm link again for an account that signed up but has not confirmed yet. */
+export async function resendSignUpLink(email: string) {
+  const { error } = await need().auth.resend({ type: 'signup', email: email.trim().toLowerCase(), options: { emailRedirectTo: linkTarget() } });
+  if (error) throw new AuthCallError(error, 'Could not send the email again.');
+}
+
+/** Emails a sign-in link to an account without a password. It never creates an account. */
+export async function sendSignInLink(email: string) {
+  const { error } = await need().auth.signInWithOtp({ email: email.trim().toLowerCase(), options: { shouldCreateUser: false, emailRedirectTo: linkTarget() } });
+  if (error) throw new AuthCallError(error, 'Could not send the sign-in link.');
 }
 
 export async function signInAsDemoOwner() {

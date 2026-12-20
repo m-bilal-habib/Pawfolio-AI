@@ -53,3 +53,23 @@ describe("email settings kept in the repo (supabase/config.toml)", () => {
     }
   });
 });
+
+describe("sign-in emails without a custom sender", () => {
+  it("uses Supabase's default link emails until the code-only templates can be pushed", () => {
+    assert.equal(otp.EMAIL_SIGN_IN, "link");
+  });
+
+  it("asks new accounts for a password of 8 to 72 characters", () => {
+    assert.match(otp.newPasswordProblem(""), /at least 8 characters/);
+    assert.match(otp.newPasswordProblem("       1"), /at least 8 characters/);
+    assert.equal(otp.newPasswordProblem("strong-pass"), null);
+    assert.match(otp.newPasswordProblem("x".repeat(73)), /under 72/);
+  });
+
+  it("explains an email link that expired or failed, and stays quiet otherwise", () => {
+    assert.match(otp.emailLinkProblem("#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired"), /expired or was already used/);
+    assert.match(otp.emailLinkProblem("#error=server_error&error_description=Something"), /didn't work/);
+    assert.equal(otp.emailLinkProblem("#access_token=a&refresh_token=b"), null);
+    assert.equal(otp.emailLinkProblem(""), null);
+  });
+});

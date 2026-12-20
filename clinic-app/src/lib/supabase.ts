@@ -1,13 +1,18 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { env } from "./env";
+import { EMAIL_SIGN_IN } from "./otp";
 
 let client: SupabaseClient | null = null;
 
 /** Lazy; returns null until VITE_SUPABASE_* are set (mock mode never needs it). */
 export function getSupabase(): SupabaseClient | null {
   if (!env.supabaseUrl || !env.supabaseAnonKey) return null;
-  // Sign-in is by 6-digit code on the login page, never by a link, so sessions are not read from the address bar.
-  client ??= createClient(env.supabaseUrl, env.supabaseAnonKey, { auth: { detectSessionInUrl: false } });
+  // With Supabase's default emails (EMAIL_SIGN_IN = "link") the confirm and sign-in links open /clinic/login with the
+  // session in the address, which is read once and then removed. With 6-digit codes nothing is read from the address.
+  // "implicit" keeps the link working when it is opened in another browser than the one that asked for it.
+  client ??= createClient(env.supabaseUrl, env.supabaseAnonKey, {
+    auth: { detectSessionInUrl: EMAIL_SIGN_IN === "link", flowType: "implicit" },
+  });
   return client;
 }
 
