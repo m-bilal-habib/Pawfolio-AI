@@ -314,7 +314,7 @@ export function NewEventModal({
               <View style={styles.selectorValue}>
                 <Text style={styles.selectorEmoji}>{currentType.emoji}</Text>
                 <Text style={styles.selectorText}>{currentType.label}</Text>
-                <Ionicons name="chevron-expand" size={16} color={colors.tan} />
+                <Ionicons name="chevron-expand" size={16} color={colors.tanInk} />
               </View>
             </Pressable>
 
@@ -349,7 +349,7 @@ export function NewEventModal({
               <View style={styles.selectorValue}>
                 <Text style={styles.selectorEmoji}>{currentPet.emoji}</Text>
                 <Text style={styles.selectorText}>{currentPet.name}</Text>
-                <Ionicons name="chevron-expand" size={16} color={colors.tan} />
+                <Ionicons name="chevron-expand" size={16} color={colors.tanInk} />
               </View>
             </Pressable>
 
@@ -616,7 +616,7 @@ export function AddReminderModal({
               <View style={styles.selectorValue}>
                 <Text style={styles.selectorEmoji}>{currentType.emoji}</Text>
                 <Text style={styles.selectorText}>{currentType.label}</Text>
-                <Ionicons name="chevron-expand" size={16} color={colors.tan} />
+                <Ionicons name="chevron-expand" size={16} color={colors.tanInk} />
               </View>
             </Pressable>
 
@@ -648,7 +648,7 @@ export function AddReminderModal({
               <View style={styles.selectorValue}>
                 <Text style={styles.selectorEmoji}>{currentPet.emoji}</Text>
                 <Text style={styles.selectorText}>{currentPet.name}</Text>
-                <Ionicons name="chevron-expand" size={16} color={colors.tan} />
+                <Ionicons name="chevron-expand" size={16} color={colors.tanInk} />
               </View>
             </Pressable>
 
@@ -679,7 +679,7 @@ export function AddReminderModal({
               <Text style={styles.formLabel}>Repeat</Text>
               <View style={styles.selectorValue}>
                 <Text style={styles.selectorText}>{repeat}</Text>
-                <Ionicons name="chevron-expand" size={16} color={colors.tan} />
+                <Ionicons name="chevron-expand" size={16} color={colors.tanInk} />
               </View>
             </Pressable>
 
@@ -770,7 +770,7 @@ export function AddReminderModal({
               onPress={() => setMessage(buildDefaultMessage(typeId, petId))}
               style={({ pressed }) => [styles.resetRow, pressed && styles.pressedSoft]}
             >
-              <Ionicons name="refresh-outline" size={16} color={colors.tan} />
+              <Ionicons name="refresh-outline" size={16} color={colors.tanInk} />
               <Text style={styles.resetText}>Reset to Default</Text>
             </Pressable>
           </View>
@@ -1102,7 +1102,7 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   resetText: {
     fontSize: 14,
     fontWeight: '700',
-    color: colors.tan,
+    color: colors.tanInk,
   },
   pressed: { opacity: 0.85, transform: [{ scale: 0.94 }] },
   pressedSoft: { opacity: 0.85, transform: [{ scale: 0.98 }] },

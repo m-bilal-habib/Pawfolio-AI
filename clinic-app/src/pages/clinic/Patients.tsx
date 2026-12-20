@@ -145,7 +145,7 @@ function PatientCard({ pet: p, today, mineName }: { pet: Pet; today: string; min
         <PetAvatar pet={p} className="size-14 text-3xl" />
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
-            <Link to={`/clinic/patients/${p.id}`} className="truncate font-display text-lg font-extrabold text-[#1b3b2b] hover:underline">
+            <Link to={`/clinic/patients/${p.id}`} className="tap truncate font-display text-lg font-extrabold text-forest hover:underline">
               {p.name}
             </Link>
             {p.ownerLinked ? <Pill tone="sage">On Pawfolio</Pill> : <Pill>WhatsApp only</Pill>}
@@ -165,13 +165,13 @@ function PatientCard({ pet: p, today, mineName }: { pet: Pet; today: string; min
         </div>
       </div>
       <div className="flex flex-wrap gap-2 border-t pt-3">
-        <Link to={`/clinic/patients/${p.id}`} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border bg-card px-3 text-sm font-semibold hover:bg-secondary">
+        <Link to={`/clinic/patients/${p.id}`} className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-xl border bg-card px-3 text-sm font-semibold hover:bg-secondary">
           <History className="size-4" aria-hidden /> View history
         </Link>
-        <Link to={`/clinic/quick-visit?pet=${p.id}`} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border bg-card px-3 text-sm font-semibold hover:bg-secondary">
+        <Link to={`/clinic/quick-visit?pet=${p.id}`} className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-xl border bg-card px-3 text-sm font-semibold hover:bg-secondary">
           <FileText className="size-4" aria-hidden /> Add record
         </Link>
-        <Link to={`/clinic/scribe?pet=${p.id}`} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-semibold text-white hover:brightness-110">
+        <Link to={`/clinic/scribe?pet=${p.id}`} className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-3 text-sm font-semibold text-white hover:brightness-110">
           <Mic className="size-4" aria-hidden /> Scribe
         </Link>
       </div>

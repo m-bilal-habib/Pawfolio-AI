@@ -51,6 +51,7 @@ export function ClinicReminderRows({ petId, withinDays, showClinic }: { petId: s
             </Text>
             <Pressable
               onPress={book}
+              hitSlop={6}
               style={({ pressed }) => [styles.book, pressed && { opacity: 0.85 }]}
               accessibilityRole="button"
               accessibilityLabel={`Book a visit for ${r.title}`}
@@ -70,6 +71,6 @@ const makeStyles = (c: Palette) =>
     text: { flex: 1, fontSize: 15, fontWeight: '600', color: c.text },
     late: { color: c.terracottaDark },
     from: { fontSize: 12.5, fontWeight: '600', color: c.muted },
-    book: { backgroundColor: c.primary, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7 },
+    book: { backgroundColor: c.primary, borderRadius: 999, paddingHorizontal: 16, minHeight: 36, justifyContent: 'center' },
     bookText: { color: c.onPrimary, fontWeight: '800', fontSize: 13 },
   });

@@ -160,14 +160,14 @@ function RecordSheet({ item, onClose }: { item: TimelineItem | null; onClose: ()
         <Trust verified={d.source === 'vet'} clinic="✓ From your clinic" owner={d.confirmed ? 'Reported by you · not verified' : 'Added by you · needs confirming'} />
         {d.uri && isPdf(d.uri) ? (
           <View style={styles.originalPlaceholder}>
-            <Ionicons name="document-text-outline" size={46} color={colors.tan} />
+            <Ionicons name="document-text-outline" size={46} color={colors.tanInk} />
             <Text style={styles.dSub}>PDF report</Text>
           </View>
         ) : d.uri ? (
           <Image source={{ uri: d.uri }} style={styles.original} resizeMode="contain" />
         ) : (
           <View style={styles.originalPlaceholder}>
-            <Ionicons name="document-text-outline" size={46} color={colors.tan} />
+            <Ionicons name="document-text-outline" size={46} color={colors.tanInk} />
             <Text style={styles.dSub}>Original file (demo preview)</Text>
           </View>
         )}
@@ -261,7 +261,7 @@ const makeStyles = (colors: Palette) =>
     search: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: colors.line, paddingHorizontal: 14, paddingVertical: 4 },
     searchInput: { flex: 1, fontSize: 15.5, fontWeight: '600', color: colors.text, paddingVertical: 11 },
     legend: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-    month: { fontSize: 15, fontWeight: '800', color: colors.tan, letterSpacing: 0.4, marginTop: 6 },
+    month: { fontSize: 15, fontWeight: '800', color: colors.tanInk, letterSpacing: 0.4, marginTop: 6 },
     itemRow: { flexDirection: 'row', gap: 10 },
     rail: { width: 16, alignItems: 'center' },
     railDot: { width: 12, height: 12, borderRadius: 6, marginTop: 22 },

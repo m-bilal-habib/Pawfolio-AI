@@ -28,7 +28,7 @@ export function AwaitingVet() {
             <div className="text-xs text-muted-foreground">{visit.reason ?? "Visit"} · {formatDay(visit.createdAt.slice(0, 10))}{visit.examinedByName ? ` · Examined by ${visit.examinedByName}` : ""}</div>
           </div>
           {role === "vet" ? (
-            <Button className="min-h-9" loading={verify.isPending && verify.variables === visit.id} onClick={() => verify.mutate(visit.id)}>
+            <Button loading={verify.isPending && verify.variables === visit.id} onClick={() => verify.mutate(visit.id)}>
               Verify
             </Button>
           ) : (

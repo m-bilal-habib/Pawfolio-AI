@@ -95,9 +95,9 @@ export function SiteHeader() {
     <header className="sticky top-0 z-50 border-b border-lp-cocoa/10 bg-lp-ivory">
       <div className="lp-wrap flex h-[72px] items-center justify-between gap-5">
         <Brand />
-        <nav aria-label="Sections" className="hidden items-center gap-[30px] text-[15px] font-semibold lg:flex">
+        <nav aria-label="Sections" className="hidden items-center gap-[14px] text-[15px] font-semibold lg:flex">
           {NAV_LINKS.map((l) => (
-            <a key={l.href} href={l.href} className="text-lp-cocoa transition-colors hover:text-lp-moss">
+            <a key={l.href} href={l.href} className="inline-flex min-h-10 items-center rounded-full px-2 text-lp-cocoa transition-colors hover:text-lp-moss">
               {l.label}
             </a>
           ))}

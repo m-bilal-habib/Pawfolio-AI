@@ -102,7 +102,7 @@ export default function Queue() {
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(20rem,24rem)_minmax(0,1fr)]">
           <div className="space-y-3">
-            <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[#1b3b2b]">
+            <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-forest">
               <span className="grid size-8 place-items-center rounded-xl bg-accent text-primary">
                 <Inbox className="size-4" aria-hidden />
               </span>
@@ -130,7 +130,7 @@ export default function Queue() {
 
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[#1b3b2b]">
+              <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-forest">
                 <span className="grid size-8 place-items-center rounded-xl bg-accent text-primary">
                   <ListOrdered className="size-4" aria-hidden />
                 </span>
@@ -187,7 +187,7 @@ export default function Queue() {
                 <CalendarClock className="size-5" aria-hidden />
               </span>
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold text-[#1b3b2b]">
+                <div className="text-sm font-semibold text-forest">
                   Patients seen today{" "}
                   <span className="text-primary">{activity.data ? `${seen} of ${total}` : "…"}</span>
                 </div>
@@ -256,7 +256,7 @@ function RequestCard({
         </div>
       )}
       {showDetails && <PreVisitCard visit={visit} pet={pet} message={`Hi, this is about ${pet.name}'s visit request.`} />}
-      <button type="button" onClick={() => setShowDetails((v) => !v)} aria-expanded={showDetails} className="text-xs font-semibold text-primary underline">
+      <button type="button" onClick={() => setShowDetails((v) => !v)} aria-expanded={showDetails} className="tap cursor-pointer self-start text-xs font-semibold text-primary underline">
         {showDetails ? "Hide details" : "Details, vaccines, documents"}
       </button>
 
@@ -363,7 +363,7 @@ function QueueLine({
   const [completing, setCompleting] = useState(false);
   return (
     <Fragment>
-      <tr className="border-t align-middle transition-colors hover:bg-[#fbfaf5]">
+      <tr className="border-t align-middle transition-colors hover:bg-surface">
         <td className="px-4 py-3">
           <span className="grid size-9 place-items-center rounded-xl bg-accent font-display text-base font-black text-primary">{visit.token ?? "–"}</span>
         </td>
@@ -371,7 +371,7 @@ function QueueLine({
           <div className="flex items-center gap-3">
             <PetAvatar pet={pet} className="size-10 shrink-0 text-xl" />
             <div className="min-w-[11rem]">
-          <button type="button" onClick={onToggle} className="flex items-center gap-1.5 text-left font-semibold hover:underline" aria-expanded={expanded}>
+          <button type="button" onClick={onToggle} className="tap flex cursor-pointer items-center gap-1.5 text-left font-semibold hover:underline" aria-expanded={expanded}>
             {pet.name}
             <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", expanded && "rotate-180")} aria-hidden />
           </button>
@@ -391,24 +391,24 @@ function QueueLine({
         <td className="px-4 py-3">
           <div className="flex flex-wrap items-center justify-end gap-2">
             {step && (
-              <Button variant={step.to === "in_room" ? "primary" : "soft"} className="min-h-9" disabled={busy} onClick={() => onStatus(step.to)}>
+              <Button variant={step.to === "in_room" ? "primary" : "soft"} className="whitespace-nowrap" disabled={busy} onClick={() => onStatus(step.to)}>
                 {step.label}
               </Button>
             )}
             {canNoShow && (
-              <Button variant="ghost" className="min-h-9" disabled={busy} onClick={() => onStatus("no_show")}>
+              <Button variant="ghost" className="whitespace-nowrap" disabled={busy} onClick={() => onStatus("no_show")}>
                 No-show
               </Button>
             )}
             {visit.status === "in_room" && !completing && (
               <>
-                <Link to={`/clinic/quick-visit?pet=${pet.id}&visit=${visit.id}`} className="text-xs font-medium text-muted-foreground underline">
+                <Link to={`/clinic/quick-visit?pet=${pet.id}&visit=${visit.id}`} className="tap text-xs font-medium whitespace-nowrap text-muted-foreground underline">
                   Type instead
                 </Link>
-                <Link to={`/clinic/scribe?pet=${pet.id}&visit=${visit.id}`} className="inline-flex min-h-9 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground transition hover:brightness-110">
+                <Link to={`/clinic/scribe?pet=${pet.id}&visit=${visit.id}`} className="inline-flex min-h-10 items-center rounded-xl bg-primary px-4 text-sm font-semibold whitespace-nowrap text-primary-foreground transition hover:brightness-110">
                   Record visit
                 </Link>
-                <Button variant="soft" className="min-h-9" disabled={busy} onClick={() => setCompleting(true)}>
+                <Button variant="soft" className="whitespace-nowrap" disabled={busy} onClick={() => setCompleting(true)}>
                   Complete
                 </Button>
               </>
@@ -416,10 +416,10 @@ function QueueLine({
             {visit.status === "in_room" && completing && (
               <span className="flex flex-wrap items-center justify-end gap-2 rounded-xl bg-pill-amber px-2 py-1">
                 <span className="text-xs font-medium text-pill-amber-ink">Close without visit notes?</span>
-                <Button className="min-h-8" disabled={busy} onClick={() => onStatus("done")}>
+                <Button disabled={busy} onClick={() => onStatus("done")}>
                   Yes, complete
                 </Button>
-                <Button variant="ghost" className="min-h-8" disabled={busy} onClick={() => setCompleting(false)}>
+                <Button variant="ghost" disabled={busy} onClick={() => setCompleting(false)}>
                   Back
                 </Button>
               </span>

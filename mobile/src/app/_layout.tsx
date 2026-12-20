@@ -63,7 +63,7 @@ function AppTabs() {
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.tan,
+        tabBarInactiveTintColor: colors.tanInk,
         tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.line, height: 64 + bottom, paddingTop: 4, paddingBottom: bottom },
         // The label never shrinks: a squeezed label box cut the words off at the bottom.
         tabBarLabelStyle: { fontSize: 11, lineHeight: 15, marginTop: 2, flexShrink: 0, ...tabLabelFont },

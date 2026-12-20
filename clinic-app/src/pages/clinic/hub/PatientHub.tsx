@@ -22,7 +22,7 @@ function Tile({ label, value, sub, tone = "neutral" }: { label: string; value: s
   return (
     <div className={cn("rounded-2xl border bg-card p-4 shadow-card", tone === "warn" && "border-destructive/40")}>
       <div className="text-xs font-medium text-muted-foreground">{label}</div>
-      <div className="mt-1 font-display text-xl leading-tight font-black text-[#1b3b2b]">{value}</div>
+      <div className="mt-1 font-display text-xl leading-tight font-black text-forest">{value}</div>
       {sub && <div className={cn("mt-0.5 text-xs", tone === "warn" ? "font-medium text-destructive" : "text-muted-foreground")}>{sub}</div>}
     </div>
   );
@@ -76,19 +76,19 @@ export default function PatientHub() {
         <ArrowLeft className="size-4" aria-hidden /> Patients
       </Link>
 
-      <header className="flex flex-wrap items-start justify-between gap-4 rounded-3xl border bg-gradient-to-br from-[#fffdf8] to-[#eef4ea] p-5 shadow-card">
+      <header className="flex flex-wrap items-start justify-between gap-4 rounded-3xl border bg-gradient-to-br from-ivory to-mint p-5 shadow-card">
         <div className="flex min-w-0 items-start gap-4">
         <PetAvatar pet={pet} className="size-16 rounded-3xl text-4xl" />
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-display text-3xl font-black text-[#1b3b2b]">{pet.name}</h1>
+            <h1 className="font-display text-3xl font-black text-forest">{pet.name}</h1>
             <Pill tone={pet.ownerLinked ? "sage" : "tan"}>{pet.ownerLinked ? "Claimed by owner" : "Clinic-held"}</Pill>
           </div>
           <p className="text-sm text-muted-foreground">{meta.join(" · ") || "Details not recorded yet"}</p>
           {!exactDob && (
             <p className="text-sm text-muted-foreground">
               DOB / Age: Not recorded ·{" "}
-              <button type="button" onClick={() => setEditing(true)} className="font-medium text-primary underline-offset-2 hover:underline">Add exact DOB</button>
+              <button type="button" onClick={() => setEditing(true)} className="tap cursor-pointer font-medium text-primary underline-offset-2 hover:underline">Add exact DOB</button>
             </p>
           )}
           <p className="text-sm text-muted-foreground">
@@ -178,7 +178,7 @@ export default function PatientHub() {
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div className="space-y-4">
           <Card className="space-y-3">
-            <button type="button" onClick={() => setBriefOpen((o) => !o)} aria-expanded={briefOpen} className="flex w-full items-center gap-2 text-left">
+            <button type="button" onClick={() => setBriefOpen((o) => !o)} aria-expanded={briefOpen} className="flex min-h-10 w-full cursor-pointer items-center gap-2 text-left">
               <Sparkles className="size-4 text-info" aria-hidden />
               <h2 className="flex-1 font-semibold">Pre-visit brief</h2>
               <Pill tone="neutral">AI draft, check sources</Pill>
@@ -200,7 +200,7 @@ export default function PatientHub() {
                       <span className="mt-2 size-1.5 shrink-0 rounded-full bg-info" />
                       <span>
                         {p.text}
-                        {p.entryId && <button type="button" onClick={() => jump(p.entryId!)} className="ml-1.5 rounded bg-secondary px-1.5 py-0.5 text-xs text-muted-foreground hover:underline">source</button>}
+                        {p.entryId && <button type="button" onClick={() => jump(p.entryId!)} className="tap ml-1.5 cursor-pointer rounded bg-secondary px-1.5 py-0.5 text-xs text-muted-foreground hover:underline">source</button>}
                       </span>
                     </li>
                   ))}

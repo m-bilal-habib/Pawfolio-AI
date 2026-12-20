@@ -16,7 +16,7 @@ function Shell({ icon, title, intro, children }: { icon: ReactNode; title: strin
       <div className="space-y-4 rounded-3xl border bg-card p-5 shadow-card sm:p-7">
         <div className="flex items-center gap-2.5">
           <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-accent text-primary">{icon}</span>
-          <h1 className="font-display text-2xl font-black text-[#1b3b2b]">{title}</h1>
+          <h1 className="font-display text-2xl font-black text-forest">{title}</h1>
         </div>
         <p className="text-sm text-muted-foreground">{intro}</p>
         {children}

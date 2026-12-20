@@ -55,12 +55,12 @@ const makeStyles = (colors: Palette) =>
   StyleSheet.create({
     flex: { flex: 1 },
     bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' },
-    link: { fontSize: 14, fontWeight: '800', color: colors.tan },
+    link: { fontSize: 14, fontWeight: '800', color: colors.tanInk },
     row: { flexDirection: 'row', alignItems: 'flex-start', gap: 13, padding: 15 },
     unread: { borderWidth: 1.5, borderColor: colors.caramel },
     titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     title: { fontSize: 15.5, fontWeight: '800', color: colors.text },
     dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.terracotta },
     body: { fontSize: 14, fontWeight: '600', color: colors.muted, marginTop: 3, lineHeight: 20 },
-    time: { fontSize: 12, fontWeight: '700', color: colors.tan, marginTop: 6 },
+    time: { fontSize: 12, fontWeight: '700', color: colors.tanInk, marginTop: 6 },
   });

@@ -63,11 +63,11 @@ export function RecordActions({ kind, id, title, canStop }: { kind: "care" | "en
     <span className="flex items-center gap-1 text-xs">
       {message && <span role="status" className="sr-only">{message}</span>}
       {canStop && (
-        <button type="button" onClick={() => setAsking("stop")} className="rounded-md px-2 py-1 font-medium text-primary hover:bg-secondary" aria-label={`Stop ${title}`}>
+        <button type="button" onClick={() => setAsking("stop")} className="tap cursor-pointer rounded-lg px-2 py-1 font-medium text-primary hover:bg-secondary" aria-label={`Stop ${title}`}>
           Stop
         </button>
       )}
-      <button type="button" onClick={() => setAsking("remove")} className="rounded-md px-2 py-1 font-medium text-destructive hover:bg-destructive/10" aria-label={`Remove ${title} (entered by mistake)`}>
+      <button type="button" onClick={() => setAsking("remove")} className="tap cursor-pointer rounded-lg px-2 py-1 font-medium text-destructive hover:bg-destructive/10" aria-label={`Remove ${title} (entered by mistake)`}>
         Remove
       </button>
     </span>
@@ -87,7 +87,7 @@ export function OpenDocument({ documentId, children }: { documentId: string; chi
     onSuccess: (url) => url && window.open(url, "_blank", "noopener"),
   });
   return (
-    <button type="button" onClick={() => open.mutate()} disabled={open.isPending} className="text-left text-sm font-medium underline-offset-2 hover:underline disabled:opacity-60">
+    <button type="button" onClick={() => open.mutate()} disabled={open.isPending} className="tap cursor-pointer text-left text-sm font-medium underline-offset-2 hover:underline disabled:opacity-60">
       {open.isPending ? "Opening…" : children}
       {open.isSuccess && !open.data && <span className="ml-2 text-xs font-normal text-muted-foreground">(not available)</span>}
     </button>

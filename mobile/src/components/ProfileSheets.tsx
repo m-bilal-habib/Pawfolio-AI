@@ -397,7 +397,7 @@ export function EditProfileSheet({
             <Text style={styles.rowTitle}>Change Password</Text>
             <Text style={styles.rowSub}>Update your password</Text>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.tan} />
+          <Ionicons name="chevron-forward" size={18} color={colors.tanInk} />
         </Pressable>
 
         <Pressable
@@ -418,7 +418,7 @@ export function EditProfileSheet({
             <Text style={styles.rowTitle}>Logout</Text>
             <Text style={styles.rowSub}>Sign out of your account</Text>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.tan} />
+          <Ionicons name="chevron-forward" size={18} color={colors.tanInk} />
         </Pressable>
 
         <Pressable

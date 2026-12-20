@@ -199,7 +199,7 @@ export default function VisitsScreen() {
                 <Text style={styles.reason}>{v.reason}</Text>
                 <Text style={styles.when}>Visit #{numbers[v.id] ?? '-'} · {fmtWeekday(fromISO(v.dateISO))}</Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.tan} />
+              <Ionicons name="chevron-forward" size={18} color={colors.tanInk} />
             </View>
             <Text style={styles.headline} numberOfLines={2}>{v.summary?.headline}</Text>
             <View style={styles.pillRow}>

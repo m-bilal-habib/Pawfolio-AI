@@ -85,7 +85,7 @@ export default function ChatScreen() {
                     {!mine && <Text style={styles.who}>{CLINIC.name}</Text>}
                     {!!m.photoUri && <Image source={{ uri: m.photoUri }} style={styles.pic} />}
                     {!!m.voice && (
-                      <View style={styles.voice}><Ionicons name="play-circle" size={26} color={mine ? colors.onPrimary : colors.tan} /><Text style={[styles.msg, mine && { color: colors.onPrimary }]}>{m.voice}</Text></View>
+                      <View style={styles.voice}><Ionicons name="play-circle" size={26} color={mine ? colors.onPrimary : colors.tanInk} /><Text style={[styles.msg, mine && { color: colors.onPrimary }]}>{m.voice}</Text></View>
                     )}
                     {!!m.text && <Text style={[styles.msg, mine && { color: colors.onPrimary }]}>{m.text}</Text>}
                     <Text style={[styles.time, mine && { color: colors.onPrimarySoft }]}>{fmtStamp(m.ts).split(' · ').pop()}</Text>
@@ -133,7 +133,7 @@ const makeStyles = (colors: Palette) =>
     bubble: { maxWidth: '82%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, gap: 4 },
     mine: { backgroundColor: colors.primary, borderBottomRightRadius: 6 },
     theirs: { backgroundColor: colors.card, borderBottomLeftRadius: 6, borderWidth: 1, borderColor: colors.line },
-    who: { fontSize: 11.5, fontWeight: '800', color: colors.tan },
+    who: { fontSize: 11.5, fontWeight: '800', color: colors.tanInk },
     msg: { fontSize: 15.5, fontWeight: '600', color: colors.text, lineHeight: 22 },
     time: { fontSize: 11, fontWeight: '700', color: colors.muted, alignSelf: 'flex-end' },
     pic: { width: 200, height: 150, borderRadius: 14 },

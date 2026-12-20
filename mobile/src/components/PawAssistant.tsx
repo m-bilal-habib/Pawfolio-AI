@@ -335,6 +335,7 @@ export function PawAssistant({
           <Pressable
             style={({ pressed }) => [styles.bubble, pressed && styles.pressed]}
             onPress={handlePress}
+            hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel="Ask Paw"
           >

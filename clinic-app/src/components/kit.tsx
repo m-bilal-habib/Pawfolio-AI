@@ -13,7 +13,7 @@ const variants: Record<Variant, string> = {
   soft: "bg-card text-foreground border hover:bg-secondary",
   ghost: "text-foreground hover:bg-secondary",
   sage: "bg-sage-deep text-white",
-  danger: "bg-pill-rose text-pill-rose-ink border border-pill-rose-ink/20",
+  danger: "bg-pill-rose text-pill-rose-ink border border-pill-rose-ink/20 hover:border-pill-rose-ink/40",
 };
 
 export function Button({
@@ -29,7 +29,7 @@ export function Button({
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cn(
-        "inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold",
+        "inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-sm leading-tight font-semibold select-none",
         "transition duration-150 ease-out hover:-translate-y-px hover:shadow-sm hover:brightness-105",
         "active:translate-y-0 active:scale-[0.98] active:brightness-95 motion-reduce:transform-none",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
@@ -112,7 +112,7 @@ export function Segmented<T extends string>({
           tabIndex={value === o.value ? 0 : -1}
           onClick={() => onChange(o.value)}
           className={cn(
-            "inline-flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm transition sm:px-3",
+            "inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm whitespace-nowrap transition sm:px-3",
             value === o.value ? "bg-card font-semibold text-foreground shadow-card" : "text-muted-foreground hover:text-foreground",
           )}
         >
@@ -182,7 +182,7 @@ function SheetPanel({ onClose, title, children }: SheetProps) {
       >
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-bold">{title}</h2>
-          <button type="button" aria-label="Close" onClick={onClose} className="rounded-lg p-2 hover:bg-secondary">
+          <button type="button" aria-label="Close" onClick={onClose} className="-mr-2 grid size-10 cursor-pointer place-items-center rounded-xl hover:bg-secondary">
             <X className="size-4" />
           </button>
         </div>
@@ -193,14 +193,14 @@ function SheetPanel({ onClose, title, children }: SheetProps) {
 }
 
 export const fieldClass =
-  "w-full rounded-xl border border-input bg-card px-3 py-2 text-sm placeholder:text-muted-foreground/80 focus-visible:outline-2 focus-visible:outline-ring";
+  "min-h-10 w-full rounded-xl border border-input bg-card px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring aria-[invalid=true]:border-destructive disabled:cursor-not-allowed disabled:opacity-60";
 
 export function Field({ label, error, children }: { label: string; error?: string; children: ReactNode }) {
   return (
-    <label className="block space-y-1">
+    <label className="block space-y-1.5">
       <span className="text-xs font-semibold text-muted-foreground">{label}</span>
       {children}
-      {error && <span className="block text-xs text-destructive">{error}</span>}
+      {error && <span role="alert" className="block text-xs font-medium text-destructive">{error}</span>}
     </label>
   );
 }
@@ -210,7 +210,7 @@ export function PageHeader({ title, subtitle, actions, art }: { title: string; s
   return (
     <header className="relative flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="flex items-center gap-2.5 text-[clamp(26px,3.2vw,36px)] leading-tight font-extrabold text-[#1b3b2b]">
+        <h1 className="flex items-center gap-2.5 text-[clamp(26px,3.2vw,36px)] leading-tight font-extrabold text-forest">
           <PawPrint className="size-[0.8em] shrink-0 text-primary" aria-hidden />
           {title}
         </h1>
@@ -256,7 +256,7 @@ export function ErrorState({ message = "Could not load this. Check your connecti
       <AlertTriangle className="size-4 shrink-0" aria-hidden />
       <span className="min-w-0 flex-1">{message}</span>
       {onRetry && (
-        <button type="button" onClick={onRetry} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-card px-3 font-semibold text-foreground hover:bg-secondary">
+        <button type="button" onClick={onRetry} className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-card px-3 font-semibold text-foreground hover:bg-secondary">
           <RotateCcw className="size-3.5" aria-hidden /> Try again
         </button>
       )}

@@ -17,7 +17,8 @@ export type Palette = {
   primary: string; // main buttons / selected items
   onPrimary: string; // text + icons that sit ON a primary button
   primaryEdge: string; // darker bottom edge of primary buttons
-  tan: string;
+  tan: string; // decorative fills and borders only (too light for text)
+  tanInk: string; // tan for words and icons: readable on cards and the page (WCAG AA)
   caramel: string;
   sage: string;
   terracotta: string;
@@ -49,10 +50,11 @@ export const lightColors: Palette = {
   onPrimary: '#FFFFFF',
   primaryEdge: '#2E221B',
   tan: '#B68B65',
+  tanInk: '#76522F',
   caramel: '#D4A77E',
   sage: '#8FA58A',
   terracotta: '#D99578',
-  muted: '#7A6252',
+  muted: '#6A5243',
   line: '#E2D2BD',
   sageSoft: '#E3EADF',
   sageDark: '#4F6A4A',
@@ -80,6 +82,7 @@ export const darkColors: Palette = {
   onPrimary: '#2A1F17',
   primaryEdge: '#9C7650',
   tan: '#A68568',
+  tanInk: '#C29D7B',
   caramel: '#D4A77E',
   sage: '#8FA58A',
   terracotta: '#E0A088',

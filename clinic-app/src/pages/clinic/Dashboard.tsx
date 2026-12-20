@@ -70,9 +70,9 @@ export default function Dashboard() {
     <section className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
       {/* Greeting */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]">
-        <div className="relative overflow-hidden rounded-3xl border bg-gradient-to-br from-[#fffdf8] via-[#f7f4ea] to-[#e8f0e3] p-6 shadow-card sm:p-8">
+        <div className="relative overflow-hidden rounded-3xl border bg-gradient-to-br from-ivory via-[#f7f4ea] to-accent p-6 shadow-card sm:p-8">
           <div className="relative z-10 max-w-xl pr-20 sm:pr-44">
-            <h1 className="font-display text-[clamp(28px,4vw,44px)] leading-[1.05] font-black text-[#1b3b2b]">
+            <h1 className="font-display text-[clamp(28px,4vw,44px)] leading-[1.05] font-black text-forest">
               {greeting}
               {doctor ? (
                 <>
@@ -137,26 +137,27 @@ export default function Dashboard() {
               Confirmed bookings and walk-in tokens appear here.
             </EmptyState>
           ) : (
-            <ul className="divide-y">
+            <ul className="@container divide-y">
               {appointments.slice(0, 5).map(({ visit, pet }) => {
                 const s = STATUS[visit.status];
                 return (
                   <li key={visit.id} className="flex items-center gap-3 py-3">
                     <PetAvatar pet={pet} className="size-11" />
-                    <Link to={`/clinic/patients/${pet.id}`} className="min-w-0 flex-1 rounded-lg hover:underline">
+                    <Link to={`/clinic/patients/${pet.id}`} className="min-w-20 flex-1 rounded-lg hover:underline">
                       <span className="block truncate font-semibold">
                         {visit.token ? <span className="mr-1.5 text-primary">#{visit.token}</span> : null}
                         {pet.name}
                       </span>
                       <span className="block truncate text-xs text-muted-foreground">{petLine(pet, today)}</span>
                     </Link>
-                    <span className="hidden text-right text-xs text-muted-foreground sm:block">
+                    {/* Time and reason only when the card is wide enough: in a narrow column they squeezed the pet's name to "…". */}
+                    <span className="hidden min-w-0 text-right text-xs text-muted-foreground @md:block">
                       {visit.confirmedFor ? formatTime(visit.confirmedFor) : "Walk-in"}
                       {visit.reason && <span className="block max-w-32 truncate">{visit.reason}</span>}
                     </span>
                     {s && <Pill tone={s.tone}>{s.text}</Pill>}
                     {pet.ownerPhone ? (
-                      <a href={`tel:${pet.ownerPhone}`} aria-label={`Call ${pet.ownerName ?? "the owner"} about ${pet.name}`} className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#1b3b2b] text-white hover:brightness-110">
+                      <a href={`tel:${pet.ownerPhone}`} aria-label={`Call ${pet.ownerName ?? "the owner"} about ${pet.name}`} className="grid size-10 shrink-0 place-items-center rounded-xl bg-forest text-white transition hover:brightness-110">
                         <Phone className="size-4" aria-hidden />
                       </a>
                     ) : null}
@@ -208,14 +209,14 @@ export default function Dashboard() {
 function CardTitle({ icon: Icon, title, to, linkText, extra }: { icon: LucideIcon; title: string; to?: string; linkText?: string; extra?: React.ReactNode }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-2">
-      <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[#1b3b2b]">
-        <span className="grid size-8 place-items-center rounded-xl bg-accent text-primary">
+      <h2 className="flex min-w-0 items-center gap-2 font-display text-lg font-extrabold text-forest">
+        <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-accent text-primary">
           <Icon className="size-4" aria-hidden />
         </span>
         {title}
       </h2>
       {to && (
-        <Link to={to} className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">
+        <Link to={to} className="inline-flex min-h-10 shrink-0 items-center gap-1 text-sm font-semibold whitespace-nowrap text-primary hover:underline">
           {linkText} <ArrowRight className="size-4" aria-hidden />
         </Link>
       )}
@@ -232,7 +233,7 @@ function StatCard({ to, icon: Icon, label, value, note, noteTone }: { to: string
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-semibold text-muted-foreground">{label}</span>
-        <span className="block font-display text-3xl leading-tight font-black text-[#1b3b2b]">{value ?? <Skeleton className="mt-1 h-7 w-10" />}</span>
+        <span className="block font-display text-3xl leading-tight font-black text-forest">{value ?? <Skeleton className="mt-1 h-7 w-10" />}</span>
         <span className={cn("block truncate text-xs font-semibold", noteTone)}>{note}</span>
       </span>
       <ArrowRight className="size-5 text-muted-foreground transition group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden />
@@ -246,14 +247,14 @@ function AlertsCard({ alerts }: { alerts: ReturnType<typeof useClinicAlerts> }) 
   return (
     <Card className="p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[#1b3b2b]">
+        <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-forest">
           <span className="grid size-8 place-items-center rounded-xl bg-accent text-primary">
             <AlertCircle className="size-4" aria-hidden />
           </span>
           Clinic alerts
         </h2>
         {alerts.alerts.length > 3 && (
-          <button type="button" onClick={() => setAll((v) => !v)} aria-expanded={all} className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">
+          <button type="button" onClick={() => setAll((v) => !v)} aria-expanded={all} className="inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1 text-sm font-semibold whitespace-nowrap text-primary hover:underline">
             {all ? "Show fewer" : `View all ${alerts.alerts.length}`} <ArrowRight className={cn("size-4 transition", all && "-rotate-90")} aria-hidden />
           </button>
         )}
@@ -274,7 +275,7 @@ function AlertsCard({ alerts }: { alerts: ReturnType<typeof useClinicAlerts> }) 
                 <span
                   className={cn(
                     "mt-0.5 grid size-6 shrink-0 place-items-center rounded-full text-white",
-                    a.tone === "rose" ? "bg-[#c2412c]" : a.tone === "amber" ? "bg-[#d48a1c]" : a.tone === "sky" ? "bg-[#2f6f93]" : "bg-[#2c6e49]",
+                    a.tone === "rose" ? "bg-alert" : a.tone === "amber" ? "bg-[#d48a1c]" : a.tone === "sky" ? "bg-info" : "bg-primary",
                   )}
                   aria-hidden
                 >
@@ -327,14 +328,14 @@ function RecordCard() {
 
 function QuickAction({ to, icon: Icon, label }: { to: string; icon: LucideIcon; label: string }) {
   return (
-    <Link to={to} className="lift flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl border bg-[#fbfaf5] p-3 text-center text-sm font-semibold text-[#1b3b2b]">
+    <Link to={to} className="lift flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl border bg-surface p-3 text-center text-sm font-semibold text-forest">
       <Icon className="size-6 text-primary" aria-hidden />
       {label}
     </Link>
   );
 }
 
-function Tally({ icon: Icon, value, label, tone = "text-[#1b3b2b]" }: { icon: LucideIcon; value: number; label: string; tone?: string }) {
+function Tally({ icon: Icon, value, label, tone = "text-forest" }: { icon: LucideIcon; value: number; label: string; tone?: string }) {
   return (
     <div className="flex flex-col items-center justify-center gap-1 rounded-2xl bg-[#f3f7ef] px-2 py-3 text-center">
       <Icon className="size-5 text-primary" aria-hidden />
@@ -407,8 +408,8 @@ function TodayCard({ activity }: { activity?: ClinicActivity }) {
   const total = seen + (activity?.waitingToday ?? 0);
   const pct = total ? Math.round((seen / total) * 100) : 0;
   return (
-    <div className="relative overflow-hidden rounded-2xl border bg-gradient-to-br from-[#fffdf8] to-[#e8f0e3] p-5 shadow-card">
-      <h2 className="font-display text-2xl leading-tight font-black text-[#1b3b2b]">
+    <div className="relative overflow-hidden rounded-2xl border bg-gradient-to-br from-ivory to-accent p-5 shadow-card">
+      <h2 className="font-display text-2xl leading-tight font-black text-forest">
         Healthy pets,
         <br />
         happy lives <span aria-hidden>💚</span>
@@ -421,7 +422,7 @@ function TodayCard({ activity }: { activity?: ClinicActivity }) {
           <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
         </div>
       )}
-      <Link to="/clinic/queue" className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#1b3b2b] px-4 text-sm font-semibold text-white hover:brightness-110">
+      <Link to="/clinic/queue" className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-xl bg-forest px-4 text-sm font-semibold text-white hover:brightness-110">
         Open today's queue <ArrowRight className="size-4" aria-hidden />
       </Link>
       <BrandMascot className="pointer-events-none absolute -right-3 -bottom-4 w-24 sm:w-36" />

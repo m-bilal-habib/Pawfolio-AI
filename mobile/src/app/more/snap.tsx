@@ -78,7 +78,7 @@ export default function SnapScreen() {
           ))}
           {photos.length < 6 && (
             <Pressable onPress={() => add('camera')} style={styles.addTile} accessibilityRole="button" accessibilityLabel="Take a photo">
-              <Ionicons name="camera" size={26} color={colors.tan} />
+              <Ionicons name="camera" size={26} color={colors.tanInk} />
               <Text style={styles.addText}>{photos.length ? 'Add page' : 'Take photo'}</Text>
             </Pressable>
           )}
@@ -203,7 +203,7 @@ const makeStyles = (colors: Palette) =>
     thumb: { width: 78, height: 98, borderRadius: 12, backgroundColor: colors.bgSoft },
     thumbX: { position: 'absolute', top: -6, right: -6, width: 22, height: 22, borderRadius: 11, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
     addTile: { width: 78, height: 98, borderRadius: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.tan, backgroundColor: colors.bgSoft, alignItems: 'center', justifyContent: 'center', gap: 4 },
-    addText: { fontSize: 11.5, fontWeight: '800', color: colors.tan, textAlign: 'center' },
+    addText: { fontSize: 11.5, fontWeight: '800', color: colors.tanInk, textAlign: 'center' },
     listThumb: { width: 46, height: 58, borderRadius: 10 },
     search: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: colors.line, paddingHorizontal: 14 },
     searchInput: { flex: 1, fontSize: 15.5, fontWeight: '600', color: colors.text, paddingVertical: 12 },

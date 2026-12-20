@@ -147,7 +147,7 @@ export default function VisitSummaryScreen() {
         <Text style={styles.sectionBold}>What to do at home</Text>
         {s.homeCare.map((h) => (
           <View key={h.id} style={styles.bulletRow}>
-            <Ionicons name="home-outline" size={18} color={colors.tan} style={{ marginTop: 2 }} />
+            <Ionicons name="home-outline" size={18} color={colors.tanInk} style={{ marginTop: 2 }} />
             <View style={styles.flex}>
               <Text style={styles.body}>{h.text}</Text>
               {h.task && <Text style={styles.small}>⏰ Suggested: {h.task.title} · {h.task.time}</Text>}
@@ -213,7 +213,7 @@ export default function VisitSummaryScreen() {
             <Text style={styles.reason}>View original document</Text>
             <Text style={styles.small}>{original.title}</Text>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.tan} />
+          <Ionicons name="chevron-forward" size={18} color={colors.tanInk} />
         </Card>
       )}
 

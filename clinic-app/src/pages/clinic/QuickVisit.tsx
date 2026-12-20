@@ -99,8 +99,8 @@ function FindPatient({ onPick }: { onPick: (p: Pet) => void }) {
                   aria-pressed={species === s.value}
                   onClick={() => setSpecies(s.value)}
                   className={cn(
-                    "min-h-9 rounded-full border px-4 text-sm font-semibold transition",
-                    species === s.value ? "border-primary bg-primary text-white" : "bg-card text-[#1b3b2b] hover:bg-secondary",
+                    "min-h-10 cursor-pointer rounded-full border px-4 text-sm font-semibold whitespace-nowrap transition",
+                    species === s.value ? "border-primary bg-primary text-white" : "bg-card text-forest hover:bg-secondary",
                   )}
                 >
                   {s.label}
@@ -132,7 +132,7 @@ function FindPatient({ onPick }: { onPick: (p: Pet) => void }) {
 
           {adding && (
             <Card className="p-5">
-              <h2 className="mb-3 font-display text-lg font-extrabold text-[#1b3b2b]">Register new patient</h2>
+              <h2 className="mb-3 font-display text-lg font-extrabold text-forest">Register new patient</h2>
               <PatientForm
                 defaults={/\d{4,}/.test(dq) ? { ownerPhone: dq } : { name: dq }}
                 onCreated={onPick}
@@ -142,7 +142,7 @@ function FindPatient({ onPick }: { onPick: (p: Pet) => void }) {
           )}
 
           <div className="space-y-2">
-            <h2 className="font-display text-lg font-extrabold text-[#1b3b2b]">Recent quick visits</h2>
+            <h2 className="font-display text-lg font-extrabold text-forest">Recent quick visits</h2>
             {recent.isLoading ? (
               <SkeletonList rows={3} label="Loading recent patients" />
             ) : recent.isError ? (
@@ -162,27 +162,27 @@ function FindPatient({ onPick }: { onPick: (p: Pet) => void }) {
         </div>
 
         <Card className="h-fit space-y-3 p-5">
-          <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[#1b3b2b]">
+          <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-forest">
             <span className="grid size-8 place-items-center rounded-xl bg-accent text-primary">
               <Zap className="size-4" aria-hidden />
             </span>
             Quick actions
           </h2>
-          <button type="button" onClick={() => setAdding(true)} className="lift flex w-full items-center gap-3 rounded-2xl border bg-[#fbfaf5] p-3 text-left">
+          <button type="button" onClick={() => setAdding(true)} className="lift flex w-full items-center gap-3 rounded-2xl border bg-surface p-3 text-left">
             <span className="grid size-10 place-items-center rounded-xl bg-accent text-primary"><UserPlus className="size-5" aria-hidden /></span>
             <span>
               <span className="block font-semibold">Register new patient</span>
               <span className="block text-xs text-muted-foreground">Owner phone and pet name are enough</span>
             </span>
           </button>
-          <Link to="/clinic/scribe" className="lift flex items-center gap-3 rounded-2xl border bg-[#fbfaf5] p-3">
+          <Link to="/clinic/scribe" className="lift flex items-center gap-3 rounded-2xl border bg-surface p-3">
             <span className="grid size-10 place-items-center rounded-xl bg-accent text-primary"><Mic className="size-5" aria-hidden /></span>
             <span>
               <span className="block font-semibold">Walk-in consultation</span>
               <span className="block text-xs text-muted-foreground">Record now; the patient is detected from the talk</span>
             </span>
           </Link>
-          <Link to="/clinic/patients?link=1" className="lift flex items-center gap-3 rounded-2xl border bg-[#fbfaf5] p-3">
+          <Link to="/clinic/patients?link=1" className="lift flex items-center gap-3 rounded-2xl border bg-surface p-3">
             <span className="grid size-10 place-items-center rounded-xl bg-accent text-primary"><Link2 className="size-5" aria-hidden /></span>
             <span>
               <span className="block font-semibold">Add from link</span>
@@ -208,7 +208,7 @@ function PatientRow({ pet: p, onPick, revisit = false }: { pet: Pet; onPick: (p:
         </div>
       </div>
       {p.ownerLinked ? <Pill tone="sage" className="hidden sm:inline-flex">On Pawfolio</Pill> : <Pill className="hidden sm:inline-flex">WhatsApp only</Pill>}
-      <Button variant={revisit ? "soft" : "primary"} className="min-h-9 shrink-0" onClick={() => onPick(p)} aria-label={`${revisit ? "Quick re-visit" : "Start visit"} for ${p.name}`}>
+      <Button variant={revisit ? "soft" : "primary"} className="shrink-0" onClick={() => onPick(p)} aria-label={`${revisit ? "Quick re-visit" : "Start visit"} for ${p.name}`}>
         {revisit ? "Quick re-visit" : "Start visit"}
       </Button>
     </li>
@@ -309,7 +309,7 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
         <div className="flex min-w-0 items-center gap-3">
           <PetAvatar pet={pet} className="size-14 text-3xl" />
           <div className="min-w-0">
-          <h1 className="font-display text-2xl font-black text-[#1b3b2b]">
+          <h1 className="font-display text-2xl font-black text-forest">
             {pet.name} <span className="font-sans text-sm font-normal text-muted-foreground">{[pet.ownerName, pet.ownerPhone].filter(Boolean).join(" · ")}</span>
           </h1>
           <p className="text-sm text-muted-foreground">{petIdentityLine(pet)}</p>
@@ -381,7 +381,7 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
                     onRemove={() => patch({ medicines: draft.medicines.filter((_, j) => j !== i) })}
                   />
                 ))}
-                <Button variant="soft" className="min-h-9" onClick={() => patch({ medicines: [...draft.medicines, { name: "" }] })}>
+                <Button variant="soft" onClick={() => patch({ medicines: [...draft.medicines, { name: "" }] })}>
                   <Plus className="size-4" /> Medicine
                 </Button>
               </div>
@@ -395,7 +395,7 @@ function Workspace({ pet, visitId, onSaved, onChange }: { pet: Pet; visitId?: st
                     <button aria-label="Remove vaccine" onClick={() => patch({ vaccines: draft.vaccines.filter((_, j) => j !== i) })} className="p-2"><Trash2 className="size-4" /></button>
                   </div>
                 ))}
-                <Button variant="soft" className="min-h-9" onClick={() => patch({ vaccines: [...draft.vaccines, { name: "" }] })}>
+                <Button variant="soft" onClick={() => patch({ vaccines: [...draft.vaccines, { name: "" }] })}>
                   <Plus className="size-4" /> Vaccine
                 </Button>
               </div>
@@ -464,7 +464,7 @@ function Sent({ pet, visit, onAgain }: { pet: Pet; visit: Visit; onAgain: () => 
     <section className="mx-auto max-w-xl space-y-4 p-4 sm:p-6">
       <Card className="space-y-3 p-6 text-center">
         <div className="mx-auto grid size-14 place-items-center rounded-full bg-pill-sage text-primary"><Check className="size-7" aria-hidden /></div>
-        <h1 className="font-display text-2xl font-black text-[#1b3b2b]">Saved</h1>
+        <h1 className="font-display text-2xl font-black text-forest">Saved</h1>
         <p className="text-sm text-muted-foreground">
           {pet.ownerLinked ? `Sent to ${pet.ownerName ?? "the owner"} in the Pawfolio app.` : "Send the summary to the owner on WhatsApp."}
         </p>

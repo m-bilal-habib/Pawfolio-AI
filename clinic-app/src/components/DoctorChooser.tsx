@@ -60,7 +60,7 @@ export function DoctorChooser() {
         <div className="flex items-start gap-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-accent text-primary"><Stethoscope className="size-5" aria-hidden /></span>
           <div className="min-w-0 flex-1">
-            <h2 id="doctor-chooser-title" className="font-display text-xl font-extrabold text-[#1b3b2b]">Select Doctor Profile</h2>
+            <h2 id="doctor-chooser-title" className="font-display text-xl font-extrabold text-forest">Select Doctor Profile</h2>
             <p className="text-sm text-muted-foreground">Who's examining at {clinicName}? New visits and Scribe recordings are saved under this doctor.</p>
           </div>
           {canClose && (
@@ -137,7 +137,7 @@ export function DoctorChooser() {
         )}
 
         {d.needsChoice && (
-          <button type="button" onClick={d.skip} className="w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline">
+          <button type="button" onClick={d.skip} className="min-h-10 w-full cursor-pointer rounded-xl text-center text-xs text-muted-foreground underline-offset-2 hover:bg-secondary hover:underline">
             Continue without a doctor profile (front desk)
           </button>
         )}

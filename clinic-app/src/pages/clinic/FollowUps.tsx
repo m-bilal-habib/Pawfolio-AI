@@ -13,7 +13,7 @@ function DueLabel({ day }: { day: string }) {
 function Section({ icon: Icon, title, count, children }: { icon: LucideIcon; title: string; count?: number; children: React.ReactNode }) {
   return (
     <Card className="space-y-3 p-5">
-      <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[#1b3b2b]">
+      <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-forest">
         <span className="grid size-8 place-items-center rounded-xl bg-accent text-primary">
           <Icon className="size-4" aria-hidden />
         </span>
@@ -90,7 +90,7 @@ export default function FollowUps() {
                         <span className="text-muted-foreground">{a.given} of {a.expected}</span>
                       </div>
                       <div className="h-2.5 overflow-hidden rounded-full bg-secondary" role="progressbar" aria-label={`${a.petName}: doses given`} aria-valuemin={0} aria-valuemax={a.expected} aria-valuenow={a.given}>
-                        <div className={pct < 60 ? "h-full rounded-full bg-[#e3a54a]" : "h-full rounded-full bg-primary"} style={{ width: `${Math.min(100, pct)}%` }} />
+                        <div className={pct < 60 ? "h-full rounded-full bg-warn" : "h-full rounded-full bg-primary"} style={{ width: `${Math.min(100, pct)}%` }} />
                       </div>
                     </li>
                   );

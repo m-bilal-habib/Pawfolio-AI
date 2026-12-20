@@ -5,6 +5,7 @@ import { Text } from '../../components/BrandText';
 import { Avatar, Card, ListRow, Pill, RoundButton, Screen, ScreenHeader, SectionTitle } from '../../components/ui';
 import { useProfile } from '../../profile';
 import { BADGES, CLINIC, useData } from '../../store';
+import { appVersion } from '../../appInfo';
 import { Palette, useStyles, useTheme } from '../../theme';
 
 type Item = { emoji: string; title: string; subtitle: string; href: string; tint?: string; badge?: string };
@@ -59,7 +60,7 @@ export default function MoreScreen() {
             {pets.map((p) => <Avatar key={p.id} pet={p} size={30} />)}
           </View>
         </View>
-        <Ionicons name="chevron-forward" size={20} color={colors.tan} />
+        <Ionicons name="chevron-forward" size={20} color={colors.tanInk} />
       </Card>
 
       {groups.map((g, gi) => (
@@ -82,11 +83,11 @@ export default function MoreScreen() {
         </View>
       ))}
 
-      <Card onPress={() => router.push('/profile')} style={{ paddingVertical: 4 }}>
+      <Card style={{ paddingVertical: 4 }}>
         <ListRow icon="settings-outline" title="Settings" subtitle="Profile, theme, notifications, privacy and help" onPress={() => router.push('/profile')} last />
       </Card>
-      <Pressable onPress={() => router.push('/profile')} accessibilityRole="button" style={{ alignItems: 'center' }}>
-        <Text style={styles.footer}>Pawfolio AI · demo version</Text>
+      <Pressable onPress={() => router.push('/profile')} accessibilityRole="button" style={{ alignItems: 'center', justifyContent: 'center', minHeight: 44 }}>
+        <Text style={styles.footer}>Pawfolio AI · version {appVersion}</Text>
       </Pressable>
     </Screen>
   );

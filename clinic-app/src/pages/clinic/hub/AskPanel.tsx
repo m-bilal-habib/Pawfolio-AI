@@ -25,7 +25,7 @@ export function AskPanel({ pet, onCite }: { pet: Pet; onCite: (entryId: string) 
       {!ask.data && !ask.isPending && (
         <div className="flex flex-wrap gap-2">
           {chips.map((c) => (
-            <button key={c} type="button" onClick={() => { setQ(c); run(c); }} className="rounded-full border bg-card px-3 py-1.5 text-xs transition hover:bg-secondary">{c}</button>
+            <button key={c} type="button" onClick={() => { setQ(c); run(c); }} className="min-h-9 cursor-pointer rounded-full border bg-card px-3 py-1.5 text-xs transition hover:bg-secondary">{c}</button>
           ))}
         </div>
       )}
@@ -43,7 +43,7 @@ function Answer({ a, onCite }: { a: CitedAnswer; onCite: (id: string) => void })
         <ol className="space-y-1">
           {a.citations.map((c, i) => (
             <li key={c.entryId}>
-              <button type="button" onClick={() => onCite(c.entryId)} className="text-left text-xs text-muted-foreground underline">[{i + 1}] {c.label}</button>
+              <button type="button" onClick={() => onCite(c.entryId)} className="tap cursor-pointer text-left text-xs text-muted-foreground underline">[{i + 1}] {c.label}</button>
             </li>
           ))}
         </ol>

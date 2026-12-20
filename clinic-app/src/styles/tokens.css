@@ -48,6 +48,13 @@
   --pill-sky: #e0edf6;
   --pill-sky-ink: #1f5677;
 
+  /* Named surfaces and inks shared by every screen (no hex values in components). */
+  --forest: #49372d;
+  --ivory: #fff9f2;
+  --surface: #fbf6ee;
+  --mint: #f3e8da;
+  --alert: #b5523b;
+
   --radius: 0.75rem;
 }
 
@@ -96,6 +103,14 @@
   --pill-sky: #e0edf6;
   --pill-sky-ink: #1f5677;
 
+  /* Named surfaces and inks shared by every screen (no hex values in components): forest = headings and dark
+     actions, ivory = raised hero cards, surface = soft tiles and row hover, mint = soft green wash, alert = badge dots. */
+  --forest: #1b3b2b;
+  --ivory: #fffdf8;
+  --surface: #fbfaf5;
+  --mint: #eef4ea;
+  --alert: #c2412c;
+
   --radius: 1rem;
 }
 
@@ -140,6 +155,11 @@
   --color-pill-rose-ink: var(--pill-rose-ink);
   --color-pill-sky: var(--pill-sky);
   --color-pill-sky-ink: var(--pill-sky-ink);
+  --color-forest: var(--forest);
+  --color-ivory: var(--ivory);
+  --color-surface: var(--surface);
+  --color-mint: var(--mint);
+  --color-alert: var(--alert);
 
   --radius-sm: calc(var(--radius) - 6px);
   --radius-md: calc(var(--radius) - 4px);

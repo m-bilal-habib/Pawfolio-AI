@@ -373,7 +373,7 @@ export function ListRow({
         <Text style={[styles.rowTitle, danger && { color: colors.terracottaDark }]}>{title}</Text>
         {!!subtitle && <Text style={styles.rowSub}>{subtitle}</Text>}
       </View>
-      {right ?? (onPress ? <Ionicons name="chevron-forward" size={18} color={colors.tan} /> : null)}
+      {right ?? (onPress ? <Ionicons name="chevron-forward" size={18} color={colors.tanInk} /> : null)}
     </View>
   );
   return onPress ? (
@@ -605,7 +605,7 @@ const makeStyles = (colors: Palette) =>
 
     sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
     sectionTitle: { fontSize: 18, fontWeight: '800', color: colors.text },
-    sectionAction: { fontSize: 14, fontWeight: '800', color: colors.tan },
+    sectionAction: { fontSize: 14, fontWeight: '800', color: colors.tanInk },
 
     pill: {
       flexDirection: 'row',

@@ -305,7 +305,7 @@ export function AssistantView({ onClose }: { onClose: () => void }) {
                         <Text style={styles.promptEmoji}>{item.emoji}</Text>
                       </View>
                       <Text style={styles.promptText}>{item.text}</Text>
-                      <Ionicons name="arrow-forward" size={16} color={colors.tan} />
+                      <Ionicons name="arrow-forward" size={16} color={colors.tanInk} />
                     </Pressable>
                   </FadeIn>
                 ))}
@@ -334,16 +334,16 @@ export function AssistantView({ onClose }: { onClose: () => void }) {
                             <Text style={styles.msgTime}>Source{m.cites.length > 1 ? 's' : ''}</Text>
                             {m.cites.map((c) => (
                               <Pressable key={c.label} onPress={() => router.push(c.href as never)} style={styles.citeChip} accessibilityRole="link">
-                                <Ionicons name="document-text-outline" size={14} color={colors.tan} />
+                                <Ionicons name="document-text-outline" size={14} color={colors.tanInk} />
                                 <Text style={styles.citeText} numberOfLines={1}>{c.label}</Text>
-                                <Ionicons name="chevron-forward" size={12} color={colors.tan} />
+                                <Ionicons name="chevron-forward" size={12} color={colors.tanInk} />
                               </Pressable>
                             ))}
                           </View>
                         )}
                         {!isUser && m.found === false && (
                           <Pressable onPress={() => router.push('/more/chat')} style={styles.citeChip} accessibilityRole="link">
-                            <Ionicons name="chatbubble-ellipses-outline" size={14} color={colors.tan} />
+                            <Ionicons name="chatbubble-ellipses-outline" size={14} color={colors.tanInk} />
                             <Text style={styles.citeText}>Ask the clinic in chat</Text>
                           </Pressable>
                         )}
@@ -475,7 +475,7 @@ export function AssistantView({ onClose }: { onClose: () => void }) {
                 <Ionicons name="document-text-outline" size={18} color={colors.text} />
               </View>
               <Text style={[styles.menuRowText, { flex: 1 }]}>Analyze a document</Text>
-              <Ionicons name="chevron-forward" size={16} color={colors.tan} />
+              <Ionicons name="chevron-forward" size={16} color={colors.tanInk} />
             </Pressable>
 
             {messages.length > 0 && (
@@ -525,7 +525,7 @@ export function AssistantView({ onClose }: { onClose: () => void }) {
                       {item.petName} · {item.when}
                     </Text>
                   </View>
-                  <Ionicons name="chevron-forward" size={16} color={colors.tan} />
+                  <Ionicons name="chevron-forward" size={16} color={colors.tanInk} />
                 </Pressable>
               ))}
             </View>

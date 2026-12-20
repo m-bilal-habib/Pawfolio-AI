@@ -95,7 +95,7 @@ export default function Scribe() {
                   onClick={() => void rec.start()}
                   disabled={busy || rec.state === "starting"}
                   aria-label="Start recording"
-                  className="mic-halo grid size-32 cursor-pointer place-items-center rounded-full bg-gradient-to-b from-[#3b7a57] to-[#2c6e49] text-white shadow-lift transition duration-150 hover:-translate-y-0.5 hover:brightness-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transform-none"
+                  className="mic-halo grid size-32 cursor-pointer place-items-center rounded-full bg-gradient-to-b from-[#3b7a57] to-primary text-white shadow-lift transition duration-150 hover:-translate-y-0.5 hover:brightness-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transform-none"
                 >
                   <Mic className="relative size-12" aria-hidden />
                 </button>
@@ -103,7 +103,7 @@ export default function Scribe() {
                   {[12, 22, 34, 18, 26, 14].map((h, i) => <i key={i} style={{ height: h }} />)}
                 </span>
               </div>
-              <p className="font-display text-xl font-extrabold text-[#1b3b2b]">
+              <p className="font-display text-xl font-extrabold text-forest">
                 {busy ? "Uploading the recording…" : rec.state === "starting" ? "Starting the microphone…" : "Start recording"}
               </p>
               <Button variant="soft" disabled={busy} onClick={() => fileRef.current?.click()}>
@@ -116,9 +116,9 @@ export default function Scribe() {
           {recording && (
             <div className="space-y-5 py-4">
               <div className="text-center">
-                <div className="font-display text-5xl font-black text-[#1b3b2b] tabular-nums">{mmss(rec.seconds)}</div>
+                <div className="font-display text-5xl font-black text-forest tabular-nums">{mmss(rec.seconds)}</div>
                 <div className="mt-1 inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-                  <span className={cn("size-2.5 rounded-full", rec.state === "paused" ? "bg-[#e3a54a]" : "animate-pulse bg-[#c2412c]")} aria-hidden />
+                  <span className={cn("size-2.5 rounded-full", rec.state === "paused" ? "bg-warn" : "animate-pulse bg-alert")} aria-hidden />
                   {rec.state === "paused" ? "Paused" : "Recording"}
                 </div>
               </div>
@@ -145,8 +145,8 @@ export default function Scribe() {
           )}
         </Card>
 
-        <Card className="space-y-4 bg-gradient-to-br from-[#fffdf8] to-[#eef4ea] p-6">
-          <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[#1b3b2b]">
+        <Card className="space-y-4 bg-gradient-to-br from-ivory to-mint p-6">
+          <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-forest">
             <span className="grid size-8 place-items-center rounded-xl bg-accent text-primary">
               <ShieldCheck className="size-4" aria-hidden />
             </span>
@@ -166,7 +166,7 @@ export default function Scribe() {
       <AwaitingVet />
 
       <div className="space-y-3">
-        <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[#1b3b2b]">
+        <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-forest">
           <span className="grid size-8 place-items-center rounded-xl bg-accent text-primary">
             <AudioLines className="size-4" aria-hidden />
           </span>
@@ -238,14 +238,14 @@ function RecordingRow({ session: s }: { session: ScribeSession }) {
         <Link
           to={`/clinic/scribe/${s.id}`}
           className={cn(
-            "inline-flex min-h-9 items-center rounded-xl px-4 text-sm font-semibold transition",
+            "inline-flex min-h-10 items-center rounded-xl px-4 text-sm font-semibold whitespace-nowrap transition",
             s.status === "ready" ? "bg-primary text-primary-foreground hover:brightness-110" : "border bg-card hover:bg-secondary",
           )}
         >
           {action}
         </Link>
         {s.audioPath && (
-          <Button variant="ghost" className="min-h-9" aria-expanded={listening} onClick={() => setListening((v) => !v)}>
+          <Button variant="ghost" aria-expanded={listening} onClick={() => setListening((v) => !v)}>
             <Headphones className="size-4" /> {listening ? "Hide player" : "Listen"}
           </Button>
         )}

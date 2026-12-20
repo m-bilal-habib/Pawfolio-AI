@@ -260,7 +260,7 @@ export default function Login() {
                 <img src={photo("cat.jpg")} alt="" className="-ml-3 mt-3 size-14 rotate-6 rounded-full object-cover shadow-[0_0_0_4px_#faf7f0]" />
               </div>
               <p className="inline-flex items-center gap-1.5 rounded-full bg-pill-sage px-3 py-1 text-sm font-bold text-pill-sage-ink">Clinic portal</p>
-              <h1 className="mt-3 font-display text-[clamp(34px,4.2vw,48px)] leading-[1.06] font-black tracking-[-.015em] text-balance text-[#1b3b2b]">
+              <h1 className="mt-3 font-display text-[clamp(34px,4.2vw,48px)] leading-[1.06] font-black tracking-[-.015em] text-balance text-forest">
                 {tab === "signup" ? "Create your clinic account." : "Welcome back to your clinic."}
               </h1>
               <p className="mt-3 text-[15.5px] leading-relaxed text-muted-foreground">
@@ -269,7 +269,7 @@ export default function Login() {
                   : "Log in with your clinic email and password."}
               </p>
 
-              <div className="mt-7 rounded-[26px] border border-[#1b3b2b]/[.07] bg-card p-6 shadow-[inset_0_1px_0_#fff,0_30px_60px_-40px_rgba(73,55,45,.45)] sm:p-7">
+              <div className="mt-7 rounded-[26px] border border-forest/[.07] bg-card p-6 shadow-[inset_0_1px_0_#fff,0_30px_60px_-40px_rgba(73,55,45,.45)] sm:p-7">
                 {supabaseMisconfigured() ? (
                   <p role="alert" className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
                     {CONFIG_HELP}
@@ -290,7 +290,7 @@ export default function Login() {
                       <span className="mx-auto grid size-14 place-items-center rounded-full bg-sage-deep text-white">
                         <Mail className="size-6" aria-hidden />
                       </span>
-                      <h2 className="font-display text-2xl font-black text-[#1b3b2b]">Check your email</h2>
+                      <h2 className="font-display text-2xl font-black text-forest">Check your email</h2>
                       <p className="text-sm leading-relaxed text-muted-foreground">
                         {codeTyped ? "Enter the 6-digit code from the email we sent to" : "We sent a 6-digit verification code to"}{" "}
                         <b className="font-semibold break-all text-foreground">{sentTo}</b>.{" "}
@@ -521,7 +521,7 @@ export default function Login() {
                   { Icon: Mic, text: "English & اردو" },
                   { Icon: Users, text: "Every doctor, one history" },
                 ].map(({ Icon, text }) => (
-                  <li key={text} className="inline-flex items-center gap-1.5 rounded-full border border-[#1b3b2b]/10 bg-card px-3 py-1.5 text-[13px] font-semibold">
+                  <li key={text} className="inline-flex items-center gap-1.5 rounded-full border border-forest/10 bg-card px-3 py-1.5 text-[13px] font-semibold">
                     <Icon className="size-4 text-sage-deep" aria-hidden />
                     {text}
                   </li>
@@ -542,12 +542,12 @@ export default function Login() {
           </p>
         </section>
 
-        <aside aria-hidden="true" className="relative hidden overflow-hidden rounded-[36px] bg-[#1b3b2b] lg:block">
+        <aside aria-hidden="true" className="relative hidden overflow-hidden rounded-[36px] bg-forest lg:block">
           <img src={photo("vet.jpg")} alt="" className="absolute inset-0 size-full object-cover object-[55%_35%]" />
-          <span className="absolute inset-0 bg-gradient-to-t from-[#1b3b2b]/70 via-transparent to-[#1b3b2b]/25" />
-          <PawPrint className="absolute top-8 right-10 size-8 rotate-12 text-[#faf7f0]/90" />
+          <span className="absolute inset-0 bg-gradient-to-t from-forest/70 via-transparent to-forest/25" />
+          <PawPrint className="absolute top-8 right-10 size-8 rotate-12 text-background/90" />
 
-          <div className="login-bob absolute top-[9%] left-8 flex items-center gap-2.5 rounded-full bg-[#1b3b2b] py-2 pr-4 pl-2 text-[#f4f7f2] shadow-[0_18px_30px_-16px_rgba(13,31,22,.6)]">
+          <div className="login-bob absolute top-[9%] left-8 flex items-center gap-2.5 rounded-full bg-forest py-2 pr-4 pl-2 text-sidebar-foreground shadow-[0_18px_30px_-16px_rgba(13,31,22,.6)]">
             <span className="grid size-8 place-items-center rounded-full bg-[#1ca396] text-white">
               <Mic className="size-4" />
             </span>
@@ -559,24 +559,24 @@ export default function Login() {
             <span className="text-[13px] font-semibold">Recording · اردو</span>
           </div>
 
-          <div className="login-bob login-bob-slow absolute top-[38%] right-8 rounded-[18px] bg-[#fffdf8] px-4 py-3 shadow-[0_18px_30px_-16px_rgba(13,31,22,.45)]">
-            <p className="text-[11px] font-bold tracking-[.06em] text-[#56665b] uppercase">Visit notes · SOAP</p>
+          <div className="login-bob login-bob-slow absolute top-[38%] right-8 rounded-[18px] bg-ivory px-4 py-3 shadow-[0_18px_30px_-16px_rgba(13,31,22,.45)]">
+            <p className="text-[11px] font-bold tracking-[.06em] text-muted-foreground uppercase">Visit notes · SOAP</p>
             <p className="mt-2 flex items-center gap-2 text-[13px] font-semibold">
               <span className="rounded-full bg-pill-amber px-2.5 py-1.5 text-pill-amber-ink">AI draft</span>
-              <ArrowRight className="size-4 text-[#2c6e49]" />
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#2c6e49] px-2.5 py-1.5 text-white">
+              <ArrowRight className="size-4 text-primary" />
+              <span className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1.5 text-white">
                 <Check className="size-3.5 stroke-[3]" />
                 Vet confirmed
               </span>
             </p>
           </div>
 
-          <div className="absolute inset-x-8 bottom-8 rounded-[24px] bg-[#fffdf8] p-6 shadow-[0_30px_50px_-30px_rgba(13,31,22,.55)]">
-            <p className="text-sm font-bold tracking-wide text-[#2c6e49] uppercase">Our safety promise</p>
-            <p className="mt-1 font-display text-[30px] leading-[1.1] font-black tracking-[-.01em] text-[#1b3b2b]">
+          <div className="absolute inset-x-8 bottom-8 rounded-[24px] bg-ivory p-6 shadow-[0_30px_50px_-30px_rgba(13,31,22,.55)]">
+            <p className="text-sm font-bold tracking-wide text-primary uppercase">Our safety promise</p>
+            <p className="mt-1 font-display text-[30px] leading-[1.1] font-black tracking-[-.01em] text-forest">
               AI drafts. The veterinarian decides.
             </p>
-            <p className="mt-3 flex items-center gap-2.5 text-sm text-[#56665b]">
+            <p className="mt-3 flex items-center gap-2.5 text-sm text-muted-foreground">
               <BrandMascot className="size-10 flex-none" />
               Every note stays a draft until the doctor on duty confirms it.
             </p>

@@ -136,7 +136,7 @@ function AssignDoctor({ visitId, current, named }: { visitId: string; current?: 
 
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline">
+      <button type="button" onClick={() => setOpen(true)} className="tap inline-flex cursor-pointer items-center gap-1 text-xs text-primary underline-offset-2 hover:underline">
         <UserRoundPen className="size-3.5" aria-hidden /> {named ? "Change doctor" : "Assign doctor"}
       </button>
     );

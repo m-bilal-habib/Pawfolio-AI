@@ -31,7 +31,7 @@ export function BrandLockup({ className = "", tone = "ink", tagline = false }: {
     <span className={cn("inline-flex items-center gap-2.5", className)}>
       <BrandMascot className="size-11 flex-none drop-shadow-sm" />
       <span className="leading-none">
-        <span className={cn("font-display text-[22px] font-black tracking-[-.01em]", light ? "text-white" : "text-[#1b3b2b]")}>
+        <span className={cn("font-display text-[22px] font-black tracking-[-.01em]", light ? "text-white" : "text-forest")}>
           Pawfolio <span className={light ? "text-[#5fd3c6]" : "text-teal-deep"}>AI</span>
         </span>
         {tagline && <span className={cn("mt-1 block text-[11px] font-medium", light ? "text-white/75" : "text-muted-foreground")}>Vet Connect · Care More</span>}

@@ -7,7 +7,7 @@ import type { Pet } from "@/shared/schemas";
 export function OwnerContact({ pet, message }: { pet: Pet; message?: string }) {
   if (!pet.ownerPhone) return <span className="text-xs text-muted-foreground">No phone on file</span>;
   const intl = toInternational(pet.ownerPhone, env.defaultCountryCode);
-  const cls = "inline-flex min-h-9 items-center gap-1.5 rounded-lg border bg-secondary px-3 text-sm font-medium hover:bg-accent";
+  const cls = "inline-flex min-h-10 items-center gap-1.5 rounded-xl border bg-secondary px-3 text-sm font-medium hover:bg-accent";
   return (
     <div className="flex gap-2">
       <a href={`tel:+${intl}`} className={cls}>

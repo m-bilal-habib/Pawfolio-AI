@@ -29,7 +29,7 @@ export default function LibraryScreen() {
             <Text style={styles.title}>{a.title}</Text>
             <Text style={styles.sub}>{a.category} · {a.mins} min read</Text>
           </View>
-          <Ionicons name={isOpen ? 'chevron-up' : 'chevron-down'} size={20} color={colors.tan} />
+          <Ionicons name={isOpen ? 'chevron-up' : 'chevron-down'} size={20} color={colors.tanInk} />
         </View>
         {isOpen && (
           <View style={{ gap: 8 }}>

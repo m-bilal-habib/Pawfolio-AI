@@ -80,7 +80,7 @@ export function MissingNudges({ pet }: { pet: Pet }) {
         <span className="text-xs font-medium text-muted-foreground">Add:</span>
         {missing.map((m) => (
           <button key={m.key} type="button" onClick={() => { setOpen(open === m.key ? null : m.key); setText(""); setHint(undefined); }}
-            className={cn("inline-flex min-h-8 items-center gap-1 rounded-full border px-3 text-xs font-medium transition hover:bg-secondary", open === m.key && "border-primary bg-secondary")}>
+            className={cn("inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 text-xs font-medium transition hover:bg-secondary", open === m.key && "border-primary bg-secondary")}>
             <Plus className="size-3" aria-hidden /> {m.label}
           </button>
         ))}

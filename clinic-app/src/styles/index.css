@@ -82,6 +82,21 @@
     linear-gradient(180deg, var(--sidebar-2, #214232), var(--sidebar));
 }
 
+/* Small text buttons and links (Assign doctor, Type instead, source, Stop): an invisible hit area of at least
+   44 x 44 px centred on the control, so they are easy to tap without changing how they look. */
+.tap {
+  position: relative;
+}
+.tap::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}
+
 /* Cards that respond to the pointer. */
 .lift {
   transition: transform 160ms ease-out, box-shadow 160ms ease-out, border-color 160ms ease-out;

@@ -284,7 +284,7 @@ export default function ScribeReview() {
         summary={a.medications.map((m) => m.name).filter(Boolean).join(", ") || "None"}
         defaultOpen={open0?.meds}
         action={
-          <Button variant="soft" className="min-h-9" onClick={() => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, medications: [...d.extracted_actions.medications, { name: "", confidence: "medium" }] } }))}>
+          <Button variant="soft" onClick={() => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, medications: [...d.extracted_actions.medications, { name: "", confidence: "medium" }] } }))}>
             <Plus className="size-4" /> Add
           </Button>
         }
@@ -305,7 +305,7 @@ export default function ScribeReview() {
         {!a.follow_up ? (
           <div className="flex items-center justify-between">
             <p className="text-sm text-muted-foreground">No follow-up mentioned.</p>
-            <Button variant="soft" className="min-h-9" onClick={() => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, follow_up: { requested: true } } }))}>
+            <Button variant="soft" onClick={() => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, follow_up: { requested: true } } }))}>
               <Plus className="size-4" /> Add
             </Button>
           </div>
@@ -338,7 +338,7 @@ export default function ScribeReview() {
         summary={a.vaccinations.map((v) => v.vaccine_name).filter(Boolean).join(", ") || "None"}
         defaultOpen={open0?.vaccines}
         action={
-          <Button variant="soft" className="min-h-9" onClick={() => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, vaccinations: [...d.extracted_actions.vaccinations, { vaccine_name: "", status: "administered_today", confidence: "medium" }] } }))}>
+          <Button variant="soft" onClick={() => upd((d) => ({ ...d, extracted_actions: { ...d.extracted_actions, vaccinations: [...d.extracted_actions.vaccinations, { vaccine_name: "", status: "administered_today", confidence: "medium" }] } }))}>
             <Plus className="size-4" /> Add
           </Button>
         }

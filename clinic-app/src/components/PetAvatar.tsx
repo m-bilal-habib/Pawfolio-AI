@@ -2,11 +2,11 @@ import { cn } from "@/lib/utils";
 import type { Pet } from "@/shared/schemas";
 
 const SPECIES: Record<Pet["species"], { emoji: string; tint: string }> = {
-  dog: { emoji: "🐶", tint: "bg-[#fcebcf]" },
-  cat: { emoji: "🐱", tint: "bg-[#e0edf6]" },
-  bird: { emoji: "🐦", tint: "bg-[#e3efdf]" },
-  rabbit: { emoji: "🐰", tint: "bg-[#fbe3de]" },
-  other: { emoji: "🐾", tint: "bg-[#e8f0e3]" },
+  dog: { emoji: "🐶", tint: "bg-pill-amber" },
+  cat: { emoji: "🐱", tint: "bg-pill-sky" },
+  bird: { emoji: "🐦", tint: "bg-pill-sage" },
+  rabbit: { emoji: "🐰", tint: "bg-pill-rose" },
+  other: { emoji: "🐾", tint: "bg-accent" },
 };
 
 /** The pet's photo, or its species in a soft tinted circle when there is no photo. */

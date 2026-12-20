@@ -205,7 +205,7 @@ export default function BookVisit() {
           </View>
           {reasonId === 'unwell' && (
             <Card tone="sand" style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-              <Ionicons name="flash" size={18} color={colors.tan} />
+              <Ionicons name="flash" size={18} color={colors.tanInk} />
               <Text style={[styles.small2, styles.flex]}>We picked the soonest free time. If you are worried, you can also call the clinic.</Text>
               <Btn label="Call" small variant="secondary" icon="call-outline" onPress={callClinic} />
             </Card>
@@ -316,7 +316,7 @@ function Step({ icon, text }: { icon: React.ComponentProps<typeof Ionicons>['nam
   const { colors } = useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-      <Ionicons name={icon} size={20} color={colors.tan} />
+      <Ionicons name={icon} size={20} color={colors.tanInk} />
       <Text style={{ flex: 1, fontSize: 15, fontWeight: '700', color: colors.text }}>{text}</Text>
     </View>
   );
@@ -326,7 +326,7 @@ function ReviewRow({ icon, label, value }: { icon: React.ComponentProps<typeof I
   const { colors } = useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-      <Ionicons name={icon} size={19} color={colors.tan} />
+      <Ionicons name={icon} size={19} color={colors.tanInk} />
       <Text style={{ width: 66, fontSize: 14, fontWeight: '700', color: colors.muted }}>{label}</Text>
       <Text style={{ flex: 1, fontSize: 15.5, fontWeight: '800', color: colors.text }}>{value}</Text>
     </View>
@@ -358,7 +358,7 @@ const makeStyles = (colors: Palette) =>
     dayOn: { backgroundColor: colors.primary, borderColor: colors.primary },
     dayName: { fontSize: 12.5, fontWeight: '800', color: colors.muted },
     dayNum: { fontSize: 22, fontWeight: '900', color: colors.text },
-    dayTag: { fontSize: 10.5, fontWeight: '800', color: colors.tan },
+    dayTag: { fontSize: 10.5, fontWeight: '800', color: colors.tanInk },
     dayTextOn: { color: colors.onPrimary },
     slotGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
     slot: { width: '30.5%', flexGrow: 1, backgroundColor: colors.card, borderRadius: 14, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: colors.line },

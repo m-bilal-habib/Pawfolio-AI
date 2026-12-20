@@ -194,5 +194,5 @@ const makeStyles = (colors: Palette) =>
     sub: { fontSize: 13, fontWeight: '600', color: colors.muted, marginTop: 2, lineHeight: 18 },
     note: { fontSize: 13, fontWeight: '600', color: colors.muted, lineHeight: 19 },
     label: { fontSize: 14.5, fontWeight: '800', color: colors.text },
-    link: { fontSize: 13.5, fontWeight: '700', color: colors.tan, textAlign: 'center' },
+    link: { fontSize: 13.5, fontWeight: '700', color: colors.tanInk, textAlign: 'center' },
   });

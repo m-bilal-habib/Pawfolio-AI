@@ -1293,7 +1293,7 @@ export function buildTimeline(data: DataValue, petId: string): TimelineItem[] {
     .forEach((v) => {
       items.push({ id: `vi-${v.id}`, petId, kind: 'visit', ts: at(v.dateISO, timeToMinutes(v.time)), dateISO: v.dateISO, title: v.reason, subtitle: `${v.vet} · ${v.summary?.headline ?? 'Visit completed'}`, trust: 'verified', ref: { type: 'visit', id: v.id } });
       v.summary?.medicines.forEach((m) =>
-        items.push({ id: `rx-${v.id}-${m.id}`, petId, kind: 'medicine', ts: at(v.dateISO, timeToMinutes(v.time) + 5), dateISO: v.dateISO, title: `Prescribed: ${m.name}`, subtitle: `${m.dose}, ${m.frequency.toLowerCase()}, for ${m.duration}`, trust: 'verified', ref: { type: 'visit', id: v.id } })
+        items.push({ id: `rx-${v.id}-${m.id}`, petId, kind: 'medicine', ts: at(v.dateISO, timeToMinutes(v.time) + 5), dateISO: v.dateISO, title: `Prescribed: ${m.name}`, subtitle: [m.dose, m.frequency?.toLowerCase(), m.duration ? `for ${m.duration}` : ''].filter(Boolean).join(', '), trust: 'verified', ref: { type: 'visit', id: v.id } })
       );
     });
   const pet = data.petById(petId);

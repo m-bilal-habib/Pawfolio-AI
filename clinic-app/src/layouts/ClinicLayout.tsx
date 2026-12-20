@@ -71,10 +71,10 @@ function ClinicShell() {
 
       {/* Narrow screens: a forest-green top bar with the menu, the mascot and the alerts. */}
       <header className="sidebar-forest on-dark flex items-center gap-2 px-3 py-2 text-sidebar-foreground lg:hidden">
-        <button type="button" aria-label="Open menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)} className="rounded-xl p-2 hover:bg-white/10">
+        <button type="button" aria-label="Open menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)} className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-xl hover:bg-white/10">
           <Menu className="size-5" />
         </button>
-        <Link to="/clinic/dashboard" className="flex min-w-0 flex-1 items-center gap-2" aria-label="Dashboard">
+        <Link to="/clinic/dashboard" className="flex min-h-11 min-w-0 flex-1 items-center gap-2" aria-label="Dashboard">
           <BrandMascot className="size-9 shrink-0" />
           <span className="min-w-0">
             <span className="block font-display text-base leading-tight font-black">
@@ -155,7 +155,7 @@ function SidebarContent() {
             <select
               value={clinic.clinicId}
               onChange={(e) => switchClinic(e.target.value)}
-              className="w-full cursor-pointer truncate rounded-xl bg-white/10 px-2 py-1.5 text-sm font-semibold text-sidebar-foreground outline-none hover:bg-white/15"
+              className="min-h-10 w-full cursor-pointer truncate rounded-xl bg-white/10 px-2 py-2 text-sm font-semibold text-sidebar-foreground outline-none hover:bg-white/15"
             >
               {clinic.clinics.map((c) => (
                 <option key={c.clinicId} value={c.clinicId} className="text-foreground">
@@ -215,9 +215,9 @@ function SidebarContent() {
           className="flex w-full items-center gap-3 rounded-2xl bg-white/[0.08] px-3 py-2.5 text-left hover:bg-white/[0.13]"
           aria-label={name ? `Doctor on duty: ${name}. Change doctor` : "Choose the doctor on duty"}
         >
-          <span className="relative grid size-10 shrink-0 place-items-center rounded-full bg-[#f4f7f2] font-display text-sm font-black text-[#1b3b2b]">
+          <span className="relative grid size-10 shrink-0 place-items-center rounded-full bg-sidebar-foreground font-display text-sm font-black text-forest">
             {initials || "?"}
-            {name && <span className="absolute -top-0.5 -right-0.5 size-3 rounded-full border-2 border-[#1b3b2b] bg-[#4ade80]" aria-hidden />}
+            {name && <span className="absolute -top-0.5 -right-0.5 size-3 rounded-full border-2 border-forest bg-[#4ade80]" aria-hidden />}
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-semibold">{name ?? "No doctor selected"}</span>
@@ -254,10 +254,10 @@ function SidebarContent() {
 function ConnectionPill() {
   const c = useConnection();
   const look = {
-    online: { text: "Online", dot: "bg-[#22a35a]", cls: "bg-card text-[#1b3b2b]" },
-    connecting: { text: "Connecting…", dot: "bg-[#e3a54a] animate-pulse", cls: "bg-pill-amber text-pill-amber-ink" },
-    offline: { text: "Offline", dot: "bg-[#c2412c]", cls: "bg-pill-rose text-pill-rose-ink" },
-    sample: { text: "Sample data", dot: "bg-[#8fae8a]", cls: "bg-card text-muted-foreground" },
+    online: { text: "Online", dot: "bg-[#22a35a]", cls: "bg-card text-forest" },
+    connecting: { text: "Connecting…", dot: "bg-warn animate-pulse", cls: "bg-pill-amber text-pill-amber-ink" },
+    offline: { text: "Offline", dot: "bg-alert", cls: "bg-pill-rose text-pill-rose-ink" },
+    sample: { text: "Sample data", dot: "bg-sage", cls: "bg-card text-muted-foreground" },
   }[c];
   const title = {
     online: "Live: changes from owners and other screens appear straight away.",
@@ -274,10 +274,10 @@ function ConnectionPill() {
 }
 
 const alertDot: Record<ClinicAlert["tone"], string> = {
-  amber: "bg-[#e3a54a]",
-  rose: "bg-[#c2412c]",
-  sage: "bg-[#2c6e49]",
-  sky: "bg-[#2f6f93]",
+  amber: "bg-warn",
+  rose: "bg-alert",
+  sage: "bg-primary",
+  sky: "bg-info",
 };
 
 /** The bell: what needs attention (from saved records), with a count of the ones not yet looked at. */
@@ -312,12 +312,12 @@ function AlertsBell({ dark = false }: { dark?: boolean }) {
         }}
         className={cn(
           "relative grid size-10 place-items-center rounded-full transition",
-          dark ? "text-white hover:bg-white/10" : "border bg-card text-[#1b3b2b] shadow-card hover:-translate-y-px",
+          dark ? "text-white hover:bg-white/10" : "border bg-card text-forest shadow-card hover:-translate-y-px",
         )}
       >
         <Bell className="size-5" aria-hidden />
         {unread > 0 && (
-          <span className="absolute -top-1 -right-1 grid min-w-5 place-items-center rounded-full bg-[#c2412c] px-1 text-[11px] leading-5 font-bold text-white">
+          <span className="absolute -top-1 -right-1 grid min-w-5 place-items-center rounded-full bg-alert px-1 text-[11px] leading-5 font-bold text-white">
             {unread > 9 ? "9+" : unread}
           </span>
         )}
@@ -399,7 +399,7 @@ function NewPatientsSwitch() {
         aria-checked={on}
         disabled={!canChange || busy}
         onClick={toggle}
-        className="flex w-full items-center justify-between gap-2 text-left text-sm disabled:cursor-default"
+        className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 text-left text-sm leading-snug disabled:cursor-default"
       >
         <span>Accepting new patients</span>
         <span className={cn("relative h-5 w-9 shrink-0 rounded-full transition-colors", on ? "bg-[#4ade80]/80" : "bg-white/25", busy && "opacity-60")}>
