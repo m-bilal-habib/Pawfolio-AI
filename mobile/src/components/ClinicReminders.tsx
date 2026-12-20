@@ -1,12 +1,15 @@
 // Reminders the clinic set (vaccine due dates and follow-up visits, migration 0017), with a one-tap Book Visit that
 // opens pre-filled for the right pet, reason and clinic. Shown on Today ("Coming up") and in Schedule > Reminders.
 import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 import { Text } from './BrandText';
 import type { ClinicReminder } from '../backend';
 import { diffDays, fmtShort, fromISO, startOfToday } from '../dates';
 import { useData } from '../store';
 import { Palette, useStyles } from '../theme';
+import { UpcomingRow } from './UpcomingRow';
+
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 function dueText(r: ClinicReminder) {
   const d = diffDays(fromISO(r.dueISO), startOfToday());
@@ -44,21 +47,24 @@ export function ClinicReminderRows({ petId, withinDays, showClinic }: { petId: s
             },
           });
         return (
-          <View key={r.id} style={styles.row}>
-            <Text style={styles.text}>
-              {r.kind === 'vaccine' ? '💉' : '🔁'}  {petId === 'all' ? `${petById(r.petId)?.name ?? 'Pet'}: ` : ''}{r.title} · <Text style={late ? styles.late : undefined}>{dueText(r)}</Text>
-              {showClinic ? <Text style={styles.from}>{`\nFrom ${r.clinicName}`}</Text> : null}
-            </Text>
-            <Pressable
-              onPress={book}
-              hitSlop={6}
-              style={({ pressed }) => [styles.book, pressed && { opacity: 0.85 }]}
-              accessibilityRole="button"
-              accessibilityLabel={`Book a visit for ${r.title}`}
-            >
-              <Text style={styles.bookText}>Book</Text>
-            </Pressable>
-          </View>
+          <UpcomingRow
+            key={r.id}
+            icon={r.kind === 'vaccine' ? 'medkit-outline' : 'repeat-outline'}
+            title={`${petId === 'all' ? `${petById(r.petId)?.name ?? 'Pet'}: ` : ''}${r.title}`}
+            tag={late ? 'Overdue' : undefined}
+            meta={[cap(dueText(r)), showClinic ? `From ${r.clinicName}` : ''].filter(Boolean).join(' · ')}
+            action={
+              <Pressable
+                onPress={book}
+                hitSlop={6}
+                style={({ pressed }) => [styles.book, pressed && { opacity: 0.85 }]}
+                accessibilityRole="button"
+                accessibilityLabel={`Book a visit for ${r.title}`}
+              >
+                <Text style={styles.bookText}>Book</Text>
+              </Pressable>
+            }
+          />
         );
       })}
     </>
@@ -67,10 +73,6 @@ export function ClinicReminderRows({ petId, withinDays, showClinic }: { petId: s
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
-    row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 5 },
-    text: { flex: 1, fontSize: 15, fontWeight: '600', color: c.text },
-    late: { color: c.terracottaDark },
-    from: { fontSize: 12.5, fontWeight: '600', color: c.muted },
     book: { backgroundColor: c.primary, borderRadius: 999, paddingHorizontal: 16, minHeight: 36, justifyContent: 'center' },
     bookText: { color: c.onPrimary, fontWeight: '800', fontSize: 13 },
   });

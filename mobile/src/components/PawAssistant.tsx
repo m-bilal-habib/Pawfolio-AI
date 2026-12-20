@@ -340,7 +340,7 @@ export function PawAssistant({
             accessibilityLabel="Ask Paw"
           >
             <Text style={styles.bubbleText} numberOfLines={1}>
-              Ask Paw
+              Need help?
             </Text>
           </Pressable>
           <View style={styles.trail}>
@@ -405,6 +405,10 @@ export function PawAssistant({
               },
             ]}
           />
+          {/* Always-visible name tag, so it is clear the hedgehog is a button even when the bubble is hidden. */}
+          <View style={styles.tag}>
+            <Text style={styles.tagText}>Ask Paw</Text>
+          </View>
         </Pressable>
       </Animated.View>
     </View>
@@ -414,8 +418,8 @@ export function PawAssistant({
 const makeStyles = (colors: Palette) => StyleSheet.create({
   anchor: {
     position: 'absolute',
-    right: 10,
-    bottom: Platform.OS === 'android' ? 4 : 6,
+    right: 14,
+    bottom: 10,
     zIndex: 20,
     elevation: 12,
   },
@@ -479,6 +483,18 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     borderRadius: 999,
     backgroundColor: colors.groundShadow,
     marginTop: 1,
+  },
+  tag: {
+    marginTop: 3,
+    backgroundColor: colors.primary,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 2,
+  },
+  tagText: {
+    color: colors.onPrimary,
+    fontWeight: '800',
+    fontSize: 11,
   },
   pressed: {
     opacity: 0.88,

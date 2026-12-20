@@ -54,8 +54,10 @@ export default function MoreScreen() {
           {profile.photoUri ? <Image source={{ uri: profile.photoUri }} style={styles.avatarImg} /> : <Text style={{ fontSize: 30 }}>{profile.avatarEmoji}</Text>}
         </View>
         <View style={styles.flex}>
-          <Text style={styles.name}>{profile.name || 'Your profile'}</Text>
-          <Text style={styles.sub}>{profile.email || 'Add your email'} · Profile & settings</Text>
+          <Text style={styles.name} numberOfLines={1}>{profile.name || 'Your profile'}</Text>
+          {/* A long email shortens in the middle instead of breaking across lines. */}
+          <Text style={styles.sub} numberOfLines={1} ellipsizeMode="middle">{profile.email || 'Add your email'}</Text>
+          <Text style={styles.sub}>Profile & settings</Text>
           <View style={styles.petsRow}>
             {pets.map((p) => <Avatar key={p.id} pet={p} size={30} />)}
           </View>

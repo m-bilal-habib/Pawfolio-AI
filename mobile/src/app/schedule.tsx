@@ -17,7 +17,6 @@ import { ClinicReminderRows } from '../components/ClinicReminders';
 import { FadeIn } from '../components/FadeIn';
 import { PawPrints } from '../components/PawPrints';
 import {
-  ActivityTypeId,
   AddReminderModal,
   getActivityType,
   NewEventModal,
@@ -208,6 +207,8 @@ export default function ScheduleScreen() {
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [reminderModalOpen, setReminderModalOpen] = useState(false);
 
+  const clinicRemindersShown = clinicReminders.some((r) => selectedPetId === 'all' || r.petId === selectedPetId);
+
   // Animations for segmented pill, tab content transition, and task progress bar
   const [segWidth, setSegWidth] = useState(212);
   const segSlide = useRef(new Animated.Value(0)).current;
@@ -382,12 +383,12 @@ export default function ScheduleScreen() {
               },
             ]}
           />
-          <Pressable style={styles.segmentBtn} onPress={() => switchTab('calendar')}>
+          <Pressable style={styles.segmentBtn} onPress={() => switchTab('calendar')} accessibilityRole="tab" accessibilityState={{ selected: activeTab === 'calendar' }}>
             <Text style={[styles.segmentText, activeTab === 'calendar' && styles.segmentTextActive]}>
               Calendar
             </Text>
           </Pressable>
-          <Pressable style={styles.segmentBtn} onPress={() => switchTab('reminders')}>
+          <Pressable style={styles.segmentBtn} onPress={() => switchTab('reminders')} accessibilityRole="tab" accessibilityState={{ selected: activeTab === 'reminders' }}>
             <Text style={[styles.segmentText, activeTab === 'reminders' && styles.segmentTextActive]}>
               Reminders
             </Text>
@@ -409,7 +410,10 @@ export default function ScheduleScreen() {
       <View style={styles.activePetBanner}>
         <Pressable
           onPress={() => setPetPickerOpen(true)}
+          hitSlop={6}
           style={({ pressed }) => [styles.activePetChip, pressed && { opacity: 0.8 }]}
+          accessibilityRole="button"
+          accessibilityLabel={`${activePet ? `${activePet.name}'s schedule` : 'All pets'}. Choose pet`}
         >
           <Text style={styles.activePetChipText}>
             {activePet ? `${activePet.emoji}  ${activePet.name}'s schedule` : '🐾  All pets schedule'}
@@ -616,7 +620,7 @@ export default function ScheduleScreen() {
         ) : (
           /* ---------- Reminders Tab ---------- */
           <ScrollView contentContainerStyle={styles.remindersScroll} showsVerticalScrollIndicator={false}>
-            {clinicReminders.some((r) => selectedPetId === 'all' || r.petId === selectedPetId) && (
+            {clinicRemindersShown && (
               <FadeIn>
                 <View style={[styles.clinicRemCard, { marginBottom: 14 }]}>
                   <Text style={styles.sectionHeading}>From your clinic</Text>
@@ -628,16 +632,16 @@ export default function ScheduleScreen() {
               <FadeIn>
                 <View style={styles.emptyRemindersWrap}>
                   <FloatingBell />
-                  <Text style={styles.emptyRemTitle}>No Reminders Yet</Text>
+                  <Text style={styles.emptyRemTitle}>{clinicRemindersShown ? 'No reminders of your own yet' : 'No reminders yet'}</Text>
                   <Text style={styles.emptyRemSub}>
-                    Set up reminders to never miss important pet care activities
+                    Add one for walks, grooming or anything you want a nudge for.
                   </Text>
                   <Pressable
                     onPress={() => setReminderModalOpen(true)}
                     style={({ pressed }) => [styles.addRemBtn, pressed && styles.pressed]}
                   >
                     <Ionicons name="add-circle-outline" size={20} color={colors.onPrimary} />
-                    <Text style={styles.addRemBtnText}>Add Reminder</Text>
+                    <Text style={styles.addRemBtnText}>Add reminder</Text>
                   </Pressable>
                 </View>
               </FadeIn>
@@ -786,8 +790,8 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
 
   segmentTrack: {
     flex: 1,
-    maxWidth: 230,
-    height: 44,
+    maxWidth: 240,
+    height: 48,
     borderRadius: 999,
     backgroundColor: colors.bgSoft,
     padding: 4,
@@ -845,8 +849,9 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    minHeight: 32,
     backgroundColor: colors.bgSoft,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 4,
     borderRadius: 999,
     borderWidth: 1,

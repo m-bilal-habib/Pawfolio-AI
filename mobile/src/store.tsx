@@ -939,6 +939,12 @@ function useBuildData() {
   }, [doseLog, documents, bestStreak, pets, dayDone]);
   const seenBadges = useRef<Set<string> | null>(null);
   useEffect(() => {
+    // Start from what the account already has once its data has loaded: before that the pet list is empty, and
+    // every launch would announce (and add a notification for) badges earned long ago.
+    if (!ready) {
+      seenBadges.current = null; // signed out or switching account: the next account starts fresh
+      return;
+    }
     if (seenBadges.current === null) {
       seenBadges.current = new Set(earnedBadges);
       return;
@@ -953,13 +959,18 @@ function useBuildData() {
         }
       }
     });
-  }, [earnedBadges, toast, notify]);
+  }, [earnedBadges, ready, toast, notify]);
 
   // ---- visits & queue (O4 booking, token, queue position)
+  const forPet = (v: Visit, petId: string) => petId === 'all' || v.petId === petId;
+  /** The next visit: one in progress, or a booking for today or later. A booking whose day has passed is not "next". */
   const nextVisitFor = (petId: string) =>
     visits
-      .filter((v) => (petId === 'all' || v.petId === petId) && ['upcoming', 'checked_in', 'in_room'].includes(v.status))
+      .filter((v) => forPet(v, petId) && (v.status === 'checked_in' || v.status === 'in_room' || (v.status === 'upcoming' && v.dateISO >= todayISO)))
       .sort((a, b) => (a.dateISO + a.time).localeCompare(b.dateISO + b.time))[0];
+  /** Bookings still open whose day has passed (never confirmed or closed by the clinic): shown as "Date passed". */
+  const passedVisitsFor = (petId: string) =>
+    visits.filter((v) => forPet(v, petId) && v.status === 'upcoming' && v.dateISO < todayISO).sort((a, b) => b.dateISO.localeCompare(a.dateISO));
 
   /** Clinics this pet can be booked at (live mode), most relevant first. Empty in sample-data mode. */
   const clinicsForPet = (petId: string): ClinicRef[] =>
@@ -1220,7 +1231,7 @@ function useBuildData() {
     tasks, completedMap, tasksOn, toggleTask, addTask, updateTask, removeTask,
     events, setEvents, addEvent, reminders, setReminders, addReminder, setCompletedMap,
     streakFor, bestStreak, earnedBadges, dayDone,
-    visits, nextVisitFor, bookVisit, clinics, clinicsForPet, clinicReminders, cancelVisit, rescheduleVisit, acceptSuggestion, checkIn, advanceQueue, addSummaryToSchedule, summaryInSchedule,
+    visits, nextVisitFor, passedVisitsFor, bookVisit, clinics, clinicsForPet, clinicReminders, cancelVisit, rescheduleVisit, acceptSuggestion, checkIn, advanceQueue, addSummaryToSchedule, summaryInSchedule,
     vaccines, addVaccine, removeVaccine, documents, addDocument, updateDocument, removeDocument,
     notes, addNote, removeNote, checkups, saveCheckup, checklist, toggleChecklist,
     members, addMember, updateMember, removeMember, makePrimary, shareLinks, createShareLink, revokeShareLink,

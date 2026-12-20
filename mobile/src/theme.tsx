@@ -27,6 +27,8 @@ export type Palette = {
   sageSoft: string;
   sageDark: string;
   terracottaSoft: string;
+  amberSoft: string; // "overdue / date passed" tag background
+  amberInk: string; // text on amberSoft (WCAG AA)
   terracottaDark: string;
   dangerBg: string;
   backdrop: string; // dark layer behind popups
@@ -39,6 +41,13 @@ export type Palette = {
   doneText: string;
   doneMuted: string;
 };
+
+/** One spacing scale for every screen (padding, gaps, margins). */
+export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24 } as const;
+/** Corner radii: small controls, buttons and inputs, cards. */
+export const radius = { sm: 12, md: 16, lg: 24, pill: 999 } as const;
+/** Smallest comfortable tap target (Apple HIG 44 pt, Material 48 dp). */
+export const TAP = 44;
 
 // ---------- Light = the warm creamy look you already have ----------
 export const lightColors: Palette = {
@@ -59,6 +68,8 @@ export const lightColors: Palette = {
   sageSoft: '#E3EADF',
   sageDark: '#4F6A4A',
   terracottaSoft: '#F7E2D8',
+  amberSoft: '#FCEBCF',
+  amberInk: '#7D4F07',
   terracottaDark: '#9A4F33',
   dangerBg: '#FFF6F2',
   backdrop: 'rgba(73, 55, 45, 0.36)',
@@ -91,6 +102,8 @@ export const darkColors: Palette = {
   sageSoft: '#2E3B2D',
   sageDark: '#B2CCAB',
   terracottaSoft: '#4A2B20',
+  amberSoft: '#3E2E14',
+  amberInk: '#F3C46B',
   terracottaDark: '#F3B79F',
   dangerBg: '#3A241D',
   backdrop: 'rgba(0,0,0,0.6)',

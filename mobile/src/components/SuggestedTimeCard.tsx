@@ -51,12 +51,12 @@ export function SuggestedTimeCard({ visit, petName, clinicName }: { visit: Visit
       {s.expired ? (
         <>
           <Text style={styles.expired}>This suggested time has passed. Please choose another time.</Text>
-          <Btn label="Choose Another Time" icon="calendar-outline" onPress={chooseAnother} />
+          <Btn label="Choose another time" icon="calendar-outline" onPress={chooseAnother} />
         </>
       ) : (
         <View style={styles.row}>
-          <Btn label={busy ? 'Confirming…' : 'Accept Suggested Time'} icon="checkmark-circle" onPress={() => void accept()} disabled={busy} style={styles.flex} />
-          <Btn label="Choose Another Time" icon="calendar-outline" variant="secondary" onPress={chooseAnother} disabled={busy} style={styles.flex} />
+          <Btn label={busy ? 'Confirming…' : 'Accept suggested time'} icon="checkmark-circle" onPress={() => void accept()} disabled={busy} />
+          <Btn label="Choose another time" icon="calendar-outline" variant="secondary" onPress={chooseAnother} disabled={busy} />
         </View>
       )}
     </Card>
@@ -76,5 +76,5 @@ const makeStyles = (c: Palette) =>
     noteLabel: { fontSize: 11.5, fontWeight: '800', color: c.muted, marginBottom: 3 },
     note: { fontSize: 14, fontWeight: '600', color: c.text, lineHeight: 20 },
     expired: { fontSize: 13.5, fontWeight: '700', color: c.terracottaDark },
-    row: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
+    row: { gap: 10 },
   });

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/BrandText';
 import { callClinic, CheckupSheet, ChecklistCard, QuickNoteSheet } from '../../components/PreVisit';
 import { Btn, Card, EmptyState, IconTile, PetSwitcher, Pill, Screen, ScreenHeader, SectionTitle } from '../../components/ui';
@@ -20,13 +20,14 @@ export default function VisitsScreen() {
   const { colors } = useTheme();
   const router = useRouter();
   const toast = useToast();
-  const { pets, activePetId, setActivePetId, visits, nextVisitFor, checkIn, advanceQueue, cancelVisit, petById, notes, checkups, clinics } = useData();
+  const { pets, activePetId, setActivePetId, visits, nextVisitFor, passedVisitsFor, checkIn, advanceQueue, cancelVisit, petById, notes, checkups, clinics } = useData();
   const [noteOpen, setNoteOpen] = useState(false);
   const [checkupOpen, setCheckupOpen] = useState(false);
 
   const pet = petById(activePetId) ?? pets[0];
   const next = nextVisitFor(pet.id);
-  const upcoming = visits.filter((v) => v.petId === pet.id && v.status === 'upcoming' && v.id !== next?.id).sort((a, b) => a.dateISO.localeCompare(b.dateISO));
+  const passed = passedVisitsFor(pet.id);
+  const upcoming = visits.filter((v) => v.petId === pet.id && v.status === 'upcoming' && v.id !== next?.id && !passed.includes(v)).sort((a, b) => a.dateISO.localeCompare(b.dateISO));
   const past = visits.filter((v) => v.petId === pet.id && v.status === 'completed').sort((a, b) => b.dateISO.localeCompare(a.dateISO));
   const cancelled = visits.filter((v) => v.petId === pet.id && v.status === 'cancelled');
   const numbers = visitNumbers(visits.filter((v) => v.petId === pet.id));
@@ -143,7 +144,7 @@ export default function VisitsScreen() {
           {next.status === 'upcoming' && (
             <View style={styles.btnRow}>
               <Btn label="Reschedule" icon="swap-horizontal" variant="ghost" small onPress={() => router.push({ pathname: '/visits/book', params: { petId: pet.id, reschedule: next.id } })} style={styles.flex} />
-              <Btn label="Cancel visit" icon="close-circle-outline" variant="ghost" small onPress={() => doCancel(next)} style={styles.flex} />
+              <Btn label="Cancel" icon="close-circle-outline" variant="ghost" small onPress={() => doCancel(next)} style={styles.flex} />
             </View>
           )}
         </Card>
@@ -160,10 +161,32 @@ export default function VisitsScreen() {
             <SectionTitle title="Tell the vet before you arrive" />
             <Text style={styles.sub}>Short notes now save time in the room. Saved as “Reported by you · not verified”.</Text>
             <View style={styles.prepRow}>
-              <Btn label={petNotes ? `Quick note (${petNotes})` : 'Quick note'} icon="create-outline" variant="secondary" small onPress={() => setNoteOpen(true)} style={styles.flex} />
-              <Btn label={answered ? 'Answered ✓' : '4 quick questions'} icon="help-circle-outline" variant="secondary" small onPress={() => setCheckupOpen(true)} style={styles.flex} />
+              <Btn label={petNotes ? `Quick note (${petNotes})` : 'Quick note'} icon="create-outline" variant="secondary" small onPress={() => setNoteOpen(true)} />
+              <Btn label={answered ? '4 quick questions · answered ✓' : '4 quick questions'} icon="help-circle-outline" variant="secondary" small onPress={() => setCheckupOpen(true)} />
             </View>
           </Card>
+        </>
+      )}
+
+      {passed.length > 0 && (
+        <>
+          <SectionTitle title="Date passed" />
+          {passed.map((v) => (
+            <Card key={v.id} style={styles.passedCard}>
+              <View style={styles.passedTop}>
+                <IconTile emoji="📅" />
+                <View style={styles.flex}>
+                  <Text style={styles.reason}>{v.reason}</Text>
+                  <Text style={styles.when}>{fmtWeekday(fromISO(v.dateISO))} · {v.time}</Text>
+                  <View style={styles.passedTag}><Pill tone="amber" label={v.pending ? 'Not confirmed by the clinic' : 'Not closed by the clinic'} /></View>
+                </View>
+              </View>
+              <View style={styles.btnRow}>
+                <Btn label="Reschedule" icon="swap-horizontal" variant="secondary" small onPress={() => router.push({ pathname: '/visits/book', params: { petId: pet.id, reschedule: v.id } })} style={styles.flex} />
+                <Btn label="Cancel" icon="close-circle-outline" variant="ghost" small onPress={() => doCancel(v)} style={styles.flex} />
+              </View>
+            </Card>
+          ))}
         </>
       )}
 
@@ -190,7 +213,9 @@ export default function VisitsScreen() {
         </Card>
       ) : (
         past.map((v, i) => (
-          <Card key={v.id} onPress={() => router.push(`/visits/${v.id}`)} delay={i * 60} style={styles.sumCard}>
+          <Card key={v.id} delay={i * 60} style={styles.sumCard}>
+            {/* The summary opens the visit; the PDF button sits outside it (a button inside a button is invalid). */}
+            <Pressable onPress={() => router.push(`/visits/${v.id}`)} style={({ pressed }) => [styles.sumOpen, pressed && styles.pressedSoft]} accessibilityRole="button" accessibilityLabel={`Open visit ${numbers[v.id] ?? ''}: ${v.reason}`}>
             <View style={styles.sumTop}>
               <View style={styles.seq}>
                 <Text style={styles.seqText}>#{numbers[v.id] ?? '-'}</Text>
@@ -209,6 +234,7 @@ export default function VisitsScreen() {
               {v.summary?.nextVisit && <Pill label={`Next: ${fmtShort(fromISO(v.summary.nextVisit.dateISO))}`} icon="calendar-outline" />}
             </View>
             {!!v.soap?.assessment.trim() && <Text style={styles.assess} numberOfLines={2}>Assessment: {v.soap.assessment}</Text>}
+            </Pressable>
             <VisitPdfButton visit={v} visitNumber={numbers[v.id]} />
           </Card>
         ))
@@ -243,9 +269,14 @@ const makeStyles = (colors: Palette) =>
     queueBig: { fontSize: 16, fontWeight: '800', color: colors.sageDark, textAlign: 'center', lineHeight: 23 },
     btnRow: { flexDirection: 'row', gap: 10 },
     sub: { fontSize: 13.5, fontWeight: '600', color: colors.muted, marginTop: 4, lineHeight: 19 },
-    prepRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
+    prepRow: { gap: 10, marginTop: 12 },
     listCard: { flexDirection: 'row', alignItems: 'center', gap: 13 },
+    passedCard: { gap: 14, borderWidth: 1, borderColor: colors.amberSoft },
+    passedTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 13 },
+    passedTag: { marginTop: 8 },
     sumCard: { gap: 12 },
+    sumOpen: { gap: 12 },
+    pressedSoft: { opacity: 0.75 },
     sumTop: { flexDirection: 'row', alignItems: 'center', gap: 13 },
     headline: { fontSize: 14.5, fontWeight: '600', color: colors.text, lineHeight: 21 },
     pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

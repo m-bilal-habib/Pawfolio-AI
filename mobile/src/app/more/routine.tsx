@@ -64,7 +64,7 @@ export default function RoutineScreen() {
               const a = getActivityType(t.type);
               const done = !!completedMap[`${iso}-${t.id}`];
               return (
-                <Card key={t.id} onPress={() => setEditing(t)} style={styles.task}>
+                <Card key={t.id} style={styles.task}>
                   <Pressable
                     onPress={() => { if (isToday) toggleTask(t.id, iso); else toast('You can tick tasks on the day itself'); }}
                     hitSlop={8}
@@ -74,12 +74,15 @@ export default function RoutineScreen() {
                   >
                     {done && <Ionicons name="checkmark" size={17} color="#fff" />}
                   </Pressable>
-                  <IconTile emoji={a.emoji} size={40} tint={a.bg} />
-                  <View style={styles.flex}>
-                    <Text style={[styles.tTitle, done && { textDecorationLine: 'line-through', color: colors.doneMuted }]}>{t.title}</Text>
-                    <Text style={styles.tSub}>{t.time} · {freqLabel(t.days)}</Text>
-                  </View>
-                  {t.fromVisit && <Pill label="From vet" tone="sage" />}
+                  {/* The checkbox ticks the task; the rest of the row opens it for editing (no button inside a button). */}
+                  <Pressable onPress={() => setEditing(t)} style={({ pressed }) => [styles.open, pressed && { opacity: 0.75 }]} accessibilityRole="button" accessibilityLabel={`Edit ${t.title}`}>
+                    <IconTile emoji={a.emoji} size={40} tint={a.bg} />
+                    <View style={styles.flex}>
+                      <Text style={[styles.tTitle, done && { textDecorationLine: 'line-through', color: colors.doneMuted }]}>{t.title}</Text>
+                      <Text style={styles.tSub}>{t.time} · {freqLabel(t.days)}</Text>
+                    </View>
+                    {t.fromVisit && <Pill label="From vet" tone="sage" />}
+                  </Pressable>
                 </Card>
               );
             })}
@@ -163,6 +166,7 @@ const makeStyles = (colors: Palette) =>
     dayCount: { fontSize: 11.5, fontWeight: '800', color: colors.muted },
     todayDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: colors.tan },
     task: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
+    open: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
     check: { width: 28, height: 28, borderRadius: 10, borderWidth: 2, borderColor: colors.tan, alignItems: 'center', justifyContent: 'center' },
     checkOn: { backgroundColor: colors.sage, borderColor: colors.sage },
     tTitle: { fontSize: 15.5, fontWeight: '800', color: colors.text },

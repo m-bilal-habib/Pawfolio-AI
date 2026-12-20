@@ -135,8 +135,9 @@ export default function VisitSummaryScreen() {
           {s.medicines.map((m) => (
             <View key={m.id} style={styles.medBox}>
               <Text style={styles.medName}>💊 {m.name}</Text>
-              <Text style={styles.body}>{m.dose} · {m.frequency}</Text>
-              <Text style={styles.small}>For {m.duration} · {m.times.join(' & ')}</Text>
+              {/* Only the parts the clinic filled in: no dangling "·" or an empty "For". */}
+              {!![m.dose, m.frequency].filter(Boolean).length && <Text style={styles.body}>{[m.dose, m.frequency].filter(Boolean).join(' · ')}</Text>}
+              {!!(m.duration || m.times.length) && <Text style={styles.small}>{[m.duration ? `For ${m.duration}` : '', m.times.join(' & ')].filter(Boolean).join(' · ')}</Text>}
             </View>
           ))}
         </Card>

@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/BrandText';
 import { Avatar, Btn, Card, EmptyState, Pill, Screen, ScreenHeader } from '../../components/ui';
 import { ageText, fmtShort, fromISO } from '../../dates';
@@ -17,14 +17,17 @@ export default function PetsScreen() {
       {pets.map((p, i) => {
         const nv = nextVisitFor(p.id);
         return (
-          <Card key={p.id} delay={i * 80} onPress={() => router.push(`/more/pet/${p.id}`)} style={{ gap: 14 }}>
+          <Card key={p.id} delay={i * 80} style={{ gap: 14 }}>
+            {/* The pet opens its profile; Switch sits beside it (a button inside a button is invalid). */}
             <View style={styles.row}>
+              <Pressable onPress={() => router.push(`/more/pet/${p.id}`)} style={({ pressed }) => [styles.open, pressed && { opacity: 0.75 }]} accessibilityRole="button" accessibilityLabel={`Open ${p.name}'s profile`}>
               <Avatar pet={p} size={64} />
               <View style={styles.flex}>
                 <Text style={styles.name}>{p.name}</Text>
                 <Text style={styles.sub}>{[speciesBreed(p.species, p.breed), p.birthISO && !p.dobIsApprox ? ageText(p.birthISO) : 'Age not recorded'].join(' · ')}</Text>
                 <Text style={styles.sub}>{[p.sex, p.weightKg > 0 ? fmtWeight(p.weightKg, settings.units) : ''].filter(Boolean).join(' · ') || 'Add sex and weight in Edit'}</Text>
               </View>
+              </Pressable>
               {p.id === activePetId ? <Pill tone="sage" label="Showing now" /> : <Btn label="Switch" small variant="secondary" onPress={() => setActivePetId(p.id)} />}
             </View>
             <View style={styles.pillRow}>
@@ -43,6 +46,7 @@ const makeStyles = (colors: Palette) =>
   StyleSheet.create({
     flex: { flex: 1 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+    open: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14 },
     name: { fontSize: 20, fontWeight: '800', color: colors.text },
     sub: { fontSize: 13.5, fontWeight: '600', color: colors.muted, marginTop: 2 },
     pillRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },

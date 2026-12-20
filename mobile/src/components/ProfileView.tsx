@@ -132,7 +132,7 @@ export function ProfileView({ onClose }: { onClose: () => void }) {
 
         {!hasAccount && (
           <FadeIn delay={40}>
-            <Card tone="accent" onPress={() => setSheet('account')}>
+            <Card tone="accent">
               <ListRow emoji="🛡️" tint="#8FA58A" title="Keep your data in an account" subtitle="Otherwise the pets stay on this device only" last onPress={() => setSheet('account')} />
             </Card>
           </FadeIn>

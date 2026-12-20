@@ -11,14 +11,15 @@ import { ClinicReminderRows } from '../components/ClinicReminders';
 import { callClinic, QuickNoteSheet } from '../components/PreVisit';
 import { getActivityType } from '../components/ScheduleModals';
 import { ProgressBar } from '../components/ui';
-import { diffDays, fmtShort, fromISO, relativeDay, startOfToday, timeToMinutes } from '../dates';
+import { diffDays, fmtShort, fmtWeekday, fromISO, relativeDay, startOfToday, timeToMinutes } from '../dates';
 import { useToast } from '../feedback';
 import { shadow, TrustLabel } from '../pawfolio';
 import { useProfile } from '../profile';
 import { CLINIC, Pet, useData } from '../store';
 import { SuggestedTimeCard } from '../components/SuggestedTimeCard';
+import { UpcomingRow } from '../components/UpcomingRow';
 import { useIsDemo } from '../supabase';
-import { Palette, useStyles, useTheme } from '../theme';
+import { Palette, space, TAP, useStyles, useTheme } from '../theme';
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -30,7 +31,7 @@ export default function TodayScreen() {
   const { profile } = useProfile();
   const isDemo = useIsDemo();
   const data = useData();
-  const { pets, activePetId, setActivePetId, dosesFor, doseLog, doseKey, logDose, tasksOn, completedMap, toggleTask, nextVisitFor, vaccines, clinicReminders, streakFor, unreadCount, settings, todayISO, checkIn } = data;
+  const { pets, activePetId, setActivePetId, dosesFor, doseLog, doseKey, logDose, tasksOn, completedMap, toggleTask, nextVisitFor, passedVisitsFor, vaccines, clinicReminders, streakFor, unreadCount, settings, todayISO, checkIn } = data;
   const [noteOpen, setNoteOpen] = useState(false);
   const [interactionTick, setInteractionTick] = useState(0);
   const [isScrolling, setIsScrolling] = useState(false);
@@ -69,6 +70,7 @@ export default function TodayScreen() {
   const tasksLeft = tasks.filter((t) => !taskDone(t.id));
   const nextTask = tasksLeft[0];
   const nv = nextVisitFor(pet.id);
+  const passed = passedVisitsFor(pet.id);
   const visitToday = nv && nv.dateISO === todayISO ? nv : undefined;
   // Clinic reminders (vaccine due / follow-up) come with a Book button; a vaccine they cover is not listed twice.
   const soonReminders = clinicReminders.filter((r) => r.petId === pet.id && diffDays(fromISO(r.dueISO), today) <= 30);
@@ -84,12 +86,12 @@ export default function TodayScreen() {
     else toast('Already logged. Each dose is logged once.');
   };
 
+  // When the card below already says "Nothing planned" or "All done", the header shows today's date instead of
+  // repeating it. A no-break space keeps the pet's name on the line with the word before it.
   const subtitle =
-    allDoses.length === 0 && tasks.length === 0
-      ? `Nothing planned today for ${pet.name}`
-      : pending.length === 0 && tasksLeft.length === 0
-        ? `${pet.name} is all done for today ✓`
-        : [pending.length ? `${pending.length} ${pending.length === 1 ? 'dose' : 'doses'}` : '', tasksLeft.length ? `${tasksLeft.length} ${tasksLeft.length === 1 ? 'task' : 'tasks'}` : ''].filter(Boolean).join(' and ') + ` left for ${pet.name}`;
+    pending.length === 0 && tasksLeft.length === 0
+      ? fmtWeekday(today)
+      : [pending.length ? `${pending.length} ${pending.length === 1 ? 'dose' : 'doses'}` : '', tasksLeft.length ? `${tasksLeft.length} ${tasksLeft.length === 1 ? 'task' : 'tasks'}` : ''].filter(Boolean).join(' and ') + ` left for\u00A0${pet.name}`;
 
   // Which big card to show: a dose first, then a visit today, then the next routine task
   const hero = nextDose ? 'dose' : visitToday ? 'visit' : nextTask ? 'task' : 'done';
@@ -113,8 +115,8 @@ export default function TodayScreen() {
               {profile.photoUri ? <Image source={{ uri: profile.photoUri }} style={styles.avatarPhoto} /> : <Text style={styles.avatarEmoji}>{profile.avatarEmoji}</Text>}
             </Pressable>
             <View style={styles.headerText}>
-              <Text style={styles.hello}>Hello {profile.name.split(' ')[0] || 'there'}! 👋</Text>
-              <Text style={styles.subtitle}>{subtitle}</Text>
+              <Text style={styles.hello} numberOfLines={1}>Hello {profile.name.split(' ')[0] || 'there'}! 👋</Text>
+              <Text style={styles.subtitle} numberOfLines={2}>{subtitle}</Text>
               {isDemo && <Text style={styles.demoTag}>Demo account · sample data</Text>}
             </View>
             <Pressable style={styles.bell} onPress={() => router.push('/more/notifications')} accessibilityRole="button" accessibilityLabel="Notifications">
@@ -196,23 +198,21 @@ export default function TodayScreen() {
           )}
         </FadeIn>
 
-        {/* ---------- Message / Call / Note ---------- */}
+        {/* ---------- Call / Message / Note: three equal tiles, icon over a short label ---------- */}
         <FadeIn delay={200}>
           <View style={styles.quickRow}>
-            <Pressable style={({ pressed }) => [styles.quick, simple && styles.quickBig, pressed && styles.pressed]} onPress={() => router.push('/more/chat')} accessibilityRole="button">
-              <Ionicons name="chatbubble-ellipses-outline" size={20} color={colors.text} />
-              <Text style={styles.quickText}>Message</Text>
-            </Pressable>
-            <Pressable style={({ pressed }) => [styles.quick, simple && styles.quickBig, pressed && styles.pressed]} onPress={callClinic} accessibilityRole="button">
-              <Ionicons name="call-outline" size={20} color={colors.text} />
-              <Text style={styles.quickText}>Call clinic</Text>
-            </Pressable>
-            {!simple && (
-              <Pressable style={({ pressed }) => [styles.quick, pressed && styles.pressed]} onPress={() => setNoteOpen(true)} accessibilityRole="button">
-                <Ionicons name="create-outline" size={20} color={colors.text} />
-                <Text style={styles.quickText}>Note</Text>
+            {[
+              { key: 'call', icon: 'call-outline' as const, label: 'Call clinic', onPress: callClinic },
+              { key: 'msg', icon: 'chatbubble-ellipses-outline' as const, label: 'Message', onPress: () => router.push('/more/chat') },
+              ...(simple ? [] : [{ key: 'note', icon: 'create-outline' as const, label: 'Add note', onPress: () => setNoteOpen(true) }]),
+            ].map((a) => (
+              <Pressable key={a.key} style={({ pressed }) => [styles.quick, simple && styles.quickBig, pressed && styles.pressed]} onPress={a.onPress} accessibilityRole="button" accessibilityLabel={a.label}>
+                <View style={styles.quickIcon}>
+                  <Ionicons name={a.icon} size={21} color={colors.text} />
+                </View>
+                <Text style={styles.quickText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{a.label}</Text>
               </Pressable>
-            )}
+            ))}
           </View>
         </FadeIn>
 
@@ -247,19 +247,28 @@ export default function TodayScreen() {
           <FadeIn delay={260}>
             <View style={[styles.card, styles.laterCard]}>
               <Text style={styles.sectionTitle}>Coming up</Text>
-              {later.map((d) => <Text key={d.id} style={styles.row}>🕗  {d.time} · {cap(d.label)}</Text>)}
-              {nv && (
-                <Pressable onPress={() => router.push('/visits')}>
-                  <Text style={styles.row}>📅  {relativeDay(fromISO(nv.dateISO))} · {nv.reason} · {nv.time}</Text>
-                </Pressable>
-              )}
-              {dueVax.map((v) => (
-                <Pressable key={v.id} onPress={() => router.push('/more/vaccines')}>
-                  <Text style={styles.row}>💉  {v.name} · {diffDays(fromISO(v.nextDueISO!), today) < 0 ? 'past due date' : `due ${fmtShort(fromISO(v.nextDueISO!))}`}</Text>
-                </Pressable>
+              {later.map((d) => (
+                <UpcomingRow key={d.id} icon="medical-outline" title={cap(d.label)} meta={`Today · ${d.time}`} />
               ))}
+              {nv && (
+                <UpcomingRow
+                  icon="calendar-outline"
+                  title={nv.reason}
+                  meta={`${relativeDay(fromISO(nv.dateISO))} · ${nv.time}${nv.pending ? ' · waiting for the clinic' : ''}`}
+                  onPress={() => router.push('/visits')}
+                />
+              )}
+              {passed.map((v) => (
+                <UpcomingRow key={v.id} icon="calendar-outline" title={v.reason} tag="Date passed" meta={`${fmtShort(fromISO(v.dateISO))} · reschedule or cancel`} onPress={() => router.push('/visits')} />
+              ))}
+              {dueVax.map((v) => {
+                const late = diffDays(fromISO(v.nextDueISO!), today) < 0;
+                return (
+                  <UpcomingRow key={v.id} icon="medkit-outline" title={`${v.name} vaccine`} tag={late ? 'Overdue' : undefined} meta={`${late ? 'Was due' : 'Due'} ${fmtShort(fromISO(v.nextDueISO!))}`} onPress={() => router.push('/more/vaccines')} />
+                );
+              })}
               <ClinicReminderRows petId={pet.id} withinDays={30} />
-              {later.length === 0 && !nv && dueVax.length === 0 && soonReminders.length === 0 && <Text style={styles.row}>Nothing else scheduled 🌿</Text>}
+              {later.length === 0 && !nv && passed.length === 0 && dueVax.length === 0 && soonReminders.length === 0 && <Text style={styles.emptyRow}>Nothing else scheduled.</Text>}
             </View>
           </FadeIn>
         )}
@@ -279,9 +288,9 @@ export default function TodayScreen() {
         )}
 
         {visitToday && hero !== 'visit' && visitToday.status === 'upcoming' && (
-          <Pressable style={[styles.quick, { marginTop: 16 }]} onPress={() => { checkIn(visitToday.id); router.push('/visits'); }}>
+          <Pressable style={({ pressed }) => [styles.checkIn, pressed && styles.pressed]} onPress={() => { checkIn(visitToday.id); router.push('/visits'); }} accessibilityRole="button">
             <Ionicons name="location-outline" size={20} color={colors.text} />
-            <Text style={styles.quickText}>Check in for today's visit</Text>
+            <Text style={styles.checkInText}>Check in for today's visit</Text>
           </Pressable>
         )}
 
@@ -296,7 +305,8 @@ export default function TodayScreen() {
 
 const makeStyles = (colors: Palette) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 20, paddingBottom: 120 },
+  // Bottom room so the last card clears the Ask Paw mascot.
+  content: { padding: space.xl, paddingBottom: 150 },
 
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6 },
   avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.caramel },
@@ -309,14 +319,14 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   bell: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow },
   bellDot: { position: 'absolute', top: 9, right: 10, width: 11, height: 11, borderRadius: 6, backgroundColor: colors.terracotta, borderWidth: 2, borderColor: colors.card },
 
-  chips: { flexDirection: 'row', gap: 10, marginTop: 20, marginBottom: 18, paddingRight: 10 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.card, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderColor: colors.line },
+  chips: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: space.xl, marginBottom: space.lg + 2, paddingRight: space.sm },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48, backgroundColor: colors.card, borderRadius: 999, paddingHorizontal: space.lg, borderWidth: 1, borderColor: colors.line },
   chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   chipEmoji: { fontSize: 18 },
   chipPhoto: { width: 24, height: 24, borderRadius: 12 },
   chipText: { fontSize: 15, fontWeight: '700', color: colors.text },
   chipTextActive: { color: colors.onPrimary },
-  chipAdd: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.bgSoft, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.tan, borderStyle: 'dashed' },
+  chipAdd: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.bgSoft, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.tan, borderStyle: 'dashed' },
   dot: { position: 'absolute', top: -2, right: -2, width: 12, height: 12, borderRadius: 6, backgroundColor: colors.terracotta, borderWidth: 2, borderColor: colors.bg },
 
   card: { backgroundColor: colors.card, borderRadius: 24, padding: 20, ...shadow },
@@ -339,22 +349,26 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   btnSkipText: { color: colors.text, fontSize: 17, fontWeight: '700' },
   pressed: { opacity: 0.8, transform: [{ scale: 0.98 }] },
 
-  quickRow: { flexDirection: 'row', gap: 10, marginTop: 16 },
-  quick: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors.card, borderRadius: 16, paddingVertical: 14, borderWidth: 1, borderColor: colors.line },
-  quickBig: { paddingVertical: 22 },
-  quickText: { fontSize: 15, fontWeight: '700', color: colors.text },
+  quickRow: { flexDirection: 'row', gap: space.md, marginTop: space.lg },
+  quick: { flex: 1, minHeight: 84, alignItems: 'center', justifyContent: 'center', gap: space.sm, backgroundColor: colors.card, borderRadius: 20, paddingVertical: space.md, paddingHorizontal: space.sm, borderWidth: 1, borderColor: colors.line },
+  quickBig: { minHeight: 104 },
+  quickIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.bgSoft, alignItems: 'center', justifyContent: 'center' },
+  quickText: { fontSize: 14, fontWeight: '700', color: colors.text, textAlign: 'center' },
+  checkIn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, minHeight: 52, marginTop: space.lg, backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: colors.line },
+  checkInText: { fontSize: 15, fontWeight: '700', color: colors.text },
 
   laterCard: { marginTop: 16, padding: 18 },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, gap: 8 },
   sectionTitle: { fontSize: 16, fontWeight: '800', color: colors.text, marginBottom: 8 },
-  streakPill: { backgroundColor: colors.bgSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, marginBottom: 8 },
+  streakPill: { backgroundColor: colors.bgSoft, borderRadius: 999, paddingHorizontal: 12, minHeight: 32, justifyContent: 'center', marginBottom: 8 },
   streakText: { fontSize: 12.5, fontWeight: '800', color: colors.text },
   small: { fontSize: 12.5, fontWeight: '700', color: colors.muted, marginTop: 6, marginBottom: 4 },
   row: { fontSize: Platform.OS === 'android' ? 14 : 15, color: colors.text, paddingVertical: 5, fontWeight: '600', flexShrink: 1 },
-  taskRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
+  taskRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, minHeight: TAP },
   taskText: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.text },
   box: { width: 24, height: 24, borderRadius: 8, borderWidth: 2, borderColor: colors.tan, alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: colors.sage, borderColor: colors.sage },
 
-  note: { textAlign: 'center', color: colors.muted, fontSize: 13, marginTop: 20, paddingHorizontal: 56 },
+  emptyRow: { fontSize: 14, color: colors.muted, paddingVertical: 6, fontWeight: '600' },
+  note: { textAlign: 'center', color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: space.xl, paddingHorizontal: space.xxl },
 });

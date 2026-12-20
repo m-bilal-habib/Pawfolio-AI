@@ -18,7 +18,7 @@ import { Text, TextInput } from './BrandText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { shadow } from '../pawfolio';
 import { Pet, useData } from '../store';
-import { Palette, useStyles, useTheme } from '../theme';
+import { Palette, radius, space, TAP, useStyles, useTheme } from '../theme';
 import { FadeIn } from './FadeIn';
 import { PawPrints } from './PawPrints';
 
@@ -196,7 +196,7 @@ export function SectionTitle({
     <View style={[styles.sectionRow, style]}>
       <Text style={styles.sectionTitle}>{title}</Text>
       {action && (
-        <Pressable onPress={action.onPress} hitSlop={8} accessibilityRole="button">
+        <Pressable onPress={action.onPress} hitSlop={{ top: 13, bottom: 13, left: 10, right: 10 }} accessibilityRole="button">
           <Text style={styles.sectionAction}>{action.label}</Text>
         </Pressable>
       )}
@@ -210,15 +210,15 @@ export function Pill({
   icon,
 }: {
   label: string;
-  tone?: 'sage' | 'terracotta' | 'sand' | 'dark';
+  tone?: 'sage' | 'terracotta' | 'sand' | 'dark' | 'amber';
   icon?: IconName;
 }) {
   const styles = useStyles(makeStyles);
   const { colors } = useTheme();
   const bg =
-    tone === 'sage' ? colors.sageSoft : tone === 'terracotta' ? colors.terracottaSoft : tone === 'dark' ? colors.primary : colors.bgSoft;
+    tone === 'sage' ? colors.sageSoft : tone === 'terracotta' ? colors.terracottaSoft : tone === 'amber' ? colors.amberSoft : tone === 'dark' ? colors.primary : colors.bgSoft;
   const fg =
-    tone === 'sage' ? colors.sageDark : tone === 'terracotta' ? colors.terracottaDark : tone === 'dark' ? colors.onPrimary : colors.text;
+    tone === 'sage' ? colors.sageDark : tone === 'terracotta' ? colors.terracottaDark : tone === 'amber' ? colors.amberInk : tone === 'dark' ? colors.onPrimary : colors.text;
   return (
     <View style={[styles.pill, { backgroundColor: bg }]}>
       {icon && <Ionicons name={icon} size={13} color={fg} />}
@@ -331,7 +331,7 @@ export function Btn({
       ]}
     >
       {icon && <Ionicons name={icon} size={small ? 16 : 19} color={fg} />}
-      <Text style={[styles.btnText, small && styles.btnTextSmall, { color: fg }]}>{label}</Text>
+      <Text style={[styles.btnText, small && styles.btnTextSmall, { color: fg }]} numberOfLines={2}>{label}</Text>
     </Pressable>
   );
 }
@@ -603,7 +603,7 @@ const makeStyles = (colors: Palette) =>
     toneSand: { backgroundColor: colors.bgSoft, borderWidth: 1, borderColor: colors.line },
     toneAccent: { borderWidth: 1.5, borderColor: colors.caramel },
 
-    sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
+    sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, marginTop: 4, minHeight: 32 },
     sectionTitle: { fontSize: 18, fontWeight: '800', color: colors.text },
     sectionAction: { fontSize: 14, fontWeight: '800', color: colors.tanInk },
 
@@ -616,7 +616,7 @@ const makeStyles = (colors: Palette) =>
       paddingHorizontal: 10,
       paddingVertical: 4,
     },
-    pillText: { fontSize: 12, fontWeight: '800' },
+    pillText: { fontSize: 12, fontWeight: '800', flexShrink: 1 },
 
     iconTile: {
       alignItems: 'center',
@@ -631,10 +631,11 @@ const makeStyles = (colors: Palette) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 7,
+      minHeight: TAP,
       backgroundColor: colors.card,
-      borderRadius: 999,
+      borderRadius: radius.pill,
       paddingHorizontal: 14,
-      paddingVertical: 9,
+      paddingVertical: space.sm,
       borderWidth: 1,
       borderColor: colors.line,
     },
@@ -653,17 +654,18 @@ const makeStyles = (colors: Palette) =>
       alignItems: 'center',
       justifyContent: 'center',
       gap: 9,
-      borderRadius: 16,
-      paddingVertical: 15,
-      paddingHorizontal: 18,
+      minHeight: 52,
+      borderRadius: radius.md,
+      paddingVertical: space.md,
+      paddingHorizontal: space.lg + 2,
     },
-    btnSmall: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 14 },
+    btnSmall: { minHeight: TAP, paddingVertical: space.sm, paddingHorizontal: space.md + 2, borderRadius: 14 },
     btnPrimary: { backgroundColor: colors.primary, borderBottomWidth: 3, borderBottomColor: colors.primaryEdge },
     btnSecondary: { backgroundColor: colors.bgSoft, borderWidth: 1.5, borderColor: colors.tan },
     btnDanger: { backgroundColor: colors.terracottaSoft, borderWidth: 1.5, borderColor: colors.terracotta },
     btnGhost: { backgroundColor: 'transparent' },
     btnDisabled: { opacity: 0.45 },
-    btnText: { fontSize: 16, fontWeight: '800' },
+    btnText: { fontSize: 16, fontWeight: '800', textAlign: 'center', flexShrink: 1 },
     btnTextSmall: { fontSize: 14 },
 
     row: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 12 },
@@ -677,7 +679,8 @@ const makeStyles = (colors: Palette) =>
     required: { fontSize: 14.5, fontWeight: '800', color: colors.terracotta },
     input: {
       backgroundColor: colors.card,
-      borderRadius: 16,
+      minHeight: 50,
+      borderRadius: radius.md,
       borderWidth: 1,
       borderColor: colors.line,
       paddingHorizontal: 14,

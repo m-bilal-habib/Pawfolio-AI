@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AlertButton, Animated, Easing, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from './components/BrandText';
 import { shadow } from './pawfolio';
 import { Palette, useStyles, useTheme } from './theme';
@@ -93,6 +94,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<{ message: string; action?: ToastAction } | null>(null);
   const slide = useRef(new Animated.Value(0)).current;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Toasts sit below the screen header row (Back, Edit, bell) and above any Save button pinned at the bottom.
+  // A toast without an action lets taps pass through to whatever is underneath.
+  const insets = useSafeAreaInsets();
+  const toastTop = insets.top + 76;
 
   const show = useCallback<ToastFn>(
     (message, action) => {
@@ -114,10 +119,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       {toast && (
         <Animated.View
-          pointerEvents="box-none"
+          pointerEvents={toast.action ? 'box-none' : 'none'}
           style={[
             styles.toastWrap,
-            { opacity: slide, transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [-20, 0] }) }] },
+            { top: toastTop, opacity: slide, transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [-20, 0] }) }] },
           ]}
         >
           <View style={styles.toast}>
@@ -166,7 +171,6 @@ const makeStyles = (colors: Palette) =>
     btnText: { fontSize: 15.5, fontWeight: '800' },
     toastWrap: {
       position: 'absolute',
-      top: Platform.OS === 'web' ? 18 : 54,
       left: 0,
       right: 0,
       alignItems: 'center',

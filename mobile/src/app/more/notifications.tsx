@@ -27,12 +27,18 @@ export default function NotificationsScreen() {
           <Chip label="All" active={filter === 'all'} count={notifications.length} onPress={() => setFilter('all')} />
           <Chip label="Unread" active={filter === 'unread'} count={unreadCount} onPress={() => setFilter('unread')} />
         </ChipRow>
-        {unreadCount > 0 && <Text onPress={() => { markAllRead(); toast('All marked as read'); }} style={styles.link} accessibilityRole="button">Mark all read</Text>}
+        {unreadCount > 0 && (
+          <Pressable onPress={() => { markAllRead(); toast('All marked as read'); }} hitSlop={{ top: 13, bottom: 13, left: 10, right: 10 }} accessibilityRole="button">
+            <Text style={styles.link}>Mark all read</Text>
+          </Pressable>
+        )}
       </View>
       {list.length === 0 ? (
         <Card tone="sand"><EmptyState emoji="🔔" title={filter === 'unread' ? 'No unread notifications' : 'Nothing here yet'} text="Reminders for doses, visits and vaccines will show up here." /></Card>
       ) : list.map((n, i) => (
-        <Card key={n.id} delay={i * 40} onPress={() => { markRead(n.id); if (n.href) router.push(n.href as never); }} style={[styles.row, !n.read && styles.unread]}>
+        <Card key={n.id} delay={i * 40} style={[styles.row, !n.read && styles.unread]}>
+          {/* The message opens it; the dismiss button sits beside it (a button inside a button is invalid). */}
+          <Pressable onPress={() => { markRead(n.id); if (n.href) router.push(n.href as never); }} style={({ pressed }) => [styles.open, pressed && { opacity: 0.75 }]} accessibilityRole="button">
           <IconTile emoji={EMOJI[n.kind]} />
           <View style={styles.flex}>
             <View style={styles.titleRow}>
@@ -42,7 +48,8 @@ export default function NotificationsScreen() {
             <Text style={styles.body}>{n.body}</Text>
             <Text style={styles.time}>{fmtStamp(n.ts)}</Text>
           </View>
-          <Pressable onPress={() => { clearNotification(n.id); }} hitSlop={10} accessibilityLabel="Dismiss notification">
+          </Pressable>
+          <Pressable onPress={() => { clearNotification(n.id); }} hitSlop={13} accessibilityRole="button" accessibilityLabel="Dismiss notification">
             <Ionicons name="close" size={18} color={colors.muted} />
           </Pressable>
         </Card>
@@ -57,6 +64,7 @@ const makeStyles = (colors: Palette) =>
     bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' },
     link: { fontSize: 14, fontWeight: '800', color: colors.tanInk },
     row: { flexDirection: 'row', alignItems: 'flex-start', gap: 13, padding: 15 },
+    open: { flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: 13 },
     unread: { borderWidth: 1.5, borderColor: colors.caramel },
     titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     title: { fontSize: 15.5, fontWeight: '800', color: colors.text },
