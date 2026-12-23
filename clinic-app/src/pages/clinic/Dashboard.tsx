@@ -349,7 +349,8 @@ function Tally({ icon: Icon, value, label, tone = "text-forest" }: { icon: Lucid
 export function VisitsChart({ days }: { days: ClinicActivity["days"] }) {
   const W = 520;
   const H = 180;
-  const pad = { l: 28, r: 12, t: 14, b: 26 };
+  // Right padding leaves room for the centred "Today" label under the last point (it was cut off at the edge).
+  const pad = { l: 28, r: 24, t: 14, b: 26 };
   const max = Math.max(4, ...days.map((d) => d.visits));
   const step = Math.ceil(max / 4);
   const top = step * 4;

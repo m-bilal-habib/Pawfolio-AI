@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   checkClinicProfile,
   clinicAddress,
@@ -283,7 +283,12 @@ describe("visit report", () => {
     expect(buildVisitReportFor(input()).urdu).toBeUndefined();
   });
 
+  afterEach(() => vi.useRealTimers());
+
   it("builds the printable page from the same report, escaped and without scripts", () => {
+    // The page also prints today's date; pin the clock to another day so the visit date is counted alone.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-15T09:00:00Z"));
     const r = buildVisitReportFor(input({ pet: pet({ name: "<b>Oreo</b>" }) }));
     const html = visitReportPage(r, "https://app.test/font.ttf");
     for (const t of ["Veterinary Patient Report &amp; Visit Summary", "Green Paws Clinic", "PVMC Reg. #", "VC-1024", "Clinical Assessment &amp; Findings",

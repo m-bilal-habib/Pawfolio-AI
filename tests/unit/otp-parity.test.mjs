@@ -30,7 +30,8 @@ describe("6-digit code rules: one copy per app", () => {
 });
 
 describe("email settings kept in the repo (supabase/config.toml)", () => {
-  const config = read("supabase/config.toml").toString();
+  // Line endings follow the checkout (CRLF on Windows with core.autocrlf); the checks below are about content.
+  const config = read("supabase/config.toml").toString().replace(/\r\n/g, "\n");
 
   it("asks for 6-digit codes", () => {
     assert.match(config, /^\[auth\.email\][\s\S]*?^otp_length = 6$/m);

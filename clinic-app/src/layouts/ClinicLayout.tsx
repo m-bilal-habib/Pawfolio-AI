@@ -61,7 +61,10 @@ function ClinicShell() {
   }, [menuOpen]);
 
   return (
-    <div data-mode="clinic" className="flex h-full flex-col bg-background lg:flex-row">
+    // App frame: exactly the window's height, never taller, so the browser window itself never scrolls. Only the main
+    // pane scrolls (and the sidebar, when its menu is longer than the screen). "relative overflow-hidden" keeps anything
+    // positioned inside from making the page taller than the window.
+    <div data-mode="clinic" className="relative flex h-full flex-col overflow-hidden bg-background lg:flex-row">
       <a href="#clinic-main" className="sr-only z-50 rounded-lg bg-card px-3 py-2 font-semibold focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
         Skip to content
       </a>
@@ -97,7 +100,10 @@ function ClinicShell() {
         </div>
       )}
 
-      <main id="clinic-main" tabIndex={-1} className="botanical-canvas min-w-0 flex-1 overflow-y-auto outline-none">
+      {/* "relative": absolutely positioned content inside a page (screen-reader-only text such as the chart's data table)
+          is placed within this scrolling pane. Without it, it was placed against the whole page, stretched the document
+          below the frame and gave the window a second scrollbar that pushed the frame up over blank space. */}
+      <main id="clinic-main" tabIndex={-1} className="botanical-canvas relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain outline-none">
         <div className="hidden items-center justify-end gap-2 px-6 pt-4 lg:flex">
           <ConnectionPill />
           <AlertsBell />
